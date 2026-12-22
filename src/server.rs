@@ -1209,6 +1209,15 @@ impl Server {
         self.log(&format!("Modo: {}", self.mode.name()));
     }
 
+    /// La partida no empieza mientras quien la aloja (juega en este mismo equipo)
+    /// elige sus armas, ni mientras no haya elegido ninguna persona.
+    fn waiting_for_humans(&self) -> bool {
+        let humans = || self.slots.iter().flatten().filter(|s| !s.is_bot());
+        self.phase == Phase::Warmup
+            && humans().next().is_some()
+            && (humans().any(|s| !s.ready && s.addr.ip().is_loopback()) || !humans().any(|s| s.ready))
+    }
+
     fn enough_players(&self) -> bool {
         if self.mode == Mode::Zombies {
             return self.human_count() > 0;
@@ -1381,7 +1390,7 @@ impl Server {
     fn update_mode(&mut self, dt: f32) {
         match self.phase {
             Phase::Warmup => {
-                if self.enough_players() {
+                if self.enough_players() && !self.waiting_for_humans() {
                     if self.warmup_count < 0.0 {
                         self.warmup_count = 5.0;
                         self.announce("Hay jugadores suficientes: la partida empieza en 5 segundos", tone::NEUTRAL);
@@ -1667,10 +1676,16 @@ impl Server {
         }
 
         let can_respawn = matches!(self.phase, Phase::Warmup | Phase::Playing) && (!matches!(self.mode, Mode::Sd | Mode::Zombies) || self.phase == Phase::Warmup);
+        let waiting = self.waiting_for_humans();
         let mut to_spawn = Vec::new();
         for (i, s) in self.slots.iter_mut().enumerate() {
             let Some(s) = s else { continue };
             if s.zombie {
+                continue;
+            }
+            if waiting && s.is_bot() {
+                // Los bots no salen a combatir hasta que haya con quién
+                s.alive = false;
                 continue;
             }
             s.budget = (s.budget + 1.0).min(10.0);

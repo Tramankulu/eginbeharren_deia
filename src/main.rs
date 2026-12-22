@@ -2590,6 +2590,9 @@ impl App {
             Phase::Warmup => {
                 let msg = if s.timer > 0.0 {
                     format!("La partida empieza en {:.0}", s.timer.ceil())
+                } else if s.players.iter().any(|p| p.bot) {
+                    // Con bots solo se espera a que las personas elijan armas
+                    "Esperando…".to_string()
                 } else if s.mode.teams() {
                     "Calentamiento: hace falta al menos un jugador en cada equipo".to_string()
                 } else {

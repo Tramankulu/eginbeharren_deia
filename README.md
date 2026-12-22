@@ -102,7 +102,8 @@ En Windows hay un acceso «Servidor dedicado de Eginbeharraren deia» en el men�
 | Cuartel General | Aparece una radio en algún punto del pueblo. El primer equipo que se queda 8 s a su lado la toma y suma un punto cada 2 s; el enemigo la destruye quedándose 8 s sin defensores cerca. A los 90 s se traslada. Quien tiene el cuartel tarda más en reaparecer. 150 puntos (15 min). |
 | Zombis | Cooperativo: todos contra oleadas de zombis cada vez más numerosos, duros y rápidos. Quien cae vuelve en la siguiente oleada; si caen todos, se acaba. |
 
-La partida empieza cuando hay al menos dos jugadores (uno por equipo en los modos por equipos),
+Con bots, la partida espera a que quien la crea elija sus armas.
+Empieza cuando hay al menos dos jugadores (uno por equipo en los modos por equipos),
 o en cuanto entras si hay bots; mientras tanto se juega en calentamiento. Al acabar, marcador
 final y siguiente modo de la rotación. Caben hasta 20 jugadores.
 

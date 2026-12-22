@@ -239,7 +239,8 @@ fn no_aparece_hasta_elegir_armas() {
         s.update();
     }
     assert!(c.pred.is_none(), "ha aparecido sin elegir armas");
-    assert_eq!(s.phase, Phase::Playing, "la partida debe seguir con los bots");
+    assert_eq!(s.phase, Phase::Warmup, "la partida ha empezado sin el anfitrión");
+    assert!(s.slots.iter().flatten().all(|p| !p.alive), "los bots juegan solos mientras elige");
     c.loadout = Loadout { class: 1, primary: 1, perk: 0, secondary: 0 };
     c.ready = true;
     for _ in 0..(3 * TICK_HZ) {
@@ -258,4 +259,28 @@ fn no_aparece_hasta_elegir_armas() {
         c.update(&FrameInput::default(), DT, &world);
     }
     assert_eq!(c.slot, 1, "no cambia de arma al quedarse sin balas");
+}
+
+#[test]
+fn la_partida_espera_a_quien_la_crea() {
+    for mode in [Mode::Dm, Mode::Tdm, Mode::Sd, Mode::Ctf, Mode::Hq, Mode::Zombies] {
+        let mut s = server(vec![mode], 6, None);
+        s.cfg.min_players = 1;
+        let addr: SocketAddr = format!("127.0.0.1:{}", s.local_port()).parse().unwrap();
+        let world = World::village();
+        let mut cs = [NetClient::connect(addr, "Anfitrión").unwrap(), NetClient::connect(addr, "Amigo").unwrap()];
+        cs[0].ready = false;
+        let mut run = |s: &mut Server, cs: &mut [NetClient], secs: u32| {
+            for _ in 0..secs * TICK_HZ {
+                cs.iter_mut().for_each(|c| c.update(&FrameInput::default(), DT, &world));
+                s.update();
+            }
+        };
+        run(&mut s, &mut cs, 20);
+        assert_eq!(s.phase, Phase::Warmup, "{mode:?} ha empezado sin el anfitrión");
+        cs[0].ready = true;
+        run(&mut s, &mut cs, 7);
+        assert_eq!(s.phase, Phase::Playing, "{mode:?} no empieza tras elegir");
+        assert!(cs[0].pred.is_some(), "{mode:?}: el anfitrión no aparece");
+    }
 }
