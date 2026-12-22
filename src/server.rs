@@ -882,7 +882,7 @@ impl Server {
         }
         let id = self.next_drop;
         self.next_drop = self.next_drop.wrapping_add(1).max(1);
-        let p = v3(pos.x, (pos.y).max(0.0) + 0.06, pos.z);
+        let p = v3(pos.x, pos.y + 0.06, pos.z);
         self.drops.push((DropInfo { id, pos: p, yaw, gun }, mag, reserve, DROP_TIME));
         while self.drops.len() > 32 {
             self.drops.remove(0);
@@ -998,7 +998,7 @@ impl Server {
                 if self.rng.chance(0.45) {
                     let id = self.next_drop;
                     self.next_drop = self.next_drop.wrapping_add(1).max(1);
-                    self.drops.push((DropInfo { id, pos: v3(pos.x, pos.y.max(0.0) + 0.06, pos.z), yaw, gun: AMMO_BOX }, 0, 0, DROP_TIME));
+                    self.drops.push((DropInfo { id, pos: v3(pos.x, pos.y + 0.06, pos.z), yaw, gun: AMMO_BOX }, 0, 0, DROP_TIME));
                     while self.drops.len() > 32 {
                         self.drops.remove(0);
                     }

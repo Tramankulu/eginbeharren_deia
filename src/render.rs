@@ -1,0 +1,199 @@
+//! El escenario en la tarjeta gráfica: texturas, geometría fija en búferes
+//! propios y el mapa de sombras del sol.
+
+use deia::geo::{sun_dir, Geo};
+use deia::math::*;
+use deia::shader;
+use deia::world::Aabb;
+use macroquad::miniquad::*;
+use macroquad::prelude::{get_internal_gl, Mat4, Texture2D, Vec3};
+
+pub const SHADOW_SIZE: u32 = 4096;
+/// Nombres de las texturas en el sombreador, en orden, y sus archivos.
+pub const TEXTURES: [&str; 11] = ["Ashlar", "Plaster", "Stone", "Cobble", "Dirt", "Grass", "Slate", "Wood", "Atlas", "Sky", "Shadow"];
+/// Las que usa lo que se mueve (macroquad admite pocas por material)
+pub const DYNAMIC: [usize; 6] = [0, 4, 7, 8, 9, 10];
+const FILES: [&[u8]; 10] = [
+    include_bytes!("../assets/texturas/silleria.jpg"),
+    include_bytes!("../assets/texturas/revoco.jpg"),
+    include_bytes!("../assets/texturas/mamposteria.jpg"),
+    include_bytes!("../assets/texturas/adoquin.jpg"),
+    include_bytes!("../assets/texturas/tierra.jpg"),
+    include_bytes!("../assets/texturas/cesped.jpg"),
+    include_bytes!("../assets/texturas/pizarra.jpg"),
+    include_bytes!("../assets/texturas/madera.jpg"),
+    include_bytes!("../assets/texturas/atlas.png"),
+    include_bytes!("../assets/texturas/cielo.jpg"),
+];
+
+#[repr(C)]
+struct SVertex {
+    pos: [f32; 3],
+    nrm: [f32; 4],
+    uv: [f32; 3],
+    color: [u8; 4],
+}
+
+#[repr(C)]
+struct Uniforms {
+    view_proj: Mat4,
+    sun_proj: Mat4,
+    sun: Vec3,
+    cam: Vec3,
+    time: f32,
+}
+
+struct Tile {
+    bounds: Aabb,
+    bind: Bindings,
+    count: i32,
+}
+
+pub struct Town {
+    pipeline: Pipeline,
+    tiles: Vec<Tile>,
+    /// Texturas en el orden de `TEXTURES`
+    pub textures: Vec<Texture2D>,
+    pub sun_proj: Mat4,
+}
+
+/// Vista ortográfica desde el sol que abarca todo el mapa.
+fn sun_matrix() -> Mat4 {
+    let s = sun_dir();
+    let d = Vec3::new(s.x, s.y, s.z);
+    let view = Mat4::look_at_rh(d * 150.0, Vec3::ZERO, Vec3::Y);
+    Mat4::orthographic_rh_gl(-96.0, 96.0, -72.0, 72.0, 10.0, 290.0) * view
+}
+
+fn load_textures(ctx: &mut dyn RenderingBackend) -> Vec<Texture2D> {
+    // Cada imagen se descomprime en su hilo
+    let images: Vec<image::RgbaImage> = std::thread::scope(|s| {
+        let jobs: Vec<_> = FILES.iter().map(|f| s.spawn(|| image::load_from_memory(f).expect("textura del juego dañada").to_rgba8())).collect();
+        jobs.into_iter().map(|j| j.join().expect("textura del juego dañada")).collect()
+    });
+    images
+        .into_iter()
+        .map(|im| {
+            let t = ctx.new_texture_from_rgba8(im.width() as u16, im.height() as u16, &im);
+            ctx.texture_set_wrap(t, TextureWrap::Repeat, TextureWrap::Repeat);
+            ctx.texture_generate_mipmaps(t);
+            ctx.texture_set_min_filter(t, FilterMode::Linear, MipmapFilterMode::Linear);
+            ctx.texture_set_mag_filter(t, FilterMode::Linear);
+            Texture2D::from_miniquad_texture(t)
+        })
+        .collect()
+}
+
+/// Calidad de la imagen, de más a menos: muestras por píxel y escala. El
+/// juego baja un escalón si el equipo no da más de sí.
+pub const QUALITY: [(i32, f32); 4] = [(4, 1.0), (1, 1.0), (1, 0.75), (1, 0.55)];
+
+/// Cambia el búfer de profundidad de `pass` (16 bits de serie, que de lejos
+/// hace parpadear las fachadas) por uno de 24.
+pub fn deepen(pass: RenderPass, w: u32, h: u32, samples: i32) -> u32 {
+    use macroquad::miniquad::raw_gl::*;
+    let ctx = unsafe { get_internal_gl() }.quad_context;
+    let mut id = 0;
+    ctx.begin_pass(Some(pass), PassAction::Nothing);
+    unsafe {
+        glGenRenderbuffers(1, &mut id);
+        glBindRenderbuffer(GL_RENDERBUFFER, id);
+        // Una sola muestra se pide como 0
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER, if samples > 1 { samples } else { 0 }, GL_DEPTH_COMPONENT24, w as _, h as _);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, id);
+    }
+    ctx.end_render_pass();
+    id
+}
+
+impl Town {
+    pub fn new(geos: &[(Aabb, Geo)]) -> Town {
+        let gl = unsafe { get_internal_gl() };
+        let ctx = gl.quad_context;
+        let mut textures = load_textures(ctx);
+        let attrs = [
+            VertexAttribute::new("position", VertexFormat::Float3),
+            VertexAttribute::new("normal", VertexFormat::Float4),
+            VertexAttribute::new("texcoord", VertexFormat::Float3),
+            VertexAttribute::new("color0", VertexFormat::Byte4),
+        ];
+        let params = PipelineParams { depth_write: true, depth_test: Comparison::LessOrEqual, ..Default::default() };
+        let mut pipeline = |vs: &str, fs: &str, images: &[&str], uniforms: Vec<UniformDesc>| {
+            let sh = ctx
+                .new_shader(
+                    ShaderSource::Glsl { vertex: vs, fragment: fs },
+                    ShaderMeta { images: images.iter().map(|s| s.to_string()).collect(), uniforms: UniformBlockLayout { uniforms } },
+                )
+                .unwrap_or_else(|e| panic!("No se pudo compilar el sombreador del escenario: {e}"));
+            ctx.new_pipeline(&[BufferLayout::default()], &attrs, sh, params)
+        };
+        let main = pipeline(
+            shader::STATIC_VERTEX,
+            shader::FRAGMENT,
+            &TEXTURES,
+            vec![
+                UniformDesc::new("ViewProj", UniformType::Mat4),
+                UniformDesc::new("SunProj", UniformType::Mat4),
+                UniformDesc::new("SunDir", UniformType::Float3),
+                UniformDesc::new("CamPos", UniformType::Float3),
+                UniformDesc::new("Time", UniformType::Float1),
+            ],
+        );
+        let depth = pipeline(shader::SHADOW_VERTEX, shader::SHADOW_FRAGMENT, &["Atlas"], vec![UniformDesc::new("ViewProj", UniformType::Mat4)]);
+
+        let mut tiles = Vec::new();
+        for (bounds, g) in geos {
+            let c = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
+            let verts: Vec<SVertex> = g
+                .v
+                .iter()
+                .map(|v| SVertex { pos: [v.p.x, v.p.y, v.p.z], nrm: [v.n.x, v.n.y, v.n.z, v.m], uv: [v.uv[0], v.uv[1], v.ao], color: v.c.map(c) })
+                .collect();
+            let vb = ctx.new_buffer(BufferType::VertexBuffer, BufferUsage::Immutable, BufferSource::slice(&verts));
+            let ib = ctx.new_buffer(BufferType::IndexBuffer, BufferUsage::Immutable, BufferSource::slice(&g.i));
+            tiles.push(Tile { bounds: *bounds, bind: Bindings { vertex_buffers: vec![vb], index_buffer: ib, images: vec![textures[8].raw_miniquad_id()] }, count: g.i.len() as i32 });
+        }
+
+        // Mapa de sombras: una sola vez, porque el sol y el pueblo no se mueven
+        let sun_proj = sun_matrix();
+        let tp = |format| TextureParams { width: SHADOW_SIZE, height: SHADOW_SIZE, format, min_filter: FilterMode::Nearest, mag_filter: FilterMode::Nearest, ..Default::default() };
+        let color = ctx.new_render_texture(tp(TextureFormat::RGBA8));
+        let zbuf = ctx.new_render_texture(tp(TextureFormat::Depth));
+        let pass = ctx.new_render_pass(color, Some(zbuf));
+        ctx.begin_pass(Some(pass), PassAction::clear_color(1.0, 1.0, 1.0, 1.0));
+        ctx.apply_pipeline(&depth);
+        for t in &tiles {
+            ctx.apply_bindings(&t.bind);
+            ctx.apply_uniforms(UniformsSource::table(&sun_proj));
+            ctx.draw(0, t.count, 1);
+        }
+        ctx.end_render_pass();
+        textures.push(Texture2D::from_miniquad_texture(color));
+
+        let images: Vec<TextureId> = textures.iter().map(|t| t.raw_miniquad_id()).collect();
+        for t in &mut tiles {
+            t.bind.images = images.clone();
+        }
+        Town { pipeline: main, tiles, textures, sun_proj }
+    }
+
+    /// Dibuja el escenario en la pasada `pass` (que conserva lo ya dibujado).
+    pub fn draw(&self, pass: RenderPass, view_proj: Mat4, eye: V3, time: f32, seen: impl Fn(&Aabb) -> bool) {
+        let mut gl = unsafe { get_internal_gl() };
+        gl.flush();
+        let ctx = gl.quad_context;
+        let s = sun_dir();
+        let u = Uniforms { view_proj, sun_proj: self.sun_proj, sun: Vec3::new(s.x, s.y, s.z), cam: Vec3::new(eye.x, eye.y, eye.z), time };
+        ctx.begin_pass(Some(pass), PassAction::Nothing);
+        ctx.apply_pipeline(&self.pipeline);
+        // De cerca a lejos: lo tapado no se pinta dos veces
+        let mut order: Vec<&Tile> = self.tiles.iter().filter(|t| seen(&t.bounds)).collect();
+        order.sort_by(|a, b| a.bounds.center().dist(eye).total_cmp(&b.bounds.center().dist(eye)));
+        for t in order {
+            ctx.apply_bindings(&t.bind);
+            ctx.apply_uniforms(UniformsSource::table(&u));
+            ctx.draw(0, t.count, 1);
+        }
+        ctx.end_render_pass();
+    }
+}

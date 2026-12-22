@@ -1,7 +1,7 @@
 # Eginbeharraren deia
 
 Shooter **multijugador en línea** de la Segunda Guerra Mundial, escrito en Rust e inspirado en
-los clásicos de 2005. Aliados contra Eje en Saint-Aubin, un pueblo normando en ruinas.
+los clásicos de 2005. Aliados contra Eje en Carentan, Normandía, junio de 1944.
 
 - **Windows y Ubuntu**, con instaladores de doble clic.
 - **Cuatro modos**: Todos contra todos, Por equipos, Buscar y destruir y Captura la bandera.
@@ -10,16 +10,19 @@ los clásicos de 2005. Aliados contra Eje en Saint-Aubin, un pueblo normando en 
 
 ## Aspecto
 
-Estilo de ilustración pintada, inspirado en el cine de animación: cielo azul con grandes
-cúmulos, luz cálida de tarde con sombras suaves azuladas, prados con hierba que se mece y
-flores, casas encaladas con entramado de madera normando, contraventanas, jardineras,
-hiedra y matorrales, tejados de teja que se comban, muros que no son del todo rectos, una
-iglesia con vidrieras, árboles como nubes de hojas y colinas con campos dorados alrededor
-del pueblo. Encima, un filtro de pintura convierte la imagen en pinceladas (se puede quitar
-en *Ajustes › Efecto de pintura* si el equipo va justo).
+![Tejados de Carentan](docs/capturas/tejados.jpg)
 
-De serie todo se genera por código al arrancar y la luz se precalcula en menos de un
-segundo.
+Ilustración de tebeo: contorno de tinta, sol de tarde con sombras nítidas y texturas que
+parecen pintadas a mano. El mapa es **Carentan**: la calle mayor con sus fachadas de piedra
+y contraventanas azules, el canal con tres puentes, la plaza y la iglesia con su torre
+gótica, casas en las que se entra (en tres se sube al primer piso), ruinas y escombros por
+los que se trepa, incendios y cazas que cruzan el cielo.
+
+Todo está hecho por programas de este repositorio, sin imágenes ni modelos de terceros:
+`tools/texturas.py` pinta las texturas y el cielo, `tools/figuras.py` esculpe a los soldados
+y `src/pueblo.rs` levanta el pueblo al arrancar. La tinta se puede quitar en
+*Ajustes › Contorno de tinta*. Si el equipo va por debajo de 40 imágenes por segundo, el
+juego baja solo la calidad de la imagen.
 
 ### Modelos de artista
 
@@ -256,11 +259,15 @@ acierta 8 de 8 disparos con compensación, frente a 2 de 8 sin ella.
 | `src/bots.rs` | Inteligencia de los bots: percepción, cobertura, flanqueo, granadas, objetivos y zombis |
 | `src/model.rs` | Cargador glTF 2.0 (mallas, texturas, esqueletos, animaciones) y catálogo de modelos |
 | `src/arte.rs` | Modelos de artista en el juego: sombreado de anime, contorno, soldados, armas, escenario |
-| `src/geo.rs` | Escenario, personajes y objetos generados por código; luz precalculada |
-| `src/shader.rs` | Sombreadores: luz, cielo, nubes, bruma, viento, detalle de cada material y filtro de pintura |
+| `src/pueblo.rs` | Geometría del mapa: fachadas, tejados, iglesia, puentes, árboles, suelo |
+| `src/figura.rs` | Soldados y armas, en primera y tercera persona |
+| `src/geo.rs` | Piezas geométricas básicas y objetos sueltos |
+| `src/render.rs` | Texturas, escenario en la tarjeta gráfica y mapa de sombras |
+| `src/shader.rs` | Sombreadores: materiales, luz, humo, agua y contorno de tinta |
 | `src/sfx.rs` | Sonidos sintetizados |
 | `src/config.rs` | Ajustes guardados |
 | `src/update.rs` | Aviso de versión nueva y actualización desde el menú |
 | `src/lang.rs` | Traducción de la interfaz (tabla en `assets/idiomas/textos.txt`) |
+| `tools/` | Programas (Python) que generan `assets/texturas/` y `assets/figuras/` |
 | `assets/fonts/` | Tipografías Lora y Outfit (licencia SIL OFL) y DejaVu Sans para el cirílico (licencia incluida) |
 | `packaging/` | Instaladores de cada sistema |

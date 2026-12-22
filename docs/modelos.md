@@ -160,8 +160,6 @@ tienen sentido si no hay `escenario`.
 - El sombreado es de anime: dos tonos (luz y sombra azulada) con el borde
   nítido, un brillo pequeño y un filo de luz en el contorno.
 - Todos los modelos llevan un contorno de tinta del grosor de un trazo.
-- Con modelos de artista no se aplica el *Efecto de pintura*: emborronaría
-  las líneas.
 
 Para comprobar un modelo nuevo sin jugar, el modo de capturas saca fotos del
 pueblo, de los soldados y del arma:

@@ -4,7 +4,7 @@
 //! Todo es opcional: si falta un modelo en el catálogo
 //! (`assets/modelos/modelos.txt`) se usa el de siempre, hecho con código.
 
-use deia::geo::{self, sun_dir};
+use deia::geo::sun_dir;
 use deia::math::*;
 use deia::model::{self, Alpha, Entry, Model, Posed, M4};
 use deia::world::{Prop, World};
@@ -680,7 +680,7 @@ impl ArtSet {
             }
             set.replaced.push(role);
             for p in &world.props {
-                if geo::prop_role(p) != Some(role) {
+                if deia::pueblo::prop_role(p) != Some(role) {
                     continue;
                 }
                 let (pos, yaw, scale) = match p {
@@ -774,9 +774,5 @@ impl ArtSet {
     pub fn draw_view(&mut self, gun: usize, v: &ViewPose) -> Option<V3> {
         let mats = &self.mats;
         self.views.get_mut(gun)?.as_mut().map(|a| a.draw(v, mats))
-    }
-
-    pub fn any(&self) -> bool {
-        !self.soldier_pool.is_empty() || self.views.iter().any(|v| v.is_some()) || !self.statics.is_empty()
     }
 }

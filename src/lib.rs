@@ -4,11 +4,13 @@
 pub mod bots;
 pub mod client;
 pub mod config;
+pub mod figura;
 pub mod geo;
 pub mod lang;
 pub mod math;
 pub mod model;
 pub mod net;
+pub mod pueblo;
 pub mod server;
 pub mod shader;
 pub mod sfx;

@@ -1,0 +1,878 @@
+//! Geometría fija del mapa: fachadas, tejados, iglesia, puentes, escombros,
+//! árboles y suelo. Se construye una vez al arrancar y va a la tarjeta gráfica.
+
+use crate::geo::*;
+use crate::math::*;
+use crate::world::*;
+use std::f32::consts::TAU;
+
+const WHITE: Col = [1.0, 1.0, 1.0, 1.0];
+/// Piedra clara de los marcos y las esquinas
+const TRIM: Col = [1.0, 0.98, 0.95, 1.0];
+const DARK: Col = [0.10, 0.09, 0.11, 1.0];
+
+/// Recortes del atlas: [u0, v0, u1, v1] sobre 2048×1024 píxeles.
+const fn px(x: f32, y: f32, w: f32, h: f32) -> [f32; 4] {
+    [x / 2048.0, y / 1024.0, (x + w) / 2048.0, (y + h) / 1024.0]
+}
+const LEAF: [[f32; 4]; 2] = [px(24.0, 24.0, 464.0, 464.0), px(536.0, 24.0, 464.0, 464.0)];
+const IVY: [f32; 4] = px(1048.0, 24.0, 464.0, 464.0);
+const WINDOW: [[f32; 4]; 2] = [px(1537.0, 1.0, 254.0, 510.0), px(1793.0, 1.0, 254.0, 510.0)];
+const SHUTTER: [f32; 4] = px(1537.0, 513.0, 126.0, 510.0);
+const DOOR: [f32; 4] = px(1665.0, 513.0, 254.0, 510.0);
+const SIGNS: [([f32; 4], f32); 6] = [
+    (px(0.0, 512.0, 512.0, 192.0), 0.375),
+    (px(0.0, 712.0, 512.0, 100.0), 0.195),
+    (px(0.0, 816.0, 512.0, 100.0), 0.195),
+    (px(0.0, 920.0, 512.0, 100.0), 0.195),
+    (px(540.0, 540.0, 240.0, 320.0), 1.333),
+    (px(796.0, 540.0, 240.0, 320.0), 1.333),
+];
+
+fn material(mt: Mat) -> (f32, Col) {
+    let (m, c) = match mt {
+        Mat::Ground => (m::GROUND, [1.0, 1.0, 1.0]),
+        Mat::Stone => (m::STONE, [1.0, 1.0, 1.0]),
+        Mat::Ashlar => (m::ASHLAR, [1.0, 1.0, 1.0]),
+        Mat::Plaster => (m::PLASTER, [1.0, 1.0, 1.0]),
+        Mat::Wood | Mat::Bark => (m::WOOD, [1.0, 0.98, 0.95]),
+        Mat::Sandbag => (m::CLOTH, [0.72, 0.62, 0.46]),
+        Mat::Hedge | Mat::Leaves => (m::LEAVES, [0.36, 0.44, 0.22]),
+        Mat::Metal => (m::METAL, [0.36, 0.40, 0.34]),
+        Mat::Roof => (m::ROOF, [1.0, 1.0, 1.0]),
+        Mat::Hay => (m::HAY, [0.80, 0.66, 0.40]),
+    };
+    (m, [c[0], c[1], c[2], 1.0])
+}
+
+/// Nombre del rol del catálogo de modelos que puede sustituir a un objeto.
+pub fn prop_role(p: &Prop) -> Option<&'static str> {
+    Some(match p {
+        Prop::Tree { .. } => "arbol",
+        Prop::Tank(_) => "tanque",
+        Prop::Cart(_) => "carro",
+        Prop::Barrel(_) => "barril",
+        Prop::Hay(_) => "paja",
+        _ => return None,
+    })
+}
+
+/// Construye el escenario sin los objetos cuyos roles estén en `skip` (los
+/// sustituye un modelo de artista).
+pub fn build(w: &World, skip: &[&str]) -> Vec<(Aabb, Geo)> {
+    let mut g = Geo::new();
+    let mut rng = Rng::new(1944);
+    let boxes = w
+        .blocks
+        .iter()
+        .filter(|b| !b.hidden || matches!(b.mat, Mat::Roof))
+        .map(|b| b.b)
+        .chain(w.props.iter().filter_map(|p| match p {
+            Prop::House(h) if h.kind == Kind::Backdrop => Some(Aabb::new(v3(h.x0, 0.0, h.z0), v3(h.x1, h.eaves(), h.z1))),
+            _ => None,
+        }))
+        .collect();
+    let mut occ = Occluders::new(boxes, Vec::new());
+
+    ground(&mut g, w);
+    blocks(&mut g, w);
+    for p in &w.props {
+        if prop_role(p).is_some_and(|r| skip.contains(&r)) {
+            continue;
+        }
+        match p {
+            Prop::House(h) => house(&mut g, w, h, &mut rng),
+            Prop::Nave(h) => roof(&mut g, h, &mut rng),
+            Prop::Tower { b, top } => tower(&mut g, b, *top),
+            Prop::Arch { x0, x1, z0, z1 } => arch(&mut g, *x0, *x1, *z0, *z1),
+            Prop::Rubble { c, r, h } => rubble(&mut g, *c, *r, *h, &mut rng),
+            Prop::Sign { c, n, kind, w } => {
+                let (uv, k) = SIGNS[*kind as usize % SIGNS.len()];
+                let r = side_of(*n);
+                g.set(m::CARD);
+                if *kind < 4 {
+                    g.set(m::WOOD).obox(*c + *n * 0.03, [r, V3::UP, *n], [w * 0.5, w * k * 0.5, 0.03], [0.6, 0.5, 0.45, 1.0]);
+                    g.set(m::CARD);
+                }
+                g.card(*c + *n * 0.07, r * (w * 0.5), V3::UP * (w * k * 0.5), *n, uv, WHITE);
+            }
+            Prop::Lamp(p) => lamp(&mut g, *p),
+            Prop::Tree { pos, size } => tree(&mut g, *pos, *size, &mut rng),
+            Prop::Sandbags(b) => sandbags(&mut g, b, &mut rng),
+            Prop::Hay(pos) => {
+                g.set(m::HAY);
+                let a = *pos + v3(-0.6, 0.62, 0.0);
+                g.cylinder(a, a + V3::X * 1.2, 0.62, 0.62, 14, [0.80, 0.66, 0.40, 1.0], true);
+            }
+            Prop::Tank(c) => tank(&mut g, *c),
+            Prop::Glass { a, b, n } => glass(&mut g, *a, *b, *n),
+            Prop::Cart(c) => cart(&mut g, *c),
+            Prop::Barrel(pos) => {
+                g.set(m::METAL);
+                let col = [0.36, 0.40, 0.32, 1.0];
+                g.cylinder(*pos, *pos + V3::UP * 0.9, 0.3, 0.3, 14, col, true);
+                for y in [0.28, 0.58] {
+                    g.cylinder(*pos + V3::UP * y, *pos + V3::UP * (y + 0.05), 0.32, 0.32, 14, col, true);
+                }
+            }
+        }
+    }
+    litter(&mut g, w, &mut rng);
+    weeds(&mut g, w, &mut rng);
+    distance(&mut g, &mut rng);
+
+    for vx in &mut g.v {
+        vx.ao = if vx.p.x.abs().max(vx.p.z.abs()) > 72.0 { 0.9 } else { occ.ao_at(vx.p, vx.n).max(0.25) };
+    }
+    // Nada es del todo recto: muros y tejados se comban un poco
+    for vx in &mut g.v {
+        let k = (vx.p.y / 0.8).clamp(0.0, 1.0);
+        let mut d = wobble(vx.p, if vx.m == m::ROOF { 0.09 } else { 0.035 }) * k;
+        d.y *= 0.6;
+        vx.p += d;
+    }
+    if std::env::var("DEIA_CAPTURA").is_ok() {
+        println!("escenario: {} vértices, {} triángulos, {} bloques, {} puntos de paso", g.v.len(), g.tris(), w.blocks.len(), w.waypoints.len());
+    }
+    split_tiles(&g, 16.0)
+}
+
+fn side_of(n: V3) -> V3 {
+    V3::UP.cross(n).norm()
+}
+
+/// Cuánto hay de adoquín y de hierba en cada punto (el resto es tierra).
+fn ground_mix(w: &World, x: f32, z: f32) -> (f32, f32) {
+    let green = [(-33.0, -20.0, -47.0, -41.0), (20.0, 33.0, -46.0, -40.0), (-33.0, -20.0, 6.0, 11.0), (20.0, 33.0, 5.0, 14.0), (-40.0, -11.0, 45.5, 58.0), (11.0, 40.0, 45.5, 58.0), (-60.0, -53.0, 44.0, 58.0), (52.0, 60.0, 44.0, 58.0)];
+    let n = noise2(x * 0.16 + 5.0, z * 0.16) - 0.5;
+    let inside = |b: &(f32, f32, f32, f32)| (x - b.0).min(b.1 - x).min(z - b.2).min(b.3 - z);
+    let grass = green.iter().map(|b| (inside(b) * 0.5 + 0.5 + n).clamp(0.0, 1.0)).fold(0.0, f32::max);
+    let mut cobble = (0.95 + 1.5 * (noise2(x * 0.09, z * 0.09 + 9.0) - 0.42)).clamp(0.0, 1.0);
+    for p in &w.props {
+        if let Prop::Rubble { c, r, .. } = p {
+            let d = c.dist_flat(v3(x, 0.0, z)) / (r * 2.0);
+            cobble = cobble.min(((d - 0.7) * 2.0).max(0.0));
+        }
+    }
+    let indoors = w.props.iter().any(|p| matches!(p, Prop::House(h) if x > h.x0 && x < h.x1 && z > h.z0 && z < h.z1));
+    if indoors {
+        return (0.0, 0.0);
+    }
+    (cobble * (1.0 - grass), grass)
+}
+
+fn ground(g: &mut Geo, w: &World) {
+    g.set(m::GROUND);
+    let id = 0.42;
+    let half = 76i32;
+    // Una franja a cada lado del canal, y el fondo
+    let strips: Vec<(i32, i32, f32)> = if w.pits.is_empty() { vec![(-half, half, 0.0)] } else { vec![(-half, -24, 0.0), (-24, -12, CANAL_Y), (-12, half, 0.0)] };
+    for (z0, z1, y) in strips {
+        let base = g.v.len() as u32;
+        for j in z0..=z1 {
+            for i in -half..=half {
+                let (x, z) = (i as f32, j as f32);
+                let (c, gr) = if y < 0.0 { (0.0, 0.0) } else { ground_mix(w, x, z) };
+                g.push(v3(x, y, z), V3::UP, [c, gr, 0.92 + 0.16 * noise2(x * 0.2, z * 0.2), id]);
+            }
+        }
+        let wn = (2 * half + 1) as u32;
+        for j in 0..(z1 - z0) as u32 {
+            for i in 0..2 * half as u32 {
+                let a = base + j * wn + i;
+                g.i.extend_from_slice(&[a, a + wn + 1, a + 1, a, a + wn, a + wn + 1]);
+            }
+        }
+    }
+    for p in &w.pits {
+        g.set(m::WATER);
+        g.quad_grid(v3(p.min.x - 14.0, -1.55, p.min.z), V3::X * (p.size().x + 28.0), V3::Z * p.size().z, V3::UP, [0.26, 0.34, 0.34, 1.0], 60, 6);
+    }
+}
+
+fn blocks(g: &mut Geo, w: &World) {
+    for b in &w.blocks {
+        if b.hidden {
+            continue;
+        }
+        let (mt, col) = material(b.mat);
+        g.set(mt);
+        let start = g.v.len();
+        let cell = if b.b.size().x.max(b.b.size().z) > 2.0 { 1.4 } else { 0.0 };
+        // Bordes de las cajas que tocan a esta: también se corta por ellos
+        let mut extra = [Vec::new(), Vec::new(), Vec::new()];
+        let mut touching = Vec::new();
+        let grown = Aabb { min: b.b.min - v3(0.02, 0.02, 0.02), max: b.b.max + v3(0.02, 0.02, 0.02) };
+        for o in &w.blocks {
+            if o.hidden || std::ptr::eq(o, b) || !grown.overlaps(&o.b) {
+                continue;
+            }
+            for (k, e) in extra.iter_mut().enumerate() {
+                e.push(o.b.min.get(k));
+                e.push(o.b.max.get(k));
+            }
+            touching.push(o.b);
+        }
+        let col = match b.mat {
+            Mat::Wood => shade(col, 0.82 + 0.3 * hash3(b.b.min)),
+            Mat::Plaster => w.props.iter().find_map(|p| matches!(p, Prop::House(h) if h.x0 <= b.b.min.x + 0.01 && h.x1 >= b.b.max.x - 0.01 && h.z0 <= b.b.min.z + 0.01 && h.z1 >= b.b.max.z - 0.01).then(|| if let Prop::House(h) = p { house_tint(h) } else { col })).unwrap_or(col),
+            _ => col,
+        };
+        g.aabb_sub(&b.b, col, cell, &extra, &touching);
+        if b.ruin {
+            // Borde superior roto
+            for vx in &mut g.v[start..] {
+                if vx.p.y > b.b.max.y - 0.01 {
+                    vx.p.y -= (0.7 * noise2(vx.p.x * 1.3 + 3.0, vx.p.z * 1.3)).min(b.b.size().y * 0.5);
+                }
+            }
+        }
+        let s = b.b.size();
+        if b.mat == Mat::Wood && (s.x - 0.9).abs() < 0.01 && (s.y - 0.9).abs() < 0.01 {
+            crate_frame(g, &b.b, [0.78, 0.74, 0.70, 1.0]);
+        }
+    }
+}
+
+/// Tono del revoco: cada casa el suyo.
+fn house_tint(h: &House) -> Col {
+    let t = [[1.0, 0.99, 0.97], [0.96, 0.92, 0.90], [1.0, 0.95, 0.88], [0.92, 0.94, 0.96], [1.02, 1.01, 1.0]][(h.seed % 5) as usize];
+    [t[0], t[1], t[2], 1.0]
+}
+
+fn house(g: &mut Geo, w: &World, h: &House, rng: &mut Rng) {
+    let eaves = h.eaves();
+    let backdrop = h.kind == Kind::Backdrop;
+    if backdrop {
+        let (mt, _) = material(h.mat);
+        g.set(mt).aabb_sub(&Aabb::new(v3(h.x0, 0.0, h.z0), v3(h.x1, eaves, h.z1)), house_tint(h), 3.4, &Default::default(), &[]);
+    }
+    if h.kind != Kind::Ruin {
+        roof(g, h, rng);
+    }
+    let houses: Vec<&House> = w.props.iter().filter_map(|p| if let Prop::House(o) = p { Some(o) } else { None }).collect();
+    let taken = |p: V3| houses.iter().any(|o| p.x > o.x0 && p.x < o.x1 && p.z > o.z0 && p.z < o.z1 && p.y < o.eaves());
+    for side in SIDES {
+        if backdrop && !h.doors.contains(&side) {
+            continue;
+        }
+        let n = side.normal();
+        let r = side_of(n);
+        let (a0, a1, _) = h.wall_line(side);
+        // Medianeras: nada que adornar
+        if taken(h.at(side, (a0 + a1) * 0.5, 0.5, 0.4)) {
+            continue;
+        }
+        let ax = [r, V3::UP, n];
+        let (lo, hi) = if side.along_x() { (h.x0, h.x1) } else { (h.z0, h.z1) };
+        let solid_at = |q: f32, y: f32| h.kind != Kind::Ruin || w.blocks.iter().any(|b| !b.hidden && b.b.contains(h.at(side, q, y, -0.2)));
+        // Esquinas de sillares alternos
+        g.set(m::ASHLAR);
+        let mut y = 0.0;
+        let mut long = false;
+        while y < eaves - 0.3 {
+            let l = if long { 0.62 } else { 0.4 };
+            for (q, s) in [(lo, 1.0f32), (hi, -1.0)] {
+                if solid_at(q + s * 0.6, y + 0.8) {
+                    g.quad(h.at(side, q + s * l * 0.5, y + 0.2, 0.035), r * (l * 0.5), V3::UP * 0.19, n, shade(TRIM, rng.range(0.93, 1.04)));
+                }
+            }
+            y += 0.41;
+            long = !long;
+        }
+        if h.kind != Kind::Ruin {
+            // Imposta entre pisos y cornisa
+            for f in 1..h.floors {
+                g.obox(h.at(side, (lo + hi) * 0.5, f as f32 * FLOOR_H + 0.05, 0.03), ax, [(hi - lo) * 0.5 + 0.03, 0.09, 0.05], TRIM);
+            }
+            g.obox(h.at(side, (lo + hi) * 0.5, eaves - 0.12, 0.08), ax, [(hi - lo) * 0.5 + 0.1, 0.13, 0.1], TRIM);
+            if rng.chance(0.7) {
+                g.set(m::METAL);
+                let q = hi - 0.75;
+                g.cylinder(h.at(side, q, 0.1, 0.1), h.at(side, q, eaves, 0.1), 0.055, 0.055, 6, [0.30, 0.30, 0.33, 1.0], false);
+            }
+        }
+        for f in 0..h.floors {
+            let y = f as f32 * FLOOR_H;
+            let real = match h.kind {
+                Kind::Open => f == 0,
+                Kind::Stairs => f < 2,
+                Kind::Ruin => true,
+                _ => false,
+            };
+            for (q, door) in h.bays(side) {
+                let q = a0 + q;
+                let door = door && f == 0;
+                let (hw, y0, y1) = if door { (DOOR_W * 0.5, 0.0, DOOR_H) } else { (WIN_W * 0.5, y + WIN_Y0[(f > 0) as usize], y + WIN_Y1) };
+                if h.kind == Kind::Ruin && !(solid_at(q, y1 + 0.12) && solid_at(q + hw + 0.1, y0 + 0.8) && solid_at(q - hw - 0.1, y0 + 0.8)) {
+                    continue;
+                }
+                let mid = (y0 + y1) * 0.5;
+                let hh = (y1 - y0) * 0.5;
+                // Marco de sillares, dintel y alféizar
+                g.set(m::ASHLAR);
+                for s in [-1.0f32, 1.0] {
+                    g.obox(h.at(side, q + s * (hw + 0.09), mid, 0.025), ax, [0.1, hh, 0.045], TRIM);
+                }
+                g.obox(h.at(side, q, y1 + 0.13, 0.04), ax, [hw + 0.28, 0.14, 0.07], TRIM);
+                if door {
+                    g.obox(h.at(side, q, 0.04, 0.2), ax, [hw + 0.15, 0.05, 0.22], TRIM);
+                } else {
+                    g.obox(h.at(side, q, y0 - 0.06, 0.09), ax, [hw + 0.24, 0.075, 0.12], TRIM);
+                }
+                g.set(m::CARD);
+                if door {
+                    if real {
+                        // Hoja abierta hacia dentro
+                        g.card(h.at(side, q - hw + 0.03, mid, -WALL_T - hw), n * hw, V3::UP * hh, r, DOOR, WHITE);
+                    } else {
+                        g.card(h.at(side, q, mid, 0.012), r * hw, V3::UP * hh, n, DOOR, WHITE);
+                    }
+                    continue;
+                }
+                if !real {
+                    let broken = rng.chance(0.3) as usize;
+                    g.card(h.at(side, q, mid, 0.012), r * hw, V3::UP * hh, n, WINDOW[broken], WHITE);
+                }
+                if h.kind == Kind::Ruin || rng.chance(0.12) {
+                    continue;
+                }
+                for s in [-1.0f32, 1.0] {
+                    if rng.chance(0.14) {
+                        continue;
+                    }
+                    // Contraventana abierta contra la pared, alguna descolgada
+                    let tilt = if rng.chance(0.12) { rng.range(-0.16, 0.16) } else { 0.0 };
+                    let (rr, uu) = (r * tilt.cos() + V3::UP * tilt.sin(), V3::UP * tilt.cos() - r * tilt.sin());
+                    let c = h.at(side, q + s * (hw * 1.52 + 0.2), mid, 0.06);
+                    g.set(m::PLAIN).obox(c, [rr, uu, n], [hw * 0.5, hh, 0.025], [0.24, 0.27, 0.36, 1.0]);
+                    g.set(m::CARD).card(c + n * 0.032, rr * (hw * 0.5), uu * hh, n, SHUTTER, WHITE);
+                }
+            }
+        }
+        // Hiedra
+        if !backdrop && rng.chance(0.28) {
+            let q0 = if rng.chance(0.5) { lo + 0.9 } else { hi - 0.9 };
+            let top = rng.range(2.5, eaves * 0.8);
+            g.set(m::CARD);
+            let id = g.id;
+            for k in 0..(top * 4.0) as usize {
+                let y = k as f32 / 4.0;
+                let q = q0 + rng.range(-1.0, 1.0) * (1.1 - 0.6 * y / top);
+                if solid_at(q, y + 0.3) {
+                    let s = rng.range(0.35, 0.6);
+                    let a = rng.range(0.0, TAU);
+                    g.id = id;
+                    g.card(h.at(side, q, y + 0.2, 0.08 + 0.05 * rng.f()), (r * a.cos() + V3::UP * a.sin()) * s, (V3::UP * a.cos() - r * a.sin()) * s, n, IVY, WHITE);
+                }
+            }
+        }
+    }
+}
+
+/// Tejado de pizarra a dos aguas, con hastiales, buhardillas y chimeneas.
+fn roof(g: &mut Geo, h: &House, rng: &mut Rng) {
+    let (y, rise, along) = (h.eaves(), h.rise(), h.ridge_x());
+    let (l0, l1, w0, w1) = if along { (h.x0, h.x1, h.z0, h.z1) } else { (h.z0, h.z1, h.x0, h.x1) };
+    let wc = (w0 + w1) * 0.5;
+    let p = |l: f32, w: f32, y: f32| if along { v3(l, y, w) } else { v3(w, y, l) };
+    let dir = |l: f32, w: f32| p(l, w, 0.0);
+    let half = wc - w0;
+    let o = 0.32;
+    let nave = h.floors == 0;
+    for s in [-1.0f32, 1.0] {
+        let we = wc + s * (half + o);
+        let ye = y - o * rise / half;
+        let n = (dir(0.0, s) * rise + V3::UP * half).norm();
+        let (a, eu, ev) = (p(l0 - 0.12, we, ye), dir(l1 - l0 + 0.24, 0.0), p(l0 - 0.12, wc, y + rise) - p(l0 - 0.12, we, ye));
+        g.set(m::ROOF);
+        g.quad_grid(a, eu, ev, n, WHITE, ((l1 - l0) / 1.4).ceil() as usize, 4);
+        g.set(m::WOOD);
+        let down = V3::UP * -0.14;
+        g.quad_grid(a + down, eu, ev, -n, [0.5, 0.45, 0.42, 1.0], 3, 2);
+        g.quad_grid(a + down, eu, -down, dir(0.0, s), [0.55, 0.5, 0.46, 1.0], ((l1 - l0) / 1.4).ceil() as usize, 1);
+        // Canto del tejado en los hastiales
+        for (l, sg) in [(l0 - 0.12, -1.0f32), (l1 + 0.12, 1.0)] {
+            g.next_id();
+            let (e, t) = (p(l, we, ye), p(l, wc, y + rise));
+            g.quad_n([e + down, e, t, t + down], dir(sg, 0.0), [0.62, 0.56, 0.5, 1.0]);
+        }
+        // Buhardillas
+        if nave {
+            continue;
+        }
+        let k = (((l1 - l0) / 3.6) as usize).max(1);
+        for i in 0..k {
+            if !rng.chance(0.8) {
+                continue;
+            }
+            let l = lerp(l0, l1, (i as f32 + 0.5) / k as f32);
+            let out = 0.72;
+            let (yb, ho) = (y + rise * (1.0 - out), 1.35);
+            let front = p(l, wc + s * half * out, yb);
+            let n = dir(0.0, s);
+            let r = side_of(n);
+            let back = half * (ho / rise).min(0.62);
+            let (_, col) = (0, TRIM);
+            g.set(m::ASHLAR);
+            g.obox(front + V3::UP * (ho * 0.5 - 0.1) - n * (back * 0.5), [r, V3::UP, n], [0.62, ho * 0.5 + 0.1, back * 0.5], col);
+            g.set(m::CARD).card(front + V3::UP * (ho * 0.5) + n * 0.015, r * 0.42, V3::UP * 0.52, n, WINDOW[0], WHITE);
+            g.set(m::ROOF);
+            let top = front + V3::UP * (ho + 0.5) - n * (back * 0.5);
+            for t in [-1.0f32, 1.0] {
+                let e = front + V3::UP * (ho - 0.08) - n * (back * 0.5) + r * (t * 0.8);
+                let nn = (r * t * 0.55 + V3::UP * 0.8).norm();
+                g.quad((e + top) * 0.5, n * (back * 0.5 + 0.18), (top - e) * 0.5, nn, WHITE);
+            }
+            g.set(m::ASHLAR).tri(front + V3::UP * ho + r * 0.62, front + V3::UP * ho - r * 0.62, front + V3::UP * (ho + 0.42), n, col);
+        }
+    }
+    g.set(m::ROOF);
+    g.cylinder(p(l0 - 0.12, wc, y + rise), p(l1 + 0.12, wc, y + rise), 0.12, 0.12, 6, [0.8, 0.8, 0.85, 1.0], true);
+    // Hastiales
+    let (mt, _) = material(h.mat);
+    for (l, sg) in [(l0, -1.0f32), (l1, 1.0)] {
+        g.set(mt).tri(p(l, w0, y), p(l, w1, y), p(l, wc, y + rise), dir(sg, 0.0), if h.mat == Mat::Plaster { house_tint(h) } else { WHITE });
+    }
+    if nave {
+        return;
+    }
+    // Chimeneas en los extremos de la cumbrera
+    for l in [l0 + 0.55, l1 - 0.55] {
+        if rng.chance(0.25) {
+            continue;
+        }
+        let hh = rng.range(0.9, 1.6);
+        let c = p(l, wc + rng.range(-0.8, 0.8), y + rise - 0.2 + hh * 0.5);
+        let e = if along { [0.42, 0.5 + hh * 0.5, 0.75] } else { [0.75, 0.5 + hh * 0.5, 0.42] };
+        g.set(m::ASHLAR).obox(c, IDENT, e, [0.98, 0.9, 0.84, 1.0]);
+        g.obox(c + V3::UP * e[1], IDENT, [e[0] + 0.08, 0.09, e[2] + 0.08], TRIM);
+        for t in [-0.4f32, 0.0, 0.4] {
+            let q = c + V3::UP * (e[1] + 0.05) + if along { V3::Z * t } else { V3::X * t };
+            g.set(m::PLAIN).cylinder(q, q + V3::UP * 0.42, 0.12, 0.1, 8, [0.62, 0.36, 0.26, 1.0], true);
+        }
+    }
+}
+
+fn tower(g: &mut Geo, b: &Aabb, top: f32) {
+    let (c, y) = (b.center(), b.max.y);
+    let (hx, hz) = (b.size().x * 0.5, b.size().z * 0.5);
+    let stone = TRIM;
+    // Contrafuertes escalonados en las esquinas
+    for sx in [-1.0f32, 1.0] {
+        for sz in [-1.0f32, 1.0] {
+            g.set(m::ASHLAR);
+            for (k, (e, hh)) in [(0.55, 9.0f32), (0.38, 17.0), (0.22, y)].into_iter().enumerate() {
+                let q = v3(c.x + sx * hx, hh * 0.5, c.z + sz * hz);
+                g.obox(q, IDENT, [0.42 + e * 0.5, hh * 0.5, 0.42 + e * 0.5], shade(stone, 1.0 - 0.03 * k as f32));
+            }
+            // Pináculos
+            let q = v3(c.x + sx * hx, y, c.z + sz * hz);
+            g.obox(q + V3::UP * 1.0, IDENT, [0.42, 1.0, 0.42], stone);
+            g.cylinder(q + V3::UP * 2.0, q + V3::UP * 5.2, 0.52, 0.03, 4, stone, false);
+        }
+    }
+    for h in [9.2f32, 16.6, y - 0.1] {
+        g.set(m::ASHLAR).obox(v3(c.x, h, c.z), IDENT, [hx + 0.18, 0.16, hz + 0.18], stone);
+    }
+    for n in [V3::Z, -V3::Z, V3::X, -V3::X] {
+        let r = side_of(n);
+        let (out, wide) = if n.x.abs() > 0.5 { (hx, hz) } else { (hz, hx) };
+        let at = |q: f32, h: f32, o: f32| v3(c.x, h, c.z) + n * (out + o) + r * q;
+        // Ventanales del campanario, con celosía, y saeteras más abajo
+        for (q, y0, hh, hw) in [(-wide * 0.4, 17.6, 5.6, 0.5), (wide * 0.4, 17.6, 5.6, 0.5), (0.0, 10.6, 4.4, 0.55)] {
+            lancet(g, &|a, h, o| at(q + a, h, o), r, n, y0, hh, hw);
+        }
+        // Balaustrada
+        g.set(m::ASHLAR);
+        let k = 7;
+        for i in 0..k {
+            g.obox(at(lerp(-wide + 0.6, wide - 0.6, i as f32 / (k - 1) as f32), y + 0.5, 0.0), [r, V3::UP, n], [0.09, 0.45, 0.09], stone);
+        }
+        g.obox(at(0.0, y + 1.0, 0.0), [r, V3::UP, n], [wide, 0.09, 0.14], stone);
+        if n.z < -0.5 {
+            // Reloj, mirando a la calle mayor
+            let o = at(0.0, 15.7, 0.0);
+            g.set(m::PLAIN).cylinder(o, o + n * 0.1, 0.72, 0.72, 20, [0.30, 0.26, 0.26, 1.0], true);
+            g.cylinder(o, o + n * 0.13, 0.6, 0.6, 20, [0.93, 0.88, 0.76, 1.0], true);
+            for (a, l) in [(0.9f32, 0.42), (2.6, 0.3)] {
+                let d = r * a.cos() + V3::UP * a.sin();
+                g.obox(o + n * 0.15 + d * (l * 0.5), [d, d.cross(n), n], [l * 0.5, 0.03, 0.015], DARK);
+            }
+        }
+    }
+    // Pórtico apuntado sobre el paso
+    g.set(m::ASHLAR);
+    for sz in [-1.0f32, 1.0] {
+        for sx in [-1.0f32, 1.0] {
+            g.obox(v3(c.x + sx * 1.45, 2.2, c.z + sz * (hz + 0.08)), IDENT, [0.17, 2.2, 0.14], stone);
+        }
+        g.obox(v3(c.x, 4.55, c.z + sz * (hz + 0.08)), IDENT, [1.75, 0.2, 0.16], stone);
+    }
+    // Rosetón y arquivolta de la portada
+    for sz in [-1.0f32, 1.0] {
+        let o = v3(c.x, 7.0, c.z + sz * hz);
+        let n = V3::Z * sz;
+        g.set(m::ASHLAR).cylinder(o, o + n * 0.12, 1.25, 1.25, 28, stone, true);
+        g.set(m::PLAIN).cylinder(o, o + n * 0.14, 1.0, 1.0, 28, [0.16, 0.18, 0.28, 1.0], true);
+        g.set(m::ASHLAR);
+        for k in 0..8 {
+            let a = k as f32 * TAU / 16.0;
+            let d = V3::X * a.cos() + V3::UP * a.sin();
+            g.obox(o + n * 0.15, [d, d.cross(n), n], [1.0, 0.045, 0.03], stone);
+        }
+        g.cylinder(o, o + n * 0.19, 0.28, 0.28, 16, stone, true);
+    }
+    // Aguja octogonal con nervios
+    let base = v3(c.x, y + 0.1, c.z);
+    let tip = v3(c.x, top, c.z);
+    g.set(m::ROOF).cylinder(base, tip, hx.min(hz) * 0.92, 0.05, 8, WHITE, false);
+    g.set(m::METAL).cylinder(tip - V3::UP * 0.4, tip + V3::UP * 1.7, 0.06, 0.04, 6, [0.28, 0.27, 0.28, 1.0], false);
+    g.obox(tip + V3::UP * 1.1, IDENT, [0.42, 0.05, 0.05], [0.28, 0.27, 0.28, 1.0]);
+}
+
+/// Ventana ojival: fondo oscuro, lamas y marco de piedra.
+fn lancet(g: &mut Geo, at: &dyn Fn(f32, f32, f32) -> V3, r: V3, n: V3, y0: f32, hh: f32, hw: f32) {
+    let ax = [r, V3::UP, n];
+    g.set(m::PLAIN).quad(at(0.0, y0 + hh * 0.5, 0.02), r * hw, V3::UP * (hh * 0.5), n, [0.13, 0.12, 0.16, 1.0]);
+    g.tri(at(-hw, y0 + hh, 0.02), at(hw, y0 + hh, 0.02), at(0.0, y0 + hh + hw * 1.7, 0.02), n, [0.13, 0.12, 0.16, 1.0]);
+    g.set(m::WOOD);
+    for k in 1..(hh / 0.5) as usize {
+        g.obox(at(0.0, y0 + k as f32 * 0.5, 0.04), ax, [hw, 0.07, 0.03], [0.62, 0.6, 0.62, 1.0]);
+    }
+    g.set(m::ASHLAR);
+    for s in [-1.0f32, 1.0] {
+        g.obox(at(s * (hw + 0.07), y0 + hh * 0.5, 0.05), ax, [0.09, hh * 0.5, 0.08], TRIM);
+        let (a, b) = (at(s * (hw + 0.07), y0 + hh, 0.05), at(0.0, y0 + hh + hw * 1.9, 0.05));
+        let d = (b - a).norm();
+        g.obox((a + b) * 0.5, [d, d.cross(n), n], [(b - a).len() * 0.5, 0.09, 0.08], TRIM);
+    }
+    g.obox(at(0.0, y0 - 0.08, 0.08), ax, [hw + 0.2, 0.08, 0.12], TRIM);
+}
+
+fn glass(g: &mut Geo, a: V3, b: V3, n: V3) {
+    let pal = [[0.30, 0.42, 0.66], [0.74, 0.52, 0.26], [0.60, 0.26, 0.26], [0.32, 0.52, 0.42], [0.80, 0.70, 0.42]];
+    let c = (a + b) * 0.5;
+    let (hh, hw) = ((b.y - a.y) * 0.5, (b.z - a.z) * 0.5);
+    let r = side_of(n);
+    for s in [1.0f32, -1.0] {
+        let o = c + n * (s * 0.1);
+        for i in 0..2 {
+            for j in 0..8 {
+                let q = o + r * ((i as f32 - 0.5) * hw) + V3::UP * (((j as f32 + 0.5) / 8.0 - 0.5) * 2.0 * hh);
+                let col = pal[(i * 3 + j * 2 + (a.z as usize)) % 5];
+                g.set(m::PLAIN).quad(q, r * (hw * 0.5), V3::UP * (hh / 8.0), n * s, [col[0], col[1], col[2], 1.0]);
+            }
+        }
+    }
+    let at = |q: f32, h: f32, o: f32| v3(c.x, h, c.z) + n * (0.3 + o) + r * q;
+    let ax = [r, V3::UP, n];
+    g.set(m::ASHLAR);
+    g.obox(at(0.0, c.y, 0.0), ax, [0.05, hh, 0.05], TRIM);
+    for s in [-1.0f32, 1.0] {
+        g.obox(at(s * (hw + 0.1), c.y, 0.0), ax, [0.12, hh, 0.1], TRIM);
+    }
+    g.obox(at(0.0, b.y + 0.12, 0.0), ax, [hw + 0.28, 0.14, 0.12], TRIM);
+    g.obox(at(0.0, a.y - 0.08, 0.05), ax, [hw + 0.28, 0.09, 0.14], TRIM);
+}
+
+/// Arco rebajado: tímpanos a los dos lados y la bóveda por debajo.
+fn arch(g: &mut Geo, x0: f32, x1: f32, z0: f32, z1: f32) {
+    let (zc, hz) = ((z0 + z1) * 0.5, (z1 - z0) * 0.5 - 1.7);
+    let y = |z: f32| {
+        let t = ((z - zc) / hz).clamp(-1.0, 1.0);
+        lerp(-1.9, -0.32, (1.0 - t * t).sqrt())
+    };
+    let n = 20;
+    let zs: Vec<f32> = (0..=n).map(|k| zc - hz + 2.0 * hz * k as f32 / n as f32).collect();
+    for k in 0..n {
+        let (a, b) = (zs[k], zs[k + 1]);
+        g.set(m::ASHLAR);
+        for (x, s) in [(x0 - 0.03, -1.0f32), (x1 + 0.03, 1.0)] {
+            g.id = 0.3 + 0.2 * s;
+            g.quad_n([v3(x, y(a), a), v3(x, y(b), b), v3(x, 0.05, b), v3(x, 0.05, a)], V3::X * s, WHITE);
+            // Dovelas
+            g.next_id();
+            let up = |z: f32| (v3(x + 0.04 * s, y(z), z), v3(x + 0.04 * s, (y(z) + 0.42).min(0.02), z + (z - zc) * 0.05));
+            let (p, q) = (up(a), up(b));
+            g.quad_n([p.0, q.0, q.1, p.1], V3::X * s, shade(TRIM, 0.96 + 0.08 * (k % 2) as f32));
+        }
+        g.id = 0.75;
+        let nn = v3(0.0, -1.0, (zc - (a + b) * 0.5) / hz).norm();
+        g.quad_n([v3(x0, y(a), a), v3(x1, y(a), a), v3(x1, y(b), b), v3(x0, y(b), b)], nn, [0.85, 0.82, 0.8, 1.0]);
+    }
+    // Albardilla de los pretiles
+    for x in [x0 + 0.2, x1 - 0.2] {
+        g.set(m::ASHLAR).obox(v3(x, 0.93, zc), IDENT, [0.28, 0.07, hz + 2.2], TRIM);
+    }
+}
+
+fn rubble(g: &mut Geo, c: V3, r: f32, h: f32, rng: &mut Rng) {
+    g.set(m::DIRT).cylinder(c - V3::UP * 0.05, c + V3::UP * (h * 0.8), r * 1.1, r * 0.15, 12, WHITE, false);
+    for k in 0..(r * r * 26.0) as usize {
+        let a = rng.range(0.0, TAU);
+        let d = r * 1.45 * rng.f().sqrt();
+        let y = (h * (1.0 - d / (r * 1.15))).max(0.0) * 0.9;
+        let s = rng.range(0.07, 0.3) * if d > r { 0.6 } else { 1.0 };
+        let u = (V3::UP + rng.dir() * 0.7).norm();
+        let e = u.cross(rng.dir()).norm();
+        let f = e.cross(u).norm();
+        let q = c + v3(a.cos() * d, y + s * 0.2, a.sin() * d);
+        if k % 23 == 5 {
+            g.set(m::WOOD).obox(q + V3::UP * 0.2, [e, u, f], [rng.range(0.6, 1.2), 0.05, 0.09], [0.8, 0.75, 0.7, 1.0]);
+        } else {
+            g.set(m::CHUNK).obox(q, [e, u, f], [s * rng.range(0.8, 1.5), s * rng.range(0.5, 0.9), s], shade([0.80, 0.70, 0.57, 1.0], rng.range(0.82, 1.1)));
+        }
+    }
+}
+
+fn lamp(g: &mut Geo, p: V3) {
+    let iron = [0.20, 0.21, 0.24, 1.0];
+    g.set(m::METAL);
+    g.cylinder(p, p + V3::UP * 0.5, 0.13, 0.1, 8, iron, false);
+    g.cylinder(p + V3::UP * 0.5, p + V3::UP * 3.4, 0.055, 0.04, 8, iron, false);
+    g.obox(p + V3::UP * 3.1, IDENT, [0.32, 0.02, 0.02], iron);
+    g.set(m::PLAIN).cylinder(p + V3::UP * 3.42, p + V3::UP * 3.9, 0.11, 0.19, 6, [0.92, 0.88, 0.74, 1.0], true);
+    g.set(m::METAL).cylinder(p + V3::UP * 3.9, p + V3::UP * 4.2, 0.25, 0.04, 6, iron, false);
+}
+
+fn tree(g: &mut Geo, pos: V3, size: f32, rng: &mut Rng) {
+    let bark = [0.62, 0.56, 0.52, 1.0];
+    g.set(m::WOOD);
+    let id = g.id;
+    let mid = pos + v3(rng.range(-0.25, 0.25), 2.6, rng.range(-0.25, 0.25));
+    let center = pos + V3::UP * (5.6 * size);
+    let limb = |g: &mut Geo, a: V3, b: V3, r0: f32, r1: f32| {
+        g.id = id;
+        g.auto = false;
+        g.cylinder(a, b, r0, r1, 8, bark, false);
+        g.auto = true;
+    };
+    limb(g, pos, mid, 0.3, 0.2);
+    for k in 0..6 {
+        let a = k as f32 * 1.05 + rng.f();
+        limb(g, mid, center + v3(a.cos() * 1.7, rng.range(-0.8, 1.0), a.sin() * 1.7) * size, 0.13, 0.03);
+    }
+    // Copa: racimos de hojas dibujadas, en varias bolas
+    g.set(m::CARD);
+    let id = g.id;
+    let mut blobs = vec![(center, 2.0)];
+    for k in 0..7 {
+        let a = k as f32 * TAU / 7.0 + rng.range(-0.3, 0.3);
+        blobs.push((center + v3(a.cos() * 1.6, rng.range(-0.7, 1.1), a.sin() * 1.6) * size, rng.range(1.0, 1.4)));
+    }
+    for (bi, (c, r)) in blobs.iter().enumerate() {
+        let n = if bi == 0 { 44 } else { 24 };
+        for _ in 0..n {
+            let d = rng.dir();
+            let d = v3(d.x, d.y * 0.85 + 0.1, d.z).norm();
+            let q = *c + d * (r * size * rng.range(0.5, 0.92));
+            let nn = ((q - center).norm() + d * 0.6).norm();
+            let e = d.cross(rng.dir()).norm();
+            let f = (e.cross(d) + rng.dir() * 0.3).norm();
+            let s = rng.range(0.6, 0.95) * size;
+            let light = 0.78 + 0.34 * ((q.y - center.y) / (2.4 * size) * 0.5 + 0.5);
+            // Un tono por bola: el contorno de tinta separa los volúmenes
+            g.id = (id + bi as f32 * 0.13).fract();
+            g.auto = false;
+            g.card(q, e * s, f * s, nn, LEAF[rng.index(2)], [light, light, light, 1.0]);
+            g.auto = true;
+        }
+    }
+}
+
+/// Cascajo y tablas sueltas por las calles.
+fn litter(g: &mut Geo, w: &World, rng: &mut Rng) {
+    for k in 0..2600 {
+        let p = v3(rng.range(-63.0, 63.0), 0.0, rng.range(-63.0, 63.0));
+        // En grupos, no repartido por igual
+        if noise2(p.x * 0.22, p.z * 0.22 + 40.0) < 0.52 || w.floor_at(p) < 0.0 || !w.body_free(p, 0.1, 0.5) {
+            continue;
+        }
+        let s = rng.range(0.03, 0.12);
+        let u = (V3::UP + rng.dir() * 0.4).norm();
+        let e = u.cross(rng.dir()).norm();
+        let f = e.cross(u).norm();
+        if k % 40 == 0 {
+            g.set(m::WOOD).obox(p + V3::UP * 0.03, [e, u, f], [0.5, 0.025, 0.07], [0.85, 0.8, 0.75, 1.0]);
+        } else {
+            g.set(m::CHUNK).obox(p + V3::UP * (s * 0.3), [e, u, f], [s * rng.range(0.8, 1.6), s * 0.6, s], shade([0.80, 0.71, 0.59, 1.0], rng.range(0.8, 1.1)));
+        }
+    }
+}
+
+/// Matas al pie de los muros y entre las piedras.
+fn weeds(g: &mut Geo, w: &World, rng: &mut Rng) {
+    let mut n = 0;
+    for _ in 0..9000 {
+        let p = v3(rng.range(-62.0, 62.0), 0.0, rng.range(-62.0, 62.0));
+        let (_, green) = ground_mix(w, p.x, p.z);
+        let foot = !w.body_free(p, 0.35, 0.5) && w.body_free(p, 0.02, 0.5);
+        if w.floor_at(p) < 0.0 || !w.body_free(p, 0.02, 1.0) || !(foot && rng.chance(0.5) || green > 0.5) {
+            continue;
+        }
+        n += 1;
+        if n > 1500 {
+            break;
+        }
+        let s = if green > 0.5 { rng.range(0.16, 0.32) } else { rng.range(0.14, 0.34) };
+        let a = rng.range(0.0, TAU);
+        g.set(m::CARD);
+        for k in 0..2 {
+            let a = a + k as f32 * 1.5;
+            let light = rng.range(0.85, 1.15);
+            g.card(p + V3::UP * (s * 0.62), v3(a.cos(), 0.0, a.sin()) * s, V3::UP * (s * 0.8), V3::UP, if k == 0 { IVY } else { LEAF[1] }, [light, light, light * 0.9, 1.0]);
+        }
+    }
+}
+
+/// Tejados y arboledas a lo lejos: el resto de la ciudad.
+fn distance(g: &mut Geo, rng: &mut Rng) {
+    g.set(m::GROUND);
+    g.id = 0.42;
+    for (x0, x1, z0, z1) in [(-400.0, 400.0, 76.0, 400.0), (-400.0, 400.0, -400.0, -76.0), (76.0, 400.0, -76.0, 76.0), (-400.0, -76.0, -76.0, 76.0)] {
+        g.quad_grid(v3(x0, -0.05, z0), V3::X * (x1 - x0), V3::Z * (z1 - z0), V3::UP, [0.2, 0.6, 1.0, 0.42], 8, 8);
+    }
+    for _ in 0..120 {
+        let a = rng.range(0.0, TAU);
+        let d = rng.range(112.0, 240.0);
+        let (x, z) = (a.cos() * d, a.sin() * d);
+        let (hw, hd) = (rng.range(4.0, 8.0), rng.range(4.0, 7.0));
+        let h = House { x0: x - hw, x1: x + hw, z0: z - hd, z1: z + hd, floors: 2 + rng.index(3) as u8, kind: Kind::Backdrop, doors: vec![], mat: Mat::Plaster, seed: 1 };
+        g.set(m::PLASTER).aabb(&Aabb::new(v3(h.x0, 0.0, h.z0), v3(h.x1, h.eaves(), h.z1)), WHITE);
+        roof(g, &h, rng);
+        for side in SIDES {
+            let (a0, _, _) = h.wall_line(side);
+            for (q, _) in h.bays(side) {
+                for f in 0..h.floors {
+                    let n = side.normal();
+                    g.set(m::CARD).card(h.at(side, a0 + q, f as f32 * FLOOR_H + 1.6, 0.05), side_of(n) * 0.6, V3::UP * 0.9, n, WINDOW[0], WHITE);
+                }
+            }
+        }
+    }
+    for _ in 0..70 {
+        let a = rng.range(0.0, TAU);
+        let d = rng.range(84.0, 230.0);
+        let s = rng.range(1.2, 2.0);
+        tree(g, v3(a.cos() * d, -0.2, a.sin() * d), s, rng);
+    }
+}
+
+fn cart(g: &mut Geo, c: V3) {
+    let wood = [0.86, 0.78, 0.7, 1.0];
+    g.set(m::WOOD);
+    g.obox(c + v3(0.0, 0.62, 0.0), IDENT, [1.1, 0.06, 0.62], wood);
+    for sz in [-1.0f32, 1.0] {
+        g.obox(c + v3(0.0, 0.82, sz * 0.6), IDENT, [1.1, 0.18, 0.03], wood);
+        let a = c + v3(0.1, 0.5, sz * 0.72);
+        for k in 0..12 {
+            let t = k as f32 / 12.0 * TAU;
+            let d = v3(t.cos(), t.sin(), 0.0);
+            g.obox(a + d * 0.46, [d, v3(-t.sin(), t.cos(), 0.0), V3::Z], [0.045, 0.13, 0.04], shade(wood, 0.8));
+            g.cylinder(a, a + d * 0.45, 0.02, 0.02, 4, wood, false);
+        }
+        g.cylinder(a - V3::Z * 0.09, a + V3::Z * 0.09, 0.09, 0.09, 8, shade(wood, 0.7), true);
+        g.cylinder(c + v3(-1.1, 0.6, sz * 0.25), c + v3(-2.2, 0.25, sz * 0.25), 0.04, 0.03, 6, wood, false);
+    }
+    g.set(m::HAY).sphere_hi(c + v3(0.0, 0.9, 0.0), v3(1.0, 0.42, 0.55), [0.80, 0.66, 0.40, 1.0]);
+}
+
+/// Listones en las aristas de una caja de munición.
+fn crate_frame(g: &mut Geo, b: &Aabb, col: Col) {
+    let (c, s, t) = (b.center(), b.size() * 0.5, 0.05);
+    g.set(m::WOOD);
+    for y in [-1.0f32, 1.0] {
+        for q in [-1.0f32, 1.0] {
+            g.obox(c + v3(0.0, y * (s.y - t + 0.01), q * (s.z - t + 0.015)), IDENT, [s.x + 0.012, t, t], col);
+            g.obox(c + v3(q * (s.x - t + 0.015), y * (s.y - t + 0.01), 0.0), IDENT, [t, t, s.z + 0.012], col);
+            g.obox(c + v3(q * (s.x - t + 0.012), 0.0, y * (s.z - t + 0.012)), IDENT, [t, s.y, t], col);
+        }
+    }
+}
+
+/// Carro de combate quemado: cañón hacia -Z.
+fn tank(g: &mut Geo, c: V3) {
+    let (olive, dark) = ([0.40, 0.38, 0.25, 1.0], [0.20, 0.19, 0.19, 1.0]);
+    let ax = [V3::X, V3::UP, -V3::Z];
+    g.set(m::METAL);
+    // Casco: perfil lateral (adelante, arriba)
+    let hull = [(-3.1, 0.55), (-2.7, 0.35), (2.3, 0.35), (2.95, 0.75), (2.85, 1.0), (1.55, 1.72), (-2.6, 1.6), (-3.05, 1.25)];
+    g.extrude(c, ax, &hull, 1.02, 0.05, olive);
+    let deck = [(-3.0, 1.12), (2.25, 1.12), (1.5, 1.68), (-2.6, 1.58)];
+    g.extrude(c, ax, &deck, 1.5, 0.05, olive);
+    for s in [-1.0f32, 1.0] {
+        let x = c + V3::X * (s * 1.3);
+        let track = [(-3.15, 0.62), (-2.7, 0.08), (2.35, 0.08), (3.1, 0.6), (3.0, 0.98), (2.6, 1.1), (-2.8, 1.1), (-3.1, 0.95)];
+        g.extrude(x, ax, &track, 0.27, 0.03, dark);
+        for k in 0..6 {
+            let q = x + v3(s * 0.2, 0.36, 2.0 - k as f32 * 0.82);
+            g.cylinder(q, q + V3::X * (s * 0.12), 0.27, 0.25, 12, shade(olive, 0.8), true);
+            g.cylinder(q, q + V3::X * (s * 0.16), 0.09, 0.08, 8, shade(olive, 0.6), true);
+        }
+        for z in [-2.65f32, 2.65] {
+            let q = x + v3(s * 0.2, 0.62, z);
+            g.cylinder(q, q + V3::X * (s * 0.12), 0.3, 0.28, 12, shade(olive, 0.8), true);
+        }
+        // Eslabones
+        for k in 0..26 {
+            let z = c.z - 2.4 + k as f32 * 0.19;
+            for y in [0.07f32, 1.1] {
+                g.obox(v3(x.x, y, z), IDENT, [0.29, 0.025, 0.06], shade(dark, 0.85));
+            }
+        }
+    }
+    // Torre de fundición, girada, y cañón
+    let (sn, cs) = 0.45f32.sin_cos();
+    let f = v3(-sn, 0.0, -cs);
+    let r = f.cross(V3::UP).norm();
+    let t = c + v3(0.0, 1.66, 0.35);
+    g.cylinder(t - V3::UP * 0.08, t + V3::UP * 0.5, 1.08, 0.98, 18, olive, false);
+    g.sphere_hi(t + V3::UP * 0.48, v3(0.99, 0.32, 0.99), olive);
+    g.obox(t + f * 0.95 + V3::UP * 0.28, [r, V3::UP, f], [0.42, 0.25, 0.2], shade(olive, 0.92));
+    g.cylinder(t + f * 1.1 + V3::UP * 0.3, t + f * 3.6 + V3::UP * 0.12, 0.095, 0.075, 10, olive, true);
+    g.cylinder(t + f * 3.45 + V3::UP * 0.13, t + f * 3.75 + V3::UP * 0.11, 0.11, 0.11, 10, shade(olive, 0.8), true);
+    g.cylinder(t - f * 0.25 + r * 0.35 + V3::UP * 0.7, t - f * 0.25 + r * 0.35 + V3::UP * 0.88, 0.32, 0.3, 14, shade(olive, 0.75), true);
+    // Estrella blanca en los costados de la torre
+    for s in [-1.0f32, 1.0] {
+        let o = t + r * (s * 1.05) + V3::UP * 0.2;
+        g.set(m::PLAIN);
+        g.next_id();
+        g.auto = false;
+        for k in 0..5 {
+            let p = |a: f32, q: f32| o + (f * a.sin() + V3::UP * a.cos()) * q;
+            let a = k as f32 * TAU / 5.0;
+            for d in [-1.0f32, 1.0] {
+                g.tri_n(o, p(a, 0.25), p(a + d * TAU / 10.0, 0.1), r * s, [0.88, 0.86, 0.78, 1.0]);
+            }
+        }
+        g.auto = true;
+    }
+}
+
+fn sandbags(g: &mut Geo, b: &Aabb, rng: &mut Rng) {
+    g.set(m::CLOTH);
+    let along_x = b.size().x >= b.size().z;
+    let (len, thick) = if along_x { (b.size().x, b.size().z) } else { (b.size().z, b.size().x) };
+    let layers = (b.size().y / 0.21).round().max(1.0) as usize;
+    let lh = b.size().y / layers as f32;
+    let bag = 0.58;
+    for l in 0..layers {
+        for row in 0..2 {
+            let mut t = if l % 2 == 1 { -bag * 0.5 } else { 0.0 };
+            while t < len {
+                let (t0, t1) = (t.max(0.0), (t + bag).min(len));
+                if t1 - t0 > 0.12 {
+                    let tc = (t0 + t1) * 0.5;
+                    let y = b.min.y + (l as f32 + 0.5) * lh;
+                    let off = (row as f32 - 0.5) * thick * 0.5;
+                    let c = if along_x { v3(b.min.x + tc, y, b.center().z + off) } else { v3(b.center().x + off, y, b.min.z + tc) };
+                    let half = (t1 - t0) * 0.5 + 0.03;
+                    let deep = thick * 0.27;
+                    g.sphere_hi(c, v3(if along_x { half } else { deep }, lh * 0.64, if along_x { deep } else { half }), shade([0.74, 0.64, 0.48, 1.0], rng.range(0.86, 1.06)));
+                }
+                t += bag;
+            }
+        }
+    }
+}

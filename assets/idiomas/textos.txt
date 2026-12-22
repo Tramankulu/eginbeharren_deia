@@ -7,7 +7,7 @@
 # - Cualquier persona puede corregir o añadir frases: basta con editar este archivo.
 
 # ---------------------------------------------------------------- Menú principal
-Multijugador · Saint-Aubin, Normandía, 1944 | Jokalari anitz · Saint-Aubin, Normandia, 1944 | Multiplayer · Saint-Aubin, Normandy, 1944 | Multijoueur · Saint-Aubin, Normandie, 1944 | Mehrspieler · Saint-Aubin, Normandie, 1944 | Сетевая игра · Сент-Обен, Нормандия, 1944 | Multijugador · Saint-Aubin, Normandia, 1944 | Multixogador · Saint-Aubin, Normandía, 1944 | | C'hoari a-stroll · Saint-Aubin, Normandi, 1944
+Multijugador · Carentan, Normandía, 1944 | Jokalari anitz · Carentan, Normandia, 1944 | Multiplayer · Carentan, Normandy, 1944 | Multijoueur · Carentan, Normandie, 1944 | Mehrspieler · Carentan, Normandie, 1944 | Сетевая игра · Сент-Обен, Нормандия, 1944 | Multijugador · Carentan, Normandia, 1944 | Multixogador · Carentan, Normandía, 1944 | | C'hoari a-stroll · Carentan, Normandi, 1944
 Unirse a una partida | Partida batean sartu | Join a game | Rejoindre une partie | Einem Spiel beitreten | Присоединиться к игре | Unir-se a una partida | Unirse a unha partida | | Mont en ur c'hoariadenn
 Crear partida | Partida sortu | Host a game | Créer une partie | Spiel erstellen | Создать игру | Crear una partida | Crear partida | | Krouiñ ur c'hoariadenn
 Ajustes | Ezarpenak | Settings | Options | Einstellungen | Настройки | Configuració | Axustes | | Arventennoù
@@ -43,13 +43,13 @@ Música y ambiente | Musika eta giroa | Music and ambience | Musique et ambiance
 Invertir eje vertical | Ardatz bertikala alderantzikatu | Invert vertical axis | Inverser l'axe vertical | Vertikale Achse umkehren | Инвертировать ось Y | Invertir l'eix vertical | Inverter o eixo vertical | | Eilpennañ an ahel a-blom
 Sí | Bai | Yes | Oui | Ja | Да | Sí | Si | | Ya
 No | Ez | No | Non | Nein | Нет | No | Non | | Ket
-Efecto de pintura | Pintura efektua | Painterly filter | Effet peinture | Maleffekt | Эффект живописи | Efecte de pintura | Efecto de pintura | | Efed livadur
+Contorno de tinta | Tintazko ingerada | Ink outline | Contour à l'encre | Tuschekontur | Контур тушью | Contorn de tinta | Contorno de tinta | | Trolinenn liv
 Guardar y volver | Gorde eta itzuli | Save and go back | Enregistrer et revenir | Speichern und zurück | Сохранить и вернуться | Desar i tornar | Gardar e volver | Guardar i tornar | Enrollañ ha distreiñ
 Idioma | Hizkuntza | Language | Langue | Sprache | Язык | Idioma | Idioma | | Yezh
 No se pudo abrir la red: {} | Ezin izan da sarea ireki: {} | Could not open the network: {} | Impossible d'ouvrir le réseau : {} | Netzwerk konnte nicht geöffnet werden: {} | Не удалось открыть сеть: {} | No s'ha pogut obrir la xarxa: {} | Non se puido abrir a rede: {} | | N'eus ket bet gallet digeriñ ar rouedad : {}
 No se pudo abrir el puerto {}: {} | Ezin izan da {} ataka ireki: {} | Could not open port {}: {} | Impossible d'ouvrir le port {} : {} | Port {} konnte nicht geöffnet werden: {} | Не удалось открыть порт {}: {} | No s'ha pogut obrir el port {}: {} | Non se puido abrir o porto {}: {} | | N'eus ket bet gallet digeriñ ar porzh {} : {}
 ¿Hay otro servidor abierto en este equipo? Prueba con otro puerto. | Beste zerbitzari bat al dago irekita ordenagailu honetan? Saiatu beste ataka batekin. | Is another server open on this computer? Try another port. | Un autre serveur est-il ouvert sur cet ordinateur ? Essayez un autre port. | Läuft auf diesem Rechner schon ein Server? Versuche einen anderen Port. | На этом компьютере уже запущен сервер? Попробуйте другой порт. | Hi ha un altre servidor obert en aquest ordinador? Prova amb un altre port. | Hai outro servidor aberto neste equipo? Proba con outro porto. | Hi ha un altre servidor obert en este ordinador? Prova amb un altre port. | Ur servijer all a zo digor war an urzhiataer-mañ? Klask gant ur porzh all.
-Preparando Saint-Aubin… | Saint-Aubin prestatzen… | Preparing Saint-Aubin… | Préparation de Saint-Aubin… | Saint-Aubin wird vorbereitet… | Подготовка Сент-Обена… | Preparant Saint-Aubin… | Preparando Saint-Aubin… | | O prientiñ Saint-Aubin…
+Preparando Carentan… | Carentan prestatzen… | Preparing Carentan… | Préparation de Carentan… | Carentan wird vorbereitet… | Подготовка Сент-Обена… | Preparant Carentan… | Preparando Carentan… | | O prientiñ Carentan…
 Aviso | Oharra | Notice | Avis | Hinweis | Внимание | Avís | Aviso | | Kemenn
 Conectando… | Konektatzen… | Connecting… | Connexion… | Verbinde… | Подключение… | Connectant… | Conectando… | | O kennaskañ…
 Contactando con {} | {} zerbitzariarekin harremanetan | Contacting {} | Contact avec {} | Kontaktiere {} | Связь с {} | Contactant amb {} | Contactando con {} | | O vont e darempred gant {}

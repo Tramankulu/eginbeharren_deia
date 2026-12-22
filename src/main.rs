@@ -5,11 +5,13 @@
 #![windows_subsystem = "windows"]
 
 mod arte;
+mod render;
 
 use deia::client::{resolve, FrameInput, LanScanner, LocalFx, NetClient, Status};
 use deia::config::Settings;
 use deia::lang;
-use deia::geo::{self, Geo, SoldierLook, ViewParams, Vtx};
+use deia::figura::{self, SoldierLook, ViewParams};
+use deia::geo::{self, Geo, Vtx};
 use deia::math::{lerp, v3, Rng, V3};
 use deia::net::*;
 use deia::server::{spawn_listen_server, ServerConfig, SITE_RADIUS};
@@ -18,7 +20,7 @@ use deia::shader;
 use deia::sim::{gun, level_of, mounted_gun, MOUNT_RANGE, NO_TURRET, nation, nation_name, perk, perk_info, team_name, GunKind, Loadout, CLASSES, GUNS, MAX_HEALTH, RANKS, STAND_EYE};
 use deia::world::{Aabb, World};
 use macroquad::audio::{load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
-use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, Equation};
+use macroquad::miniquad::{BlendState, BlendValue, Equation};
 use macroquad::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -371,18 +373,20 @@ fn draw_geo(g: &Geo) {
     }
 }
 
-fn load_world_material(depth_test: bool, depth_write: bool) -> Material {
+/// Material de lo que cambia en cada cuadro. Lo opaco deja su número de pieza
+/// en el alfa (para la tinta); lo transparente respeta el que hubiera.
+fn load_world_material(town: &render::Town, depth_test: bool, opaque: bool) -> Material {
+    use macroquad::miniquad::BlendFactor::{One, OneMinusValue, Value, Zero};
+    let blend = BlendState::new(Equation::Add, Value(BlendValue::SourceAlpha), OneMinusValue(BlendValue::SourceAlpha));
     let pipeline_params = PipelineParams {
-        depth_write,
+        // miniquad no compara la profundidad si no se escribe
+        depth_write: depth_test,
         depth_test: if depth_test { Comparison::LessOrEqual } else { Comparison::Always },
-        color_blend: Some(BlendState::new(
-            Equation::Add,
-            BlendFactor::Value(BlendValue::SourceAlpha),
-            BlendFactor::OneMinusValue(BlendValue::SourceAlpha),
-        )),
+        color_blend: (!opaque).then_some(blend),
+        alpha_blend: (!opaque).then_some(BlendState::new(Equation::Add, Zero, One)),
         ..Default::default()
     };
-    load_material(
+    let m = load_material(
         ShaderSource::Glsl { vertex: shader::VERTEX, fragment: shader::FRAGMENT },
         MaterialParams {
             pipeline_params,
@@ -390,11 +394,17 @@ fn load_world_material(depth_test: bool, depth_write: bool) -> Material {
                 UniformDesc::new("SunDir", UniformType::Float3),
                 UniformDesc::new("CamPos", UniformType::Float3),
                 UniformDesc::new("Time", UniformType::Float1),
+                UniformDesc::new("SunProj", UniformType::Mat4),
             ],
-            ..Default::default()
+            textures: render::DYNAMIC.iter().map(|&k| render::TEXTURES[k].to_string()).collect(),
         },
     )
-    .unwrap_or_else(|e| panic!("No se pudo compilar el sombreador: {e:?}"))
+    .unwrap_or_else(|e| panic!("No se pudo compilar el sombreador: {e:?}"));
+    for k in render::DYNAMIC {
+        m.set_texture(render::TEXTURES[k], town.textures[k].clone());
+    }
+    m.set_uniform("SunProj", town.sun_proj);
+    m
 }
 
 /// ¿Está el trozo dentro del campo de visión (y a menos de `max_dist`)?
@@ -424,13 +434,15 @@ struct Renderer {
     opaque: Material,
     trans: Material,
     sky: Material,
-    world: Vec<(Aabb, Vec<Mesh>)>,
-    grass: Vec<(Aabb, Vec<Mesh>)>,
+    town: render::Town,
     scratch: Geo,
-    /// Filtro de pintura: la escena se dibuja en pantalla (con profundidad de
-    /// 24 bits y antialiasing), se copia a una textura y se repinta.
-    paint: Material,
-    pub paint_on: bool,
+    /// La escena se dibuja en esta imagen; al pasarla a pantalla se traza la tinta
+    scene: Option<(RenderTarget, u32, u32)>,
+    /// Escalón de `render::QUALITY` y media del tiempo por cuadro
+    quality: usize,
+    pace: f32,
+    ink: Material,
+    pub ink_on: bool,
     grab: Option<(Texture2D, u32, u32)>,
     /// Modelos de artista (catálogo de modelos)
     art: arte::ArtSet,
@@ -439,77 +451,68 @@ struct Renderer {
     hurt_mat: Material,
 }
 
+fn screen_material(fragment: &str, uniform: &str) -> Material {
+    load_material(
+        ShaderSource::Glsl { vertex: shader::SCREEN_VERTEX, fragment },
+        MaterialParams {
+            uniforms: vec![UniformDesc::new("Texel", UniformType::Float2), UniformDesc::new(uniform, UniformType::Float1)],
+            ..Default::default()
+        },
+    )
+    .unwrap_or_else(|e| panic!("No se pudo compilar el efecto de pantalla: {e:?}"))
+}
+
 impl Renderer {
     fn new(world: &World) -> Renderer {
         let art = arte::ArtSet::load(world);
-        let wg = if art.has_scene { geo::WorldGeo { chunks: Vec::new(), grass: Vec::new() } } else { geo::build_world_skip(world, &art.replaced) };
+        let town = render::Town::new(&if art.has_scene { Vec::new() } else { deia::pueblo::build(world, &art.replaced) });
         Renderer {
             art,
-            opaque: load_world_material(true, true),
-            trans: load_world_material(true, false),
-            sky: load_world_material(false, false),
-            world: wg.chunks.iter().map(|(b, g)| (*b, to_meshes(g))).collect(),
-            grass: wg.grass.iter().map(|(b, g)| (*b, to_meshes(g))).collect(),
+            opaque: load_world_material(&town, true, true),
+            trans: load_world_material(&town, true, false),
+            sky: load_world_material(&town, false, true),
+            town,
             scratch: Geo::new(),
-            paint: load_material(
-                ShaderSource::Glsl { vertex: shader::PAINT_VERTEX, fragment: shader::PAINT_FRAGMENT },
-                MaterialParams {
-                    uniforms: vec![UniformDesc::new("Texel", UniformType::Float2), UniformDesc::new("Spread", UniformType::Float1)],
-                    ..Default::default()
-                },
-            )
-            .unwrap_or_else(|e| panic!("No se pudo compilar el filtro de pintura: {e:?}")),
-            paint_on: true,
+            scene: None,
+            quality: 0,
+            pace: 0.016,
+            ink: screen_material(shader::INK_FRAGMENT, "Ink"),
+            ink_on: true,
             grab: None,
             hurt: 0.0,
-            hurt_mat: load_material(
-                ShaderSource::Glsl { vertex: shader::PAINT_VERTEX, fragment: shader::HURT_FRAGMENT },
-                MaterialParams {
-                    uniforms: vec![UniformDesc::new("Texel", UniformType::Float2), UniformDesc::new("Strength", UniformType::Float1)],
-                    ..Default::default()
-                },
-            )
-            .unwrap_or_else(|e| panic!("No se pudo compilar el efecto de daño: {e:?}")),
+            hurt_mat: screen_material(shader::HURT_FRAGMENT, "Strength"),
         }
     }
 
-    /// Termina la escena 3D: aplica el filtro de pintura y deja la cámara
-    /// de pantalla lista para el HUD.
+    /// Termina la escena 3D: la pasa a pantalla con su tinta y deja la cámara
+    /// lista para el HUD.
     fn finish(&mut self) {
         gl_use_default_material();
         set_default_camera();
-        // Con modelos de artista no se aplica: el filtro borraría el contorno de tinta
-        let paint = self.paint_on && !self.art.any();
-        let hurt = ((self.hurt - 0.25) / 0.75).clamp(0.0, 1.0);
-        if !paint && hurt <= 0.01 {
-            return;
-        }
-        let (w, h) = (screen_width().max(1.0) as u32, screen_height().max(1.0) as u32);
-        if self.grab.as_ref().map(|g| g.1 != w || g.2 != h).unwrap_or(true) {
-            let tex = Texture2D::from_rgba8(w as u16, h as u16, &vec![0u8; (w * h * 4) as usize]);
-            tex.set_filter(FilterMode::Linear);
-            self.grab = Some((tex, w, h));
-        }
-        let Some((tex, _, _)) = self.grab.as_ref() else { return };
-        // Dibujar todo lo pendiente y copiar la pantalla a la textura
-        unsafe {
-            get_internal_gl().flush();
-        }
+        let Some((rt, w, h)) = self.scene.as_ref() else { return };
+        let (tw, th) = (*w, *h);
+        let (w, h) = ((screen_width() * screen_dpi_scale()) as u32, (screen_height() * screen_dpi_scale()) as u32);
+        let texel = vec2(1.0 / w as f32, 1.0 / h as f32);
         let params = DrawTextureParams { dest_size: Some(vec2(screen_width(), screen_height())), flip_y: true, ..Default::default() };
-        if paint {
-            tex.grab_screen();
-            self.paint.set_uniform("Texel", vec2(1.0 / w as f32, 1.0 / h as f32));
-            self.paint.set_uniform("Spread", (h as f32 / 720.0).clamp(1.0, 2.5));
-            gl_use_material(&self.paint);
-            draw_texture_ex(tex, 0.0, 0.0, WHITE, params.clone());
-            gl_use_default_material();
-        }
+        // La línea engorda con la resolución
+        self.ink.set_uniform("Texel", vec2(1.0 / tw as f32, 1.0 / th as f32) * (th as f32 / 900.0).max(1.0));
+        self.ink.set_uniform("Ink", if self.ink_on { 1.0f32 } else { 0.0 });
+        gl_use_material(&self.ink);
+        draw_texture_ex(&rt.texture, 0.0, 0.0, WHITE, params.clone());
+        gl_use_default_material();
+        let hurt = ((self.hurt - 0.25) / 0.75).clamp(0.0, 1.0);
         if hurt > 0.01 {
+            if self.grab.as_ref().map(|g| g.1 != w || g.2 != h).unwrap_or(true) {
+                let tex = Texture2D::from_rgba8(w as u16, h as u16, &vec![0u8; (w * h * 4) as usize]);
+                tex.set_filter(FilterMode::Linear);
+                self.grab = Some((tex, w, h));
+            }
+            let Some((tex, _, _)) = self.grab.as_ref() else { return };
             unsafe {
                 get_internal_gl().flush();
             }
             tex.grab_screen();
-            self.hurt_mat.set_uniform("Texel", vec2(1.0 / w as f32, 1.0 / h as f32));
+            self.hurt_mat.set_uniform("Texel", texel);
             self.hurt_mat.set_uniform("Strength", hurt);
             gl_use_material(&self.hurt_mat);
             draw_texture_ex(tex, 0.0, 0.0, WHITE, params);
@@ -517,9 +520,27 @@ impl Renderer {
         }
     }
 
-    /// Cielo, nubes y escenario. Deja activo el material opaco.
+    /// Cielo y escenario. Deja activo el material opaco.
     fn begin(&mut self, cam: &Cam, time: f32) {
-        set_camera(&Camera3D {
+        // Si va a menos de 40 imágenes por segundo de forma sostenida, se baja la calidad
+        self.pace = lerp(self.pace, get_frame_time().min(0.2), 0.02);
+        if self.pace > 0.025 && self.quality + 1 < render::QUALITY.len() && std::env::var_os("DEIA_CAPTURA").is_none() {
+            self.quality += 1;
+            self.pace = 0.012;
+            self.scene = None;
+            log_line(&format!("Calidad de imagen: escalón {}", self.quality));
+        }
+        let (samples, scale) = render::QUALITY[self.quality];
+        let dpi = screen_dpi_scale() * scale;
+        let (w, h) = ((screen_width() * dpi).max(1.0) as u32, (screen_height() * dpi).max(1.0) as u32);
+        if self.scene.as_ref().map(|s| s.1 != w || s.2 != h).unwrap_or(true) {
+            let rt = render_target_ex(w, h, RenderTargetParams { sample_count: samples, depth: true });
+            rt.texture.set_filter(FilterMode::Linear);
+            render::deepen(rt.render_pass.raw_miniquad_id(), w, h, samples);
+            self.scene = Some((rt, w, h));
+        }
+        let Some((rt, _, _)) = self.scene.as_ref() else { return };
+        let camera = Camera3D {
             position: tv(cam.eye),
             target: tv(cam.eye + cam.fwd),
             up: tv(cam.up),
@@ -527,37 +548,23 @@ impl Renderer {
             // Plano cercano no demasiado pequeño: más precisión de profundidad
             z_near: 0.08,
             z_far: 1500.0,
+            render_target: Some(rt.clone()),
             ..Default::default()
-        });
-        clear_background(Color::new(0.80, 0.89, 0.95, 1.0));
+        };
+        set_camera(&camera);
+        clear_background(Color::new(0.80, 0.89, 0.95, 0.5));
         let sun = geo::sun_dir();
         for m in [&self.opaque, &self.trans, &self.sky] {
             m.set_uniform("SunDir", vec3(sun.x, sun.y, sun.z));
             m.set_uniform("CamPos", tv(cam.eye));
             m.set_uniform("Time", time);
         }
-        let right = cam.fwd.cross(cam.up).norm();
-        let up = right.cross(cam.fwd).norm();
         gl_use_material(&self.sky);
         self.scratch.clear();
         geo::sky_dome(&mut self.scratch, cam.eye);
-        geo::clouds(&mut self.scratch, cam.eye, right, up, time);
         draw_geo(&self.scratch);
+        self.town.draw(rt.render_pass.raw_miniquad_id(), camera.matrix(), cam.eye, time, |b| visible(cam, b, 2000.0));
         gl_use_material(&self.opaque);
-        for (b, meshes) in &self.world {
-            if visible(cam, b, 2000.0) {
-                for m in meshes {
-                    draw_mesh(m);
-                }
-            }
-        }
-        for (b, meshes) in &self.grass {
-            if visible(cam, b, 60.0) {
-                for m in meshes {
-                    draw_mesh(m);
-                }
-            }
-        }
         self.art.mats.set_camera(cam.eye);
         for s in &self.art.statics {
             if visible(cam, &s.bounds, 2000.0) {
@@ -569,7 +576,6 @@ impl Renderer {
                 s.draw_blend(&self.art.mats);
             }
         }
-        gl_use_material(&self.opaque);
     }
 
     fn opaque(&self, g: &Geo) {
@@ -577,13 +583,110 @@ impl Renderer {
         draw_geo(g);
     }
 
-    fn transparent(&self, g: &Geo) {
+    /// Dibuja los rectángulos de `g` (humo, sombras…) de lejos a cerca.
+    fn transparent(&self, g: &Geo, eye: V3) {
+        let mut quads: Vec<(f32, &[u32])> = g.i.chunks(6).map(|q| ((g.v[q[0] as usize].p + g.v[q[2] as usize].p).dist(eye * 2.0), q)).collect();
+        quads.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let sorted = Geo { v: g.v.clone(), i: quads.into_iter().flat_map(|q| q.1.iter().copied()).collect(), ..Geo::new() };
         gl_use_material(&self.trans);
-        draw_geo(g);
+        draw_geo(&sorted);
     }
 
     fn end(&self) {
         gl_use_default_material();
+    }
+}
+
+/// Columnas de humo y llamas de los incendios, de lejos a cerca.
+fn fires(g: &mut Geo, world: &World, cam: &Cam, t: f32) {
+    let right = cam.fwd.cross(cam.up).norm();
+    let up = right.cross(cam.fwd).norm();
+    let mut order: Vec<&(V3, f32)> = world.fires.iter().collect();
+    order.sort_by(|a, b| b.0.dist(cam.eye).total_cmp(&a.0.dist(cam.eye)));
+    for (k, &&(p, s)) in order.iter().enumerate() {
+        let seed = p.x * 0.37 + p.z * 0.11;
+        let h = |i: usize, q: f32| deia::math::hash3(v3(i as f32, q, seed));
+        const N: usize = 34;
+        let mut puffs: Vec<(f32, usize)> = (0..N).map(|i| (((t * 0.045 + i as f32 / N as f32 + h(i, 0.0) * 0.02).fract()), i)).collect();
+        // Lo más alto está más lejos en la columna inclinada
+        puffs.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for (u, i) in puffs {
+            let y = u * 34.0 * s;
+            let wide = (0.6 + 5.5 * u) * s;
+            let c = p + v3(u * u * 16.0 * s, y, u * u * 5.0 * s) + (right * (h(i, 1.0) - 0.5) + V3::UP * (h(i, 2.0) - 0.5)) * wide * 0.9;
+            let glow = (1.0 - u * 9.0).clamp(0.0, 1.0);
+            let k = 0.23 + 0.16 * u + 0.05 * h(i, 3.0);
+            let col = [k + glow * 0.45, k * 0.97 + glow * 0.16, k * 1.02, (1.0 - u).powf(0.6).min(1.0) * (u * 14.0).min(1.0) * 0.96];
+            g.set(geo::m::SMOKE);
+            g.billboard(c, right, up, wide * (0.8 + 0.4 * h(i, 4.0)), col, h(i, 5.0));
+        }
+        if p.dist(cam.eye) < 110.0 {
+            g.set(geo::m::FLAME);
+            for i in 0..9 {
+                let size = s * (0.7 + 0.9 * h(i, 6.0));
+                let q = p + right * ((h(i, 7.0) - 0.5) * 2.4 * s) + V3::UP * (size * 0.75 - 0.5);
+                g.billboard(q, right, V3::UP, size, [1.0, 1.0, 1.0, 1.0], h(i + k, 8.0));
+            }
+            // Pavesas
+            g.set(geo::m::GLOW);
+            for i in 0..14 {
+                let u = (t * (0.25 + 0.2 * h(i, 9.0)) + h(i, 10.0)).fract();
+                let q = p + v3((h(i, 11.0) - 0.5) * 2.0 + u * 2.5 + (t * 2.0 + i as f32).sin() * 0.3, u * 9.0, (h(i, 12.0) - 0.5) * 2.0) * s;
+                g.billboard(q, right, up, 0.035 + 0.02 * h(i, 13.0), [1.0, 0.62, 0.2, 1.0 - u], 0.0);
+            }
+        }
+    }
+}
+
+/// Fogonazo: estrella irregular de dos tonos.
+fn muzzle_flash(g: &mut Geo, p: V3, right: V3, up: V3, size: f32, t: f32) {
+    g.set(geo::m::GLOW);
+    let n = right.cross(up);
+    for (k, col) in [(1.0f32, [1.0, 0.58, 0.16, 0.95]), (0.55, [1.0, 0.94, 0.66, 1.0])] {
+        for i in 0..7 {
+            let a = i as f32 / 7.0 * std::f32::consts::TAU + t * 50.0;
+            let l = size * k * (0.6 + 0.6 * deia::math::hash3(v3(i as f32, (t * 60.0).floor(), 1.0)));
+            let d = right * a.cos() + up * a.sin();
+            let s = d.cross(n).norm() * (size * k * 0.22);
+            g.quad_n([p - s, p + s, p + d * l, p + d * l], n, col);
+        }
+    }
+}
+
+/// Cazas aliados que cruzan el cielo en formación cada poco tiempo.
+fn planes(g: &mut Geo, t: f32) {
+    let u = (t / 38.0).fract();
+    if u > 0.6 {
+        return;
+    }
+    let dir = v3(0.9, 0.0, 0.43).norm();
+    let side = dir.cross(V3::UP).norm();
+    let lead = v3(-20.0, 78.0, 90.0) + dir * lerp(-330.0, 330.0, u / 0.6);
+    let col = [0.34, 0.37, 0.38, 1.0];
+    g.set(geo::m::METAL);
+    for (a, b) in [(0.0f32, 0.0f32), (-13.0, 12.0), (-15.0, -13.0)] {
+        let c = lead + dir * a + side * b + V3::UP * ((t * 0.9 + a).sin() * 0.8);
+        let bank = 0.12 * (t * 0.5 + b).sin();
+        let r = (side * bank.cos() + V3::UP * bank.sin()).norm();
+        let up = r.cross(dir).norm();
+        g.auto = false;
+        g.cylinder(c - dir * 4.6, c + dir * 1.5, 0.28, 0.75, 8, col, false);
+        g.cylinder(c + dir * 1.5, c + dir * 4.3, 0.75, 0.3, 8, col, true);
+        g.sphere(c + up * 0.65 + dir * 0.2, v3(0.45, 0.45, 0.9), [0.25, 0.3, 0.36, 1.0]);
+        for s in [-1.0f32, 1.0] {
+            // Alas y cola, en trapecio
+            for (o, len, root, tip) in [(0.7f32, 5.6f32, 1.25f32, 0.6f32), (-4.1, 1.9, 0.7, 0.4)] {
+                let b = c + dir * o - up * if o > 0.0 { 0.3 } else { -0.1 };
+                let e = b + r * (s * len) - dir * 0.3 + up * 0.35;
+                for d in [-1.0f32, 1.0] {
+                    let th = up * (0.09 * d);
+                    g.quad_n([b + dir * root + th, e + dir * tip + th, e - dir * tip + th, b - dir * root + th], up * d, col);
+                }
+            }
+        }
+        let b = c - dir * 4.2;
+        g.quad_n([b + dir * 0.7, b - dir * 0.5, b - dir * 0.7 + up * 1.7, b + up * 1.6], r, col);
+        g.auto = true;
     }
 }
 
@@ -882,6 +985,10 @@ struct App {
     clock: f32,
     /// Paso del modo de capturas (0 = desactivado o sin cámara impuesta).
     demo_step: usize,
+    /// Arma que se enseña en las capturas: (índice, apuntando)
+    demo_gun: Option<(u8, f32)>,
+    /// Suavizado de la cámara en los escalones: (altura anterior, retraso)
+    stair: (f32, f32),
 }
 
 impl App {
@@ -938,6 +1045,8 @@ impl App {
             rng: Rng::new((get_time() * 1e6) as u64 ^ 0xF44),
             clock: 0.0,
             demo_step: 0,
+            demo_gun: None,
+            stair: (0.0, 0.0),
         }
     }
 
@@ -976,7 +1085,7 @@ impl App {
         match NetClient::connect_map(addr, &self.settings.name, self.world.map_id) {
             Ok(mut c) => {
                 // Como en CoD2: antes de aparecer se eligen las armas
-                c.ready = self.demo_step != 0;
+                c.ready = std::env::var_os("DEIA_CAPTURA").is_some();
                 self.client = Some(c);
                 self.screen = Screen::Connecting;
             }
@@ -1038,10 +1147,10 @@ impl App {
     // ------------------------------------------------------------------
 
     fn menu_camera(&self) -> Cam {
-        // Vuelo lento por fuera del pueblo, a la altura de los tejados
-        let a = 2.3 + self.clock * 0.035;
-        let eye = v3(a.cos() * 80.0, 15.0 + 3.0 * (self.clock * 0.05).sin(), a.sin() * 80.0);
-        Cam { eye, fwd: (v3(0.0, 7.0, 0.0) - eye).norm(), up: V3::UP, fov: 55.0 }
+        // En la calle mayor, mirando a la iglesia, con un vaivén lento
+        let t = self.clock * 0.12;
+        let eye = v3(-2.6 + 0.8 * t.sin(), 2.1 + 0.25 * (t * 0.7).cos(), -46.0 + 1.5 * (t * 0.5).sin());
+        Cam { eye, fwd: (v3(0.6 + 1.5 * (t * 0.6).sin(), 7.5, 30.0) - eye).norm(), up: V3::UP, fov: 62.0 }
     }
 
     fn menu_background(&mut self) {
@@ -1055,8 +1164,14 @@ impl App {
         for t in 0..2u8 {
             geo::flag(&mut dg, self.world.flag_bases[t as usize], t, self.clock, true);
         }
+        planes(&mut dg, self.clock);
         self.r.opaque(&dg);
         self.dg = dg;
+        let mut pg = std::mem::take(&mut self.pg);
+        pg.clear();
+        fires(&mut pg, &self.world, &cam, self.clock);
+        self.r.transparent(&pg, cam.eye);
+        self.pg = pg;
         self.r.end();
         self.r.finish();
         // Velo suave arriba para que el título se lea sobre el cielo
@@ -1072,7 +1187,7 @@ impl App {
         let cx = screen_width() / 2.0;
         let size = (screen_width() / 14.0).min(78.0);
         title_c("Eginbeharraren deia", cx, 112.0, size, Color::new(1.0, 0.98, 0.92, 1.0));
-        txt_c("Multijugador · Saint-Aubin, Normandía, 1944", cx, 150.0, 24.0, Color::new(1.0, 0.97, 0.9, 0.95));
+        txt_c("Multijugador · Carentan, Normandía, 1944", cx, 150.0, 24.0, Color::new(1.0, 0.97, 0.9, 0.95));
     }
 
     fn screen_main(&mut self) {
@@ -1294,11 +1409,11 @@ impl App {
         if small_button(Rect::new(x + 260.0, 430.0, 160.0, 34.0), if s.invert { "Sí" } else { "No" }) {
             s.invert = !s.invert;
         }
-        txt("Efecto de pintura", x, 504.0, 22.0, DIM);
+        txt("Contorno de tinta", x, 504.0, 22.0, DIM);
         if small_button(Rect::new(x + 260.0, 480.0, 160.0, 34.0), if s.paint { "Sí" } else { "No" }) {
             s.paint = !s.paint;
         }
-        self.r.paint_on = s.paint;
+        self.r.ink_on = s.paint;
         self.sounds.volume = self.settings.volume;
         if button(Rect::new(x, 600.0, 260.0, 52.0), "Guardar y volver") || is_key_pressed(KeyCode::Escape) {
             self.settings.name = clean_name(&self.settings.name, 20);
@@ -1421,7 +1536,7 @@ impl App {
             self.grab(true);
         }
         // Al entrar, elegir equipamiento
-        if !self.loadout_shown && self.client.as_ref().map(|c| c.snap.is_some()).unwrap_or(false) && self.demo_step == 0 {
+        if !self.loadout_shown && self.client.as_ref().map(|c| c.snap.is_some()).unwrap_or(false) && std::env::var_os("DEIA_CAPTURA").is_none() {
             // No se abre solo (en algunos equipos dejaba el ratón atrapado):
             // se avisa de que con L se eligen las armas
             self.loadout_shown = true;
@@ -1483,8 +1598,13 @@ impl App {
             self.spectate += 1;
         }
 
+        if let Some(p) = self.client.as_ref().and_then(|c| c.pred.as_ref()) {
+            let d = p.pos.y - self.stair.0;
+            let hop = p.grounded && d.abs() > 0.02 && d.abs() < 0.5;
+            self.stair = (p.pos.y, (self.stair.1 - if hop { d } else { 0.0 }) * (-14.0 * dt).exp());
+        }
         let cam = self.game_camera();
-        self.r.paint_on = self.settings.paint;
+        self.r.ink_on = self.settings.paint;
         self.render_game(&cam);
         self.r.finish();
         if self.demo_camera(self.demo_step).is_none() {
@@ -1804,13 +1924,13 @@ impl App {
         let snap = c.snap.as_ref();
         if snap.map(|s| s.phase == Phase::Intermission).unwrap_or(false) {
             let a = t * 0.06;
-            let eye = v3(a.cos() * 50.0, 22.0, a.sin() * 50.0);
-            return Cam { eye, fwd: (v3(0.0, 2.0, 4.0) - eye).norm(), up: V3::UP, fov: 55.0 };
+            let eye = v3(a.cos() * 34.0, 24.0, 12.0 + a.sin() * 34.0);
+            return Cam { eye, fwd: (v3(0.0, 2.0, 12.0) - eye).norm(), up: V3::UP, fov: 55.0 };
         }
         if let (Some(p), Some(eye)) = (c.pred.as_ref(), c.eye()) {
             let fwd = V3::from_yaw_pitch(c.view_yaw, c.view_pitch);
             let right = V3::right_of_yaw(c.view_yaw);
-            let mut e = eye;
+            let mut e = eye + V3::UP * self.stair.1;
             if self.shake > 0.0 {
                 let s = self.shake * 0.05;
                 e += V3::UP * ((t * 41.0).sin() * s) + right * ((t * 37.0).cos() * s);
@@ -1880,6 +2000,7 @@ impl App {
         let mut pg = std::mem::take(&mut self.pg);
         dg.clear();
         pg.clear();
+        fires(&mut pg, &self.world, cam, self.clock);
 
         if let Some(s) = snap {
             match s.mode {
@@ -1914,19 +2035,16 @@ impl App {
         };
         let right = cam.fwd.cross(cam.up).norm();
         let up = right.cross(cam.fwd).norm();
-        for p in c.remotes().iter().filter(|p| p.alive) {
+        for p in c.remotes().iter().filter(|p| p.alive && visible(cam, &Aabb::cs(p.pos + V3::UP * 0.9, v3(2.4, 2.4, 2.4)), 400.0)) {
             let look = SoldierLook {
-                side: p.side,
                 nation: p.nation,
                 gun: p.gun,
-                smg: matches!(gun(p.gun).kind, GunKind::Smg | GunKind::Support),
                 crouch: p.crouch,
                 pitch: p.pitch,
-                flash: 0.0,
                 has_flag: if p.has_flag { flag_of(p.id) } else { None },
             };
             let walk = self.walk.get(&p.id).map(|w| w.1).unwrap_or(0.0);
-            dg.sun = sun_vis(&self.world, p.pos + V3::UP * 1.2);
+            let sun = sun_vis(&self.world, p.pos + V3::UP * 1.2);
             let pose = arte::SoldierPose {
                 pos: p.pos,
                 yaw: p.yaw,
@@ -1936,41 +2054,40 @@ impl App {
                 crouch: p.crouch,
                 time: self.clock + p.id as f32 * 0.37,
                 dead: None,
-                sun: dg.sun,
+                sun,
             };
             let art_ok = p.nation != nation::ZOMBIE && self.r.art.draw_soldier(p.side, gun(p.gun).kind == GunKind::Smg, &pose);
             if !art_ok {
-                geo::soldier(&mut dg, p.pos, p.yaw, None, walk, p.moving, &look);
+                figura::soldier(&mut dg, p.pos, p.yaw, None, walk, p.moving, &look);
             }
             pg.blob_shadow(p.pos, 0.55, 0.35);
             if self.flash.get(&p.id).copied().unwrap_or(-1.0) > 0.0 {
                 let f = V3::from_yaw_pitch(p.yaw, p.pitch);
                 let m = p.pos + V3::UP * (lerp(1.3, 0.85, p.crouch)) + f * 1.05 + V3::right_of_yaw(p.yaw) * 0.08;
-                pg.set(geo::m::GLOW);
-                pg.billboard(m, right, up, 0.12, [1.0, 0.86, 0.5, 0.95], 0.0);
+                muzzle_flash(&mut pg, m, right, up, 0.3, self.clock);
             }
         }
         for k in &self.corpses {
-            let look = SoldierLook { side: k.side, nation: k.nation, gun: k.gun, smg: false, crouch: 0.0, pitch: 0.0, flash: 0.0, has_flag: None };
-            dg.sun = sun_vis(&self.world, k.pos + V3::UP * 0.4);
-            let pose = arte::SoldierPose { pos: k.pos, yaw: k.yaw, pitch: 0.0, moving: 0.0, sprint: false, crouch: 0.0, time: 0.0, dead: Some(k.t), sun: dg.sun };
+            let look = SoldierLook { nation: k.nation, gun: k.gun, crouch: 0.0, pitch: 0.0, has_flag: None };
+            let sun = sun_vis(&self.world, k.pos + V3::UP * 0.4);
+            let pose = arte::SoldierPose { pos: k.pos, yaw: k.yaw, pitch: 0.0, moving: 0.0, sprint: false, crouch: 0.0, time: 0.0, dead: Some(k.t), sun };
             if k.nation == nation::ZOMBIE || !self.r.art.draw_soldier(k.side, false, &pose) {
-                geo::soldier(&mut dg, k.pos, k.yaw, Some(k.t), 0.0, 0.0, &look);
+                figura::soldier(&mut dg, k.pos, k.yaw, Some(k.t), 0.0, 0.0, &look);
             }
         }
         if self.demo_step == 8 {
             // Fila de modelos para revisar el diseño de los soldados
             let poses: [(u8, bool, f32, f32, f32); 5] = [(0, false, 0.0, 0.0, 0.0), (0, false, 0.0, 1.0, 1.2), (1, true, 0.0, 0.0, 0.0), (1, false, 1.0, 0.0, 0.0), (0, true, 0.0, 0.0, -0.4)];
             for (k, (side, smg, crouch, moving, pitch)) in poses.iter().enumerate() {
-                let pos = v3(-24.0 + k as f32 * 1.5, 0.0, 4.5);
+                let pos = v3(-2.2 + k as f32 * 1.1, 0.0, 30.0);
                 let nat = [nation::US, nation::UK, nation::DE, nation::RU, nation::ZOMBIE][k];
                 let g = if *smg { deia::sim::nation_gun(nat.min(3), GunKind::Smg) } else { deia::sim::nation_gun(nat.min(3), GunKind::Rifle) };
-                let look = SoldierLook { side: *side, nation: nat, gun: g, smg: *smg, crouch: *crouch, pitch: *pitch, flash: 0.0, has_flag: None };
-                dg.sun = sun_vis(&self.world, pos + V3::UP * 1.2);
-                let yaw = std::f32::consts::FRAC_PI_2 - 0.35 + k as f32 * 0.15;
-                let pose = arte::SoldierPose { pos, yaw, pitch: *pitch, moving: *moving, sprint: false, crouch: *crouch, time: self.clock + k as f32, dead: None, sun: dg.sun };
+                let look = SoldierLook { nation: nat, gun: g, crouch: *crouch, pitch: *pitch, has_flag: None };
+                let sun = sun_vis(&self.world, pos + V3::UP * 1.2);
+                let yaw = -std::f32::consts::FRAC_PI_2 - 0.35 + k as f32 * 0.15;
+                let pose = arte::SoldierPose { pos, yaw, pitch: *pitch, moving: *moving, sprint: false, crouch: *crouch, time: self.clock + k as f32, dead: None, sun };
                 if !self.r.art.draw_soldier(*side, *smg, &pose) {
-                    geo::soldier(&mut dg, pos, yaw, None, 0.9, *moving, &look);
+                    figura::soldier(&mut dg, pos, yaw, None, 0.9, *moving, &look);
                 }
                 pg.blob_shadow(pos, 0.55, 0.35);
             }
@@ -1985,8 +2102,7 @@ impl App {
                 let user = c.remotes().into_iter().find(|p| p.alive && p.mounted as usize == k);
                 let (yaw, pitch) = user.map(|p| (p.yaw, p.pitch)).unwrap_or((t.yaw, -0.05));
                 let nat = if t.side == 1 { nation::DE } else { s.allied_nation };
-                dg.sun = sun_vis(&self.world, t.pos + V3::UP * 0.3);
-                geo::turret(&mut dg, t.pos, yaw, pitch, mounted_gun(nat));
+                figura::turret(&mut dg, t.pos, yaw, pitch, mounted_gun(nat));
             }
             // Humo: bolas grises que crecen y se deshacen
             for (k, (sp, age)) in s.smokes.iter().enumerate() {
@@ -2008,25 +2124,29 @@ impl App {
         }
         if let Some(s) = snap {
             for d in &s.drops {
-                dg.sun = sun_vis(&self.world, d.pos + V3::UP * 0.3);
                 if d.gun == deia::sim::AMMO_BOX {
                     geo::ammo_box(&mut dg, d.pos, d.yaw);
                 } else {
-                    geo::dropped_gun(&mut dg, d.pos, d.yaw, d.gun);
+                    figura::dropped_gun(&mut dg, d.pos, d.yaw, d.gun);
                 }
             }
         }
-        dg.sun = 1.0;
         for g in c.grenades() {
             geo::grenade_of(&mut dg, g.pos, self.clock * 8.0 + g.id as f32, g.nation, g.smoke);
         }
+        planes(&mut dg, self.clock);
         self.r.opaque(&dg);
 
         // Arma en primera persona (encima de todo lo demás)
         let override_cam = self.demo_camera(self.demo_step).is_some();
-        if let (Some(p), false) = (c.pred.as_ref(), override_cam) {
+        if let Some((g, ads)) = self.demo_gun {
             dg.clear();
-            dg.sun = sun_vis(&self.world, cam.eye);
+            let vp = ViewParams { gun: g, nation: gun(g).nation, melee: 0.0, ads, bob: 0.0, moving: 0.0, recoil: 0.0, lowered: 0.0, sprint: false };
+            figura::viewmodel(&mut dg, cam.eye, cam.fwd, right, up, &vp);
+            self.r.opaque(&dg);
+        } else if let (Some(p), false) = (c.pred.as_ref(), override_cam) {
+            dg.clear();
+            let sun = sun_vis(&self.world, cam.eye);
             let right = V3::right_of_yaw(c.view_yaw);
             let up = right.cross(cam.fwd).norm();
             let vp = ViewParams {
@@ -2039,8 +2159,6 @@ impl App {
                 recoil: c.recoil,
                 lowered: p.lowered(),
                 sprint: p.sprinting,
-                muzzle: c.muzzle,
-                flash_seed: self.clock,
             };
             let gi = p.gun_id() as usize;
             let scoped_in = p.gun().scoped() && p.ads > 0.85;
@@ -2058,7 +2176,7 @@ impl App {
                     recoil: c.recoil,
                     lowered: p.lowered(),
                     sprint: p.sprinting,
-                    sun: dg.sun,
+                    sun,
                     time: self.clock,
                 };
                 if let Some(tip) = self.r.art.draw_view(gi, &pose) {
@@ -2068,8 +2186,11 @@ impl App {
                     }
                 }
             } else {
-                geo::viewmodel(&mut dg, cam.eye, cam.fwd, right, up, &vp);
+                let tip = figura::viewmodel(&mut dg, cam.eye, cam.fwd, right, up, &vp);
                 self.r.opaque(&dg);
+                if c.muzzle > 0.0 {
+                    muzzle_flash(&mut pg, tip + cam.fwd * 0.05, right, up, 0.13, self.clock);
+                }
             }
         }
 
@@ -2080,7 +2201,7 @@ impl App {
             pg.set(if glow { geo::m::GLOW } else { geo::m::SOFT });
             pg.billboard(f.pos, right, up, f.size * 0.7, [f.color[0], f.color[1], f.color[2], a], 0.0);
         }
-        self.r.transparent(&pg);
+        self.r.transparent(&pg, cam.eye);
         self.r.end();
         for (a, b, t) in &self.tracers {
             draw_line_3d(tv(*a), tv(*b), Color::new(1.0, 0.9, 0.6, 0.8 * (t / 0.05).clamp(0.0, 1.0)));
@@ -3128,8 +3249,8 @@ impl App {
     fn demo_camera(&self, step: usize) -> Option<Cam> {
         let look = |eye: V3, target: V3, fov: f32| Some(Cam { eye, fwd: (target - eye).norm(), up: V3::UP, fov });
         match step {
-            2 => look(v3(-1.0, 1.7, -46.0), v3(0.5, 2.5, 0.0), 70.0),
-            3 => look(v3(9.0, 1.8, 3.0), v3(32.0, 7.0, 24.0), 70.0),
+            2 => look(v3(-2.8, 1.75, -50.0), v3(1.0, 4.6, 0.0), 68.0),
+            3 => look(v3(-10.0, 1.7, -27.0), v3(6.0, 2.6, 6.0), 72.0),
             4 => {
                 let c = self.client.as_ref()?;
                 let p = c.remotes().into_iter().filter(|p| p.alive).min_by(|a, b| {
@@ -3139,12 +3260,13 @@ impl App {
                 let eye = p.pos + f * 3.2 + V3::right_of_yaw(p.yaw) * 1.2 + V3::UP * 1.5;
                 look(eye, p.pos + V3::UP * 1.1, 55.0)
             }
-            6 => look(v3(-58.0, 7.5, 40.0), v3(-160.0, 14.0, 110.0), 70.0),
-            7 => look(v3(-29.0, 1.9, -50.5), v3(-13.0, 3.5, -34.0), 70.0),
-            8 => look(v3(-21.0, 1.25, 8.6), v3(-21.0, 0.95, 4.5), 60.0),
-            9 => look(v3(10.5, 2.0, 4.6), v3(5.0, 1.2, -2.5), 60.0),
-            10 => look(v3(22.0, 3.5, 17.0), v3(27.0, 3.8, 22.5), 60.0),
-            12 => look(v3(-3.6, 1.9, -45.0), v3(-6.0, 1.0, -41.6), 55.0),
+            6 => look(v3(-30.0, 13.0, -30.0), v3(2.0, 6.0, 20.0), 72.0),
+            7 => look(v3(-14.0, 1.8, 26.0), v3(3.0, 9.0, 44.0), 75.0),
+            8 => look(v3(0.0, 1.45, 27.4), v3(0.0, 1.12, 30.0), 62.0),
+            9 => look(v3(-1.0, 1.7, 22.5), v3(5.6, 1.4, 29.5), 62.0),
+            10 => look(v3(3.0, 1.7, 14.0), v3(-6.0, 3.0, 6.0), 65.0),
+            12 => look(v3(-0.6, 1.8, -31.8), v3(-3.1, 1.1, -28.4), 60.0),
+            13.. => look(v3(-2.8, 1.7, -40.0), v3(0.5, 3.4, 0.0), if self.demo_gun.is_some_and(|g| g.1 > 0.5) { 50.0 } else { 70.0 }),
             _ => None,
         }
     }
@@ -3158,7 +3280,7 @@ impl App {
         };
         match demo.step {
             0 => {
-                if demo.t > 3.0 {
+                if demo.t > 0.5 {
                     shot("menu", &demo.dir);
                     self.settings.host_port = 28977;
                     self.settings.host_modes = vec!["tdm".into()];
@@ -3175,21 +3297,21 @@ impl App {
                 }
             }
             1 => {
-                if demo.t > 9.0 {
+                if demo.t > 6.0 {
                     demo.step = 2;
                     demo.t = 0.0;
                 }
             }
             2 | 3 | 4 | 6 | 7 | 8 | 9 | 10 => {
-                if demo.t > 1.5 {
-                    let name = ["", "", "pueblo", "iglesia", "soldados", "", "colinas", "casas", "modelos", "tanque", "detalle"][demo.step];
+                if demo.t > 0.4 {
+                    let name = ["", "", "pueblo", "puente", "soldados", "", "tejados", "iglesia", "modelos", "tanque", "detalle"][demo.step];
                     shot(name, &demo.dir);
                     demo.step = if demo.step == 4 { 5 } else { demo.step + 1 };
                     demo.t = 0.0;
                 }
             }
             5 => {
-                if demo.t > 1.5 {
+                if demo.t > 0.4 {
                     shot("primera_persona", &demo.dir);
                     demo.step = 6;
                     demo.t = 0.0;
@@ -3205,10 +3327,20 @@ impl App {
                 }
             }
             12 => {
-                if demo.t > 1.5 {
+                if demo.t > 0.4 {
                     shot("ametralladora", &demo.dir);
                     demo.step = 13;
                     demo.t = 0.0;
+                }
+            }
+            // Todas las armas, en la mano y apuntando
+            k @ 13.. if (k - 13) / 2 < deia::sim::GUNS.len() => {
+                let (g, ads) = (((k - 13) / 2) as u8, ((k - 13) % 2) as f32);
+                if self.demo_gun == Some((g, ads)) {
+                    shot(&format!("arma_{g:02}_{ads}"), &demo.dir);
+                    demo.step += 1;
+                } else {
+                    self.demo_gun = Some((g, ads));
                 }
             }
             _ => {
@@ -3247,7 +3379,7 @@ async fn main() {
     for _ in 0..2 {
         clear_background(Color::new(0.80, 0.89, 0.95, 1.0));
         title_c("Eginbeharraren deia", screen_width() / 2.0, screen_height() / 2.0, 56.0, Color::new(0.24, 0.30, 0.36, 1.0));
-        bold_c("Preparando Saint-Aubin…", screen_width() / 2.0, screen_height() / 2.0 + 44.0, 22.0, Color::new(0.30, 0.38, 0.44, 1.0));
+        bold_c("Preparando Carentan…", screen_width() / 2.0, screen_height() / 2.0 + 44.0, 22.0, Color::new(0.30, 0.38, 0.44, 1.0));
         next_frame().await;
     }
     let mut demo = std::env::var("DEIA_CAPTURA").ok().map(|dir| {

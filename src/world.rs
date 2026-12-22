@@ -1,4 +1,4 @@
-//! El mapa: un pueblo normando en ruinas hecho de cajas alineadas a los ejes,
+//! El mapa: Carentan en ruinas, hecho de cajas alineadas a los ejes,
 //! con colisiones, trazado de rayos y línea de visión.
 
 use crate::math::*;
@@ -85,9 +85,11 @@ impl Aabb {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mat {
     Ground,
+    /// Mampostería de piedra irregular
     Stone,
+    /// Sillares de caliza
+    Ashlar,
     Plaster,
-    Brick,
     Wood,
     Sandbag,
     Hedge,
@@ -102,9 +104,8 @@ impl Mat {
     pub fn color(self) -> [f32; 3] {
         match self {
             Mat::Ground => [0.36, 0.38, 0.25],
-            Mat::Stone => [0.56, 0.53, 0.47],
+            Mat::Stone | Mat::Ashlar => [0.62, 0.55, 0.45],
             Mat::Plaster => [0.72, 0.67, 0.56],
-            Mat::Brick => [0.55, 0.33, 0.25],
             Mat::Wood => [0.47, 0.34, 0.20],
             Mat::Sandbag => [0.60, 0.54, 0.38],
             Mat::Hedge => [0.22, 0.33, 0.16],
@@ -131,17 +132,21 @@ pub struct Block {
 /// No afectan a la jugabilidad: las colisiones siguen siendo los bloques.
 #[derive(Clone, Debug)]
 pub enum Prop {
-    /// Tejado a dos aguas sobre el rectángulo, con alero.
-    Roof { x0: f32, x1: f32, z0: f32, z1: f32, y: f32, rise: f32, ridge_x: bool, color: u8 },
-    /// Pared exterior de una casa: sirve para ventanas, puertas y entramado.
-    /// `n` apunta hacia fuera; `face` es la coordenada de la cara exterior.
-    Wall { along_x: bool, a0: f32, a1: f32, face: f32, n: V3, h: f32, ops: Vec<(f32, f32, f32, f32)>, timber: bool, style: u8 },
+    House(House),
+    /// Nave de la iglesia (solo el tejado; los muros son bloques)
+    Nave(House),
+    /// Torre con campanario y aguja hasta `top`
+    Tower { b: Aabb, top: f32 },
+    /// Bóveda bajo un puente de piedra
+    Arch { x0: f32, x1: f32, z0: f32, z1: f32 },
+    /// Montón de cascotes
+    Rubble { c: V3, r: f32, h: f32 },
+    /// Rótulo o cartel en una fachada (0 Carentan, 1-3 comercios, 4-5 carteles)
+    Sign { c: V3, n: V3, kind: u8, w: f32 },
+    Lamp(V3),
     Tree { pos: V3, size: f32 },
-    Hedge(Aabb),
     Sandbags(Aabb),
     Hay(V3),
-    /// Aguja piramidal de la torre.
-    Spire { base: Aabb, top: f32 },
     Barrel(V3),
     /// Tanque destruido (centro del casco a ras de suelo; el cañón apunta a -Z).
     Tank(V3),
@@ -151,24 +156,119 @@ pub enum Prop {
     Glass { a: V3, b: V3, n: V3 },
 }
 
-/// Elementos solo visuales (caminos), sin colisión.
-pub struct Decal {
-    pub b: Aabb,
-    pub color: [f32; 3],
-}
-
 pub struct RayHit {
     pub t: f32,
     pub n: V3,
     pub mat: Mat,
 }
 
+/// Orientación de una fachada: sur (-Z), norte (+Z), oeste (-X), este (+X).
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Side {
+pub enum Side {
     S,
     N,
     W,
     E,
+}
+
+pub const SIDES: [Side; 4] = [Side::S, Side::N, Side::W, Side::E];
+
+impl Side {
+    pub fn along_x(self) -> bool {
+        matches!(self, Side::S | Side::N)
+    }
+    pub fn normal(self) -> V3 {
+        match self {
+            Side::S => -V3::Z,
+            Side::N => V3::Z,
+            Side::W => -V3::X,
+            Side::E => V3::X,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Kind {
+    /// Maciza: solo se ve por fuera
+    Solid,
+    /// Se entra en la planta baja
+    Open,
+    /// Se entra y se sube al primer piso
+    Stairs,
+    Ruin,
+    /// Telón de fondo, fuera del mapa
+    Backdrop,
+}
+
+pub const FLOOR_H: f32 = 3.3;
+pub const WALL_T: f32 = 0.4;
+pub const WIN_W: f32 = 1.1;
+/// Alféizar en la planta baja y en las demás
+pub const WIN_Y0: [f32; 2] = [1.0, 0.75];
+pub const WIN_Y1: f32 = 2.5;
+pub const DOOR_W: f32 = 1.4;
+pub const DOOR_H: f32 = 2.4;
+/// Fondo del canal
+pub const CANAL_Y: f32 = -2.4;
+/// Desnivel que se sube sin saltar
+pub const STEP_UP: f32 = 0.37;
+
+/// Casa: la colisión son bloques; `geo` le pone ventanas, tejado y demás.
+#[derive(Clone, Debug)]
+pub struct House {
+    pub x0: f32,
+    pub x1: f32,
+    pub z0: f32,
+    pub z1: f32,
+    pub floors: u8,
+    pub kind: Kind,
+    pub doors: Vec<Side>,
+    pub mat: Mat,
+    pub seed: u64,
+}
+
+impl House {
+    /// Altura del alero (la nave de la iglesia tiene 0 pisos y mide 9 m).
+    pub fn eaves(&self) -> f32 {
+        if self.floors == 0 {
+            9.0
+        } else {
+            self.floors as f32 * FLOOR_H + 0.25
+        }
+    }
+    pub fn ridge_x(&self) -> bool {
+        self.floors != 0 && self.x1 - self.x0 >= self.z1 - self.z0
+    }
+    pub fn rise(&self) -> f32 {
+        let span = if self.ridge_x() { self.z1 - self.z0 } else { self.x1 - self.x0 };
+        (span * 0.42).min(4.6)
+    }
+    /// Inicio y fin del muro a lo largo de la fachada y su eje.
+    pub fn wall_line(&self, side: Side) -> (f32, f32, f32) {
+        let t = WALL_T;
+        match side {
+            Side::S => (self.x0, self.x1, self.z0 + t / 2.0),
+            Side::N => (self.x0, self.x1, self.z1 - t / 2.0),
+            Side::W => (self.z0 + t, self.z1 - t, self.x0 + t / 2.0),
+            Side::E => (self.z0 + t, self.z1 - t, self.x1 - t / 2.0),
+        }
+    }
+    /// Huecos de una fachada: (posición desde el inicio del muro, ¿es puerta?).
+    pub fn bays(&self, side: Side) -> Vec<(f32, bool)> {
+        let (a0, a1, _) = self.wall_line(side);
+        let len = a1 - a0;
+        let n = ((len / 2.7).round() as usize).max(1);
+        (0..n).map(|k| ((k as f32 + 0.5) * len / n as f32, k == n / 2 && self.doors.contains(&side))).collect()
+    }
+    /// Punto de una fachada: `q` a lo largo, altura y distancia hacia fuera.
+    pub fn at(&self, side: Side, q: f32, y: f32, out: f32) -> V3 {
+        match side {
+            Side::S => v3(q, y, self.z0 - out),
+            Side::N => v3(q, y, self.z1 + out),
+            Side::W => v3(self.x0 - out, y, q),
+            Side::E => v3(self.x1 + out, y, q),
+        }
+    }
 }
 
 /// Ametralladora pesada montada sobre un parapeto.
@@ -184,6 +284,9 @@ pub struct Turret {
     pub side: u8,
 }
 
+/// Distancia máxima entre puntos de paso vecinos
+const LINK_MAX: f32 = 13.0;
+
 pub struct World {
     /// Ametralladoras montadas
     pub turrets: Vec<Turret>,
@@ -191,7 +294,10 @@ pub struct World {
     pub foliage: Vec<(V3, f32)>,
     pub blocks: Vec<Block>,
     pub props: Vec<Prop>,
-    pub decals: Vec<Decal>,
+    /// Focos de incendio: (dónde, tamaño)
+    pub fires: Vec<(V3, f32)>,
+    /// Hoyos en el suelo (el canal): su `min.y` es el fondo
+    pub pits: Vec<Aabb>,
     pub half: f32,
     /// Reaparición del bando aliado (sur) y del Eje (norte).
     pub allied_spawns: Vec<V3>,
@@ -211,8 +317,6 @@ pub struct World {
     pub scene: Option<std::path::PathBuf>,
 }
 
-const ROAD: [f32; 3] = [0.47, 0.42, 0.32];
-
 impl World {
     pub fn body_box(pos: V3, r: f32, h: f32) -> Aabb {
         Aabb {
@@ -228,19 +332,22 @@ impl World {
             && !self.blocks.iter().any(|b| b.b.overlaps(&bb))
     }
 
+    /// Altura del terreno (sin contar bloques).
+    pub fn floor_at(&self, p: V3) -> f32 {
+        self.pits.iter().find(|q| p.x >= q.min.x && p.x <= q.max.x && p.z >= q.min.z && p.z <= q.max.z).map_or(0.0, |q| q.min.y)
+    }
+
     /// Rayo contra el mapa (incluido el suelo). `d` debe estar normalizado.
     pub fn raycast(&self, o: V3, d: V3, max_t: f32) -> Option<RayHit> {
         let mut lim = max_t;
         let mut best: Option<RayHit> = None;
-        if d.y < -1e-6 && o.y >= 0.0 {
-            let t = -o.y / d.y;
-            if t < lim {
-                lim = t;
-                best = Some(RayHit {
-                    t,
-                    n: V3::UP,
-                    mat: Mat::Ground,
-                });
+        if d.y < -1e-6 {
+            for y in std::iter::once(0.0).chain(self.pits.iter().map(|p| p.min.y)) {
+                let t = (y - o.y) / d.y;
+                if t >= 0.0 && t < lim && self.floor_at(o + d * t) == y {
+                    lim = t;
+                    best = Some(RayHit { t, n: V3::UP, mat: Mat::Ground });
+                }
             }
         }
         for b in &self.blocks {
@@ -265,8 +372,19 @@ impl World {
 
     /// Se puede caminar en línea recta (a la altura de rodillas y pecho).
     pub fn walk_clear(&self, a: V3, b: V3) -> bool {
-        self.los(v3(a.x, 0.5, a.z), v3(b.x, 0.5, b.z))
-            && self.los(v3(a.x, 1.3, a.z), v3(b.x, 1.3, b.z))
+        let up = |p: V3, h: f32| p + V3::UP * h;
+        // En una escalera, la línea de abajo pasa por encima de los peldaños
+        let low = if (a.y - b.y).abs() > 0.5 { 0.85 } else { 0.5 };
+        if (a.y - b.y).abs() > a.dist_flat(b) * 1.1 + 0.6 || !self.los(up(a, low), up(b, low)) || !self.los(up(a, 1.3), up(b, 1.3)) {
+            return false;
+        }
+        // Sobre un hoyo, que haya algo que pisar
+        let n = (a.dist_flat(b) / 0.5).ceil() as i32;
+        self.pits.is_empty()
+            || (0..=n).all(|k| {
+                let p = a.lerp(b, k as f32 / n.max(1) as f32);
+                self.floor_at(p) > p.y - 0.7 || self.blocks.iter().any(|q| q.b.max.y > p.y - 0.7 && q.b.max.y < p.y + 0.4 && p.x > q.b.min.x && p.x < q.b.max.x && p.z > q.b.min.z && p.z < q.b.max.z)
+            })
     }
 
     /// Mueve un cuerpo cilíndrico (aprox. caja) deslizando contra las paredes.
@@ -285,6 +403,16 @@ impl World {
                 }
                 p.set(axis, p.get(axis) + da);
                 let bb = Self::body_box(p, r, h);
+                if axis != 1 && d.y <= 0.0 {
+                    // Un escalón bajo se sube andando
+                    let top = self.blocks.iter().filter(|b| b.b.overlaps(&bb)).fold(p.y, |t, b| t.max(b.b.max.y));
+                    let up = v3(p.x, top + 1e-3, p.z);
+                    if top > p.y && top - p.y <= STEP_UP && self.body_free(up, r, h) {
+                        p = up;
+                        grounded = true;
+                        continue;
+                    }
+                }
                 for b in &self.blocks {
                     if !b.b.overlaps(&bb) {
                         continue;
@@ -310,8 +438,9 @@ impl World {
                     }
                 }
             }
-            if p.y < 0.0 {
-                p.y = 0.0;
+            let floor = self.floor_at(p);
+            if p.y < floor {
+                p.y = floor;
                 grounded = true;
             }
             let lim = self.half - r - 0.05;
@@ -325,7 +454,7 @@ impl World {
             let mut probe = Self::body_box(p, r * 0.9, h);
             probe.min.y -= 0.03;
             probe.max.y = probe.min.y + 0.05;
-            grounded = p.y <= 0.02 || self.blocks.iter().any(|b| b.b.overlaps(&probe));
+            grounded = p.y <= self.floor_at(p) + 0.02 || self.blocks.iter().any(|b| b.b.overlaps(&probe));
         }
         (p, grounded, blocked)
     }
@@ -346,41 +475,19 @@ impl World {
         self.blocks.last_mut().unwrap().hidden = true;
     }
 
-    fn add_cs(&mut self, c: V3, s: V3, mat: Mat) {
-        let bb = Aabb::cs(c, s);
-        self.add(bb.min, bb.max, mat);
-    }
-
-    fn decal(&mut self, a: V3, b: V3, color: [f32; 3]) {
-        self.decals.push(Decal {
-            b: Aabb::new(a, b),
-            color,
-        });
-    }
-
-    /// Muro recto con huecos (puertas, ventanas, brechas).
+    /// Muro recto con huecos (puertas, ventanas, brechas), desde `yb`.
     /// Cada hueco: (centro desde el inicio del muro, ancho, y_inferior, y_superior).
     #[allow(clippy::too_many_arguments)]
-    fn wall(
-        &mut self,
-        along_x: bool,
-        a0: f32,
-        a1: f32,
-        c: f32,
-        t: f32,
-        h: f32,
-        mut ops: Vec<(f32, f32, f32, f32)>,
-        mat: Mat,
-    ) {
+    fn wall(&mut self, along_x: bool, a0: f32, a1: f32, c: f32, t: f32, yb: f32, h: f32, mut ops: Vec<(f32, f32, f32, f32)>, mat: Mat) {
         ops.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
         let seg = |s: &mut World, p0: f32, p1: f32, y0: f32, y1: f32| {
             if p1 - p0 < 0.01 || y1 - y0 < 0.01 {
                 return;
             }
             if along_x {
-                s.add(v3(p0, y0, c - t / 2.0), v3(p1, y1, c + t / 2.0), mat);
+                s.add(v3(p0, yb + y0, c - t / 2.0), v3(p1, yb + y1, c + t / 2.0), mat);
             } else {
-                s.add(v3(c - t / 2.0, y0, p0), v3(c + t / 2.0, y1, p1), mat);
+                s.add(v3(c - t / 2.0, yb + y0, p0), v3(c + t / 2.0, yb + y1, p1), mat);
             }
         };
         let mut cur = a0;
@@ -397,135 +504,130 @@ impl World {
         seg(self, cur, a1, 0.0, h);
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn house(
-        &mut self,
-        rng: &mut Rng,
-        cx: f32,
-        cz: f32,
-        w: f32,
-        d: f32,
-        door: Side,
-        ruined: bool,
-    ) {
-        let first = self.blocks.len();
-        let t = 0.4;
-        let (x0, x1, z0, z1) = (cx - w / 2.0, cx + w / 2.0, cz - d / 2.0, cz + d / 2.0);
-        let hv = hash3(v3(cx, 1.0, cz));
-        let mat = if ruined {
-            Mat::Stone
-        } else if hv < 0.7 {
-            Mat::Plaster
-        } else {
-            Mat::Brick
-        };
-        // Entramado de madera normando en la mayoría de las casas encaladas
-        let timber = mat == Mat::Plaster && hv < 0.55;
-        let style = (hash3(v3(cz, 2.0, cx)) * 4.0) as u8;
-        let base_h = 4.2;
-        for side in [Side::S, Side::N, Side::W, Side::E] {
-            let (a0, a1) = match side {
-                Side::S | Side::N => (x0, x1),
-                _ => (z0 + t, z1 - t),
-            };
-            let len = a1 - a0;
-            let mut ops = Vec::new();
-            if side == door {
-                ops.push((len / 2.0, 1.5, 0.0, 2.3));
-                if len > 8.0 {
-                    ops.push((len * 0.16, 1.1, 1.0, 2.1));
-                    ops.push((len * 0.84, 1.1, 1.0, 2.1));
+    /// Una casa de Carentan. `doors` son las fachadas con puerta.
+    fn house(&mut self, r: [f32; 4], floors: u8, kind: Kind, doors: &[Side]) {
+        let [x0, x1, z0, z1] = r;
+        let hv = hash3(v3(x0, floors as f32, z0));
+        let mat = if kind == Kind::Ruin || hv < 0.3 { Mat::Ashlar } else { Mat::Plaster };
+        let house = House { x0, x1, z0, z1, floors, kind, doors: doors.to_vec(), mat, seed: (hv * 1e6) as u64 };
+        let (h, t) = (house.eaves(), WALL_T);
+        match kind {
+            Kind::Backdrop => {}
+            Kind::Solid => self.add(v3(x0, 0.0, z0), v3(x1, h, z1), mat),
+            Kind::Open | Kind::Stairs => {
+                let real = if kind == Kind::Stairs { 2 } else { 1 };
+                for f in 0..real {
+                    for side in SIDES {
+                        let (a0, a1, c) = house.wall_line(side);
+                        let ops = house
+                            .bays(side)
+                            .into_iter()
+                            .map(|(q, door)| if door && f == 0 { (q, DOOR_W, 0.0, DOOR_H) } else { (q, WIN_W, WIN_Y0[(f > 0) as usize], WIN_Y1) })
+                            .collect();
+                        self.wall(side.along_x(), a0, a1, c, t, f as f32 * FLOOR_H, FLOOR_H, ops, mat);
+                    }
                 }
-            } else if len > 5.0 {
-                ops.push((len * 0.28, 1.1, 1.0, 2.1));
-                ops.push((len * 0.72, 1.1, 1.0, 2.1));
-            } else {
-                ops.push((len * 0.5, 1.1, 1.0, 2.1));
-            }
-            let mut hh = base_h;
-            if ruined {
-                hh = rng.range(2.0, 3.8);
-                if side != door && rng.chance(0.45) {
-                    ops = vec![(len * rng.range(0.35, 0.65), 2.2, rng.range(0.0, 0.6), 99.0)];
+                let y = FLOOR_H;
+                if kind == Kind::Stairs {
+                    // Escalera pegada al muro oeste y hueco en el forjado
+                    let (sx0, sx1, sz0) = (x0 + t, x0 + t + 1.3, z0 + t + 1.3);
+                    let n = 10;
+                    let run = 0.36;
+                    for k in 0..n {
+                        let z = sz0 + k as f32 * run;
+                        self.add(v3(sx0, 0.0, z), v3(sx1, (k + 1) as f32 * y / n as f32, z + run), Mat::Wood);
+                    }
+                    let hole = sz0 + n as f32 * run;
+                    self.add(v3(sx1, y - 0.18, z0 + t), v3(x1 - t, y, z1 - t), Mat::Wood);
+                    self.add(v3(sx0, y - 0.18, hole), v3(sx1, y, z1 - t), Mat::Wood);
+                    // Barandilla del hueco
+                    self.add(v3(sx1, y, z0 + t), v3(sx1 + 0.08, y + 0.95, hole - 0.9), Mat::Wood);
+                    self.add(v3(x0, 2.0 * y, z0), v3(x1, h, z1), mat);
+                    let mid = (sx0 + sx1) * 0.5;
+                    self.waypoints.extend([v3(mid, 0.0, sz0 - 0.7), v3(mid, y, hole + 0.55), v3((sx1 + x1) * 0.5, y, (z0 + z1) * 0.5)]);
+                } else {
+                    self.add(v3(x0, y, z0), v3(x1, h, z1), mat);
                 }
+                // Los pasos por las puertas
+                for &side in doors {
+                    let (a0, _, _) = house.wall_line(side);
+                    for (q, door) in house.bays(side) {
+                        if door {
+                            for d in [-1.0f32, 1.1] {
+                                self.waypoints.push(house.at(side, a0 + q, 0.0, d));
+                            }
+                        }
+                    }
+                }
+                self.waypoints.push(v3((x0 + x1) * 0.5, 0.0, (z0 + z1) * 0.5));
+                self.crate_at(x1 - 1.1, z1 - 1.1, 0.0);
             }
-            let c = match side {
-                Side::S => z0 + t / 2.0,
-                Side::N => z1 - t / 2.0,
-                Side::W => x0 + t / 2.0,
-                Side::E => x1 - t / 2.0,
-            };
-            if !ruined {
-                let (face, n) = match side {
-                    Side::S => (z0, v3(0.0, 0.0, -1.0)),
-                    Side::N => (z1, v3(0.0, 0.0, 1.0)),
-                    Side::W => (x0, v3(-1.0, 0.0, 0.0)),
-                    Side::E => (x1, v3(1.0, 0.0, 0.0)),
-                };
-                self.props.push(Prop::Wall {
-                    along_x: matches!(side, Side::S | Side::N),
-                    a0,
-                    a1,
-                    face,
-                    n,
-                    h: hh,
-                    ops: ops.clone(),
-                    timber,
-                    style,
-                });
+            Kind::Ruin => {
+                // Cáscara: tramos de muro de distinta altura, altos en las esquinas
+                let mut rng = Rng::new(house.seed);
+                for side in SIDES {
+                    let (a0, a1, c) = house.wall_line(side);
+                    let len = a1 - a0;
+                    let bays = house.bays(side);
+                    let n = bays.len().max(1);
+                    let w = len / n as f32;
+                    for k in 0..n {
+                        let edge = ((k as f32 + 0.5) / n as f32 - 0.5).abs() * 2.0;
+                        let hh = (h * (0.22 + 0.6 * edge * rng.range(0.7, 1.15)) + rng.range(-0.5, 0.5)).clamp(1.1, h);
+                        let breach = !doors.contains(&side) && k == n / 2 && rng.chance(0.6);
+                        let (p0, p1) = (a0 + k as f32 * w, a0 + (k + 1) as f32 * w);
+                        let mut ops = Vec::new();
+                        if breach || bays[k].1 {
+                            ops.push((w * 0.5, if breach { 1.9 } else { DOOR_W }, 0.0, if breach { 9.0 } else { DOOR_H }));
+                        } else if hh > WIN_Y1 + 0.3 {
+                            ops.push((w * 0.5, WIN_W, WIN_Y0[0], WIN_Y1));
+                        }
+                        let first = self.blocks.len();
+                        self.wall(side.along_x(), p0, p1, c, t, 0.0, hh.min(FLOOR_H), ops, mat);
+                        if hh > FLOOR_H {
+                            let ops = if hh > FLOOR_H + WIN_Y1 + 0.2 { vec![(w * 0.5, WIN_W, WIN_Y0[1], WIN_Y1)] } else { vec![] };
+                            self.wall(side.along_x(), p0, p1, c, t, FLOOR_H, hh - FLOOR_H, ops, mat);
+                        }
+                        for b in &mut self.blocks[first..] {
+                            b.ruin = (b.b.max.y - hh).abs() < 0.01;
+                        }
+                        if breach || bays[k].1 {
+                            for d in [-1.1f32, 1.2] {
+                                self.waypoints.push(house.at(side, (p0 + p1) * 0.5, 0.0, d));
+                            }
+                        }
+                    }
+                }
+                let (cx, cz) = ((x0 + x1) * 0.5, (z0 + z1) * 0.5);
+                self.rubble(v3(cx + rng.range(-0.8, 0.8), 0.0, cz + rng.range(-0.8, 0.8)), (x1 - x0).min(z1 - z0) * 0.27, 1.0);
+                self.add(v3(cx - 0.7, 0.8, cz - 0.14), v3(cx + 0.7, 1.05, cz + 0.14), Mat::Wood);
             }
-            self.wall(
-                matches!(side, Side::S | Side::N),
-                a0,
-                a1,
-                c,
-                t,
-                hh,
-                ops,
-                mat,
-            );
         }
-        if ruined {
-            for blk in &mut self.blocks[first..] {
-                blk.ruin = blk.mat == Mat::Stone && blk.b.size().y > 1.5;
-            }
+        if !matches!(kind, Kind::Ruin | Kind::Backdrop) {
+            self.roof(&house);
         }
-        if ruined {
-            // Escombros en el interior
-            for _ in 0..5 {
-                let c = v3(
-                    rng.range(x0 + 1.4, x1 - 1.4),
-                    0.0,
-                    rng.range(z0 + 1.4, z1 - 1.4),
-                );
-                let s = v3(rng.range(0.6, 1.6), rng.range(0.3, 0.9), rng.range(0.6, 1.6));
-                self.add(v3(c.x - s.x / 2.0, 0.0, c.z - s.z / 2.0), v3(c.x + s.x / 2.0, s.y, c.z + s.z / 2.0), Mat::Stone);
-            }
-            let bz = rng.range(z0 + 1.5, z1 - 1.5);
-            self.add(v3(cx - 1.5, 0.0, bz - 0.13), v3(cx + 1.5, 0.26, bz + 0.13), Mat::Wood);
-        } else {
-            self.roof(x0, x1, z0, z1, base_h, style % 2);
-            self.add(v3(x0 + 0.8, base_h, cz - 0.35), v3(x0 + 1.5, base_h + 2.6, cz + 0.35), Mat::Brick);
+        self.props.push(Prop::House(house));
+    }
+
+    /// Colisión del tejado: capas que se estrechan.
+    fn roof(&mut self, h: &House) {
+        let (y, rise, n) = (h.eaves(), h.rise(), 5);
+        for k in 0..n {
+            let f = 0.5 * (k as f32 + 0.5) / n as f32;
+            let (ix, iz) = if h.ridge_x() { (0.0, (h.z1 - h.z0) * f) } else { ((h.x1 - h.x0) * f, 0.0) };
+            let (a, b) = (y + rise * k as f32 / n as f32, y + rise * (k + 1) as f32 / n as f32);
+            self.add_hidden(v3(h.x0 + ix, a, h.z0 + iz), v3(h.x1 - ix, b, h.z1 - iz), Mat::Roof);
         }
     }
 
-    fn roof(&mut self, x0: f32, x1: f32, z0: f32, z1: f32, top: f32, color: u8) {
-        let o = 0.4;
-        self.add_hidden(v3(x0 - o, top, z0 - o), v3(x1 + o, top + 0.25, z1 + o), Mat::Roof);
-        let ridge_x = (x1 - x0) >= (z1 - z0);
-        self.props.push(Prop::Roof { x0: x0 - o, x1: x1 + o, z0: z0 - o, z1: z1 + o, y: top, rise: 1.75, ridge_x, color });
-        let (cx, cz) = ((x0 + x1) / 2.0, (z0 + z1) / 2.0);
-        for k in 1..4 {
-            let f = 1.0 - k as f32 / 4.0;
-            let y = top + 0.25 + (k - 1) as f32 * 0.5;
-            if ridge_x {
-                let hd = ((z1 - z0) / 2.0 + o) * f;
-                self.add_hidden(v3(x0 - o, y, cz - hd), v3(x1 + o, y + 0.5, cz + hd), Mat::Roof);
-            } else {
-                let hw = ((x1 - x0) / 2.0 + o) * f;
-                self.add_hidden(v3(cx - hw, y, z0 - o), v3(cx + hw, y + 0.5, z1 + o), Mat::Roof);
-            }
+    /// Montón de cascotes por el que se puede trepar.
+    fn rubble(&mut self, c: V3, r: f32, h: f32) {
+        let n = (h / 0.3).ceil() as i32;
+        for k in 0..n {
+            let q = r * (1.0 - 0.8 * k as f32 / n as f32) * 0.8;
+            self.add_hidden(v3(c.x - q, h * k as f32 / n as f32, c.z - q), v3(c.x + q, h * (k + 1) as f32 / n as f32, c.z + q), Mat::Stone);
         }
+        self.props.push(Prop::Rubble { c, r, h });
     }
 
     fn crate_at(&mut self, x: f32, z: f32, level: f32) {
@@ -535,16 +637,7 @@ impl World {
 
     fn tree(&mut self, x: f32, z: f32) {
         self.add_hidden(v3(x - 0.25, 0.0, z - 0.25), v3(x + 0.25, 4.0, z + 0.25), Mat::Bark);
-        let a = Aabb::cs(v3(x, 4.7, z), v3(3.4, 2.2, 3.4));
-        self.add_hidden(a.min, a.max, Mat::Leaves);
-        let b = Aabb::cs(v3(x + 0.2, 6.3, z - 0.1), v3(2.3, 1.4, 2.3));
-        self.add_hidden(b.min, b.max, Mat::Leaves);
-        self.props.push(Prop::Tree { pos: v3(x, 0.0, z), size: 1.0 + 0.25 * hash3(v3(x, 3.0, z)) });
-    }
-
-    fn hedge(&mut self, a: V3, b: V3) {
-        self.add_hidden(a, b, Mat::Hedge);
-        self.props.push(Prop::Hedge(Aabb::new(a, b)));
+        self.props.push(Prop::Tree { pos: v3(x, 0.0, z), size: 1.0 + 0.3 * hash3(v3(x, 3.0, z)) });
     }
 
     fn sandbags(&mut self, a: V3, b: V3) {
@@ -552,272 +645,355 @@ impl World {
         self.props.push(Prop::Sandbags(Aabb::new(a, b)));
     }
 
-    /// Saint-Aubin: el pueblo del juego.
+    fn sign(&mut self, c: V3, n: V3, kind: u8, w: f32) {
+        self.props.push(Prop::Sign { c, n, kind, w });
+    }
+
+    /// Carentan: el pueblo del juego. Los Aliados salen por el sur, el Eje por
+    /// el norte, y entre los dos está el canal con sus tres puentes.
     pub fn village() -> World {
+        use Kind::*;
+        use Side::*;
         let mut w = World {
             turrets: Vec::new(),
             foliage: Vec::new(),
             blocks: Vec::new(),
             props: Vec::new(),
-            decals: Vec::new(),
+            fires: Vec::new(),
+            pits: vec![Aabb::new(v3(-64.0, CANAL_Y, -24.0), v3(64.0, 0.0, -12.0))],
             half: 64.0,
             allied_spawns: Vec::new(),
             axis_spawns: Vec::new(),
-            flag_bases: [v3(0.0, 0.0, -50.0), v3(0.0, 0.0, 53.0)],
-            bomb_sites: [v3(-9.5, 0.0, -24.0), v3(31.0, 0.0, -40.0)],
+            flag_bases: [v3(0.0, 0.0, -60.0), v3(0.0, 0.0, 60.5)],
+            bomb_sites: [v3(-13.0, 0.0, 33.0), v3(27.0, 0.0, 9.5)],
             waypoints: Vec::new(),
             links: Vec::new(),
             map_id: 0,
             scene: None,
         };
-        let h = w.half;
-        let mut rng = Rng::new(1944);
 
-        // Setos del borde (bocage)
-        w.hedge(v3(-h, 0.0, h - 1.5), v3(h, 3.6, h));
-        w.hedge(v3(-h, 0.0, -h), v3(h, 3.6, -h + 1.5));
-        w.hedge(v3(-h, 0.0, -h + 1.5), v3(-h + 1.5, 3.6, h - 1.5));
-        w.hedge(v3(h - 1.5, 0.0, -h + 1.5), v3(h, 3.6, h - 1.5));
-
-        // Caminos
-        w.decal(v3(-3.5, 0.0, -h), v3(3.5, 0.02, h), ROAD);
-        w.decal(v3(-h, 0.0, 2.0), v3(h, 0.02, 8.0), ROAD);
-
-        // Casas
-        let houses = [
-            (-13.0, -34.0, 10.0, 8.0, Side::E, false),
-            (-13.0, -16.0, 10.0, 8.0, Side::E, true),
-            (-13.0, 16.0, 10.0, 8.0, Side::E, false),
-            (-13.0, 34.0, 10.0, 9.0, Side::E, true),
-            (13.0, -30.0, 10.0, 8.0, Side::W, true),
-            (13.0, -13.0, 10.0, 9.0, Side::W, false),
-            (13.0, 20.0, 10.0, 8.0, Side::W, false),
-            (13.0, 40.0, 10.0, 8.0, Side::W, false),
-            (-36.0, -6.0, 12.0, 8.0, Side::S, true),
-            (-38.0, 28.0, 9.0, 9.0, Side::E, false),
-            (38.0, -14.0, 10.0, 8.0, Side::N, false),
-            (36.0, 48.0, 9.0, 8.0, Side::S, true),
-            (-34.0, -38.0, 9.0, 7.0, Side::N, true),
+        // ---- Orilla sur
+        let south: [([f32; 4], u8, Kind, &[Side]); 14] = [
+            ([-17.0, -5.0, -57.0, -49.0], 3, Solid, &[E]),
+            ([-17.0, -5.0, -49.0, -41.0], 3, Open, &[E, W]),
+            ([-17.0, -5.0, -38.0, -31.0], 3, Stairs, &[E, S]),
+            ([5.0, 17.0, -57.0, -50.0], 3, Solid, &[W]),
+            ([5.0, 17.0, -50.0, -43.0], 3, Ruin, &[W, E]),
+            ([5.0, 17.0, -40.0, -31.0], 3, Solid, &[W, N]),
+            ([-33.0, -20.0, -57.0, -47.0], 2, Open, &[N, W]),
+            ([-33.0, -20.0, -41.0, -31.0], 3, Solid, &[N]),
+            ([20.0, 33.0, -57.0, -46.0], 2, Solid, &[W, E]),
+            ([20.0, 33.0, -40.0, -31.0], 3, Ruin, &[N, S]),
+            ([-52.0, -40.0, -57.0, -45.0], 3, Solid, &[E]),
+            ([-52.0, -40.0, -42.0, -31.0], 2, Open, &[E, N]),
+            ([40.0, 52.0, -57.0, -46.0], 3, Ruin, &[W, N]),
+            ([40.0, 52.0, -43.0, -31.0], 2, Solid, &[W]),
         ];
-        for &(cx, cz, ww, dd, door, ruined) in houses.iter() {
-            w.house(&mut rng, cx, cz, ww, dd, door, ruined);
+        // ---- Orilla norte, plaza e iglesia
+        let north: [([f32; 4], u8, Kind, &[Side]); 18] = [
+            ([-17.0, -5.0, -5.0, 4.0], 3, Stairs, &[S, E]),
+            ([-17.0, -5.0, 4.0, 13.0], 3, Solid, &[E]),
+            ([-17.0, -5.0, 16.0, 23.0], 2, Ruin, &[E, N]),
+            ([5.0, 17.0, -5.0, 5.0], 3, Ruin, &[W, S]),
+            ([5.0, 17.0, 9.0, 16.0], 3, Open, &[W, E]),
+            ([5.0, 17.0, 16.0, 23.0], 3, Solid, &[W, N]),
+            ([-33.0, -20.0, -5.0, 6.0], 3, Solid, &[S]),
+            ([-33.0, -20.0, 11.0, 23.0], 2, Open, &[S, E]),
+            ([20.0, 33.0, -5.0, 5.0], 2, Open, &[S, N]),
+            ([20.0, 33.0, 14.0, 23.0], 3, Solid, &[S]),
+            ([-33.0, -20.0, 27.0, 41.0], 3, Solid, &[E]),
+            ([20.0, 33.0, 27.0, 41.0], 3, Stairs, &[W, E]),
+            ([-52.0, -40.0, -5.0, 9.0], 3, Ruin, &[E, S]),
+            ([-52.0, -40.0, 13.0, 27.0], 3, Solid, &[E]),
+            ([-52.0, -40.0, 31.0, 45.0], 2, Open, &[E, W]),
+            ([40.0, 52.0, -5.0, 9.0], 3, Solid, &[W, S]),
+            ([40.0, 52.0, 13.0, 27.0], 2, Open, &[W, E]),
+            ([40.0, 52.0, 31.0, 45.0], 3, Ruin, &[W, S]),
+        ];
+        for (r, floors, kind, doors) in south.into_iter().chain(north) {
+            w.house(r, floors, kind, doors);
+        }
+        // Telón: manzanas alrededor del mapa, a las que no se llega
+        for k in 0..13 {
+            let a = -66.0 + k as f32 * 10.0;
+            let floors = |s: f32| 2 + (hash3(v3(a, s, 1.0)) * 2.0) as u8;
+            if !(-34.0..-11.0).contains(&a) {
+                w.house([-76.0, -64.0, a, a + 10.0], floors(1.0), Backdrop, &[E]);
+                w.house([64.0, 76.0, a, a + 10.0], floors(2.0), Backdrop, &[W]);
+            }
+            w.house([a, a + 10.0, -76.0, -64.0], floors(3.0), Backdrop, &[N]);
+            w.house([a, a + 10.0, 64.0, 76.0], floors(4.0), Backdrop, &[S]);
         }
 
-        // Iglesia
-        {
-            let (x0, x1, z0, z1, hh, t) = (27.0, 37.0, 14.0, 30.0, 7.5, 0.5);
-            w.wall(true, x0, x1, z0 + t / 2.0, t, hh, vec![(5.0, 2.2, 0.0, 3.4)], Mat::Stone);
-            w.wall(true, x0, x1, z1 - t / 2.0, t, hh, vec![], Mat::Stone);
-            let win = vec![(3.8, 0.8, 2.6, 5.4), (7.6, 0.8, 2.6, 5.4), (11.4, 0.8, 2.6, 5.4)];
-            for &(oc, ow, y0, y1) in &win {
-                let z = z0 + t + oc;
-                for (x, nx) in [(x0 + t / 2.0, -1.0f32), (x1 - t / 2.0, 1.0)] {
-                    w.props.push(Prop::Glass { a: v3(x, y0, z - ow / 2.0), b: v3(x, y1, z + ow / 2.0), n: v3(nx, 0.0, 0.0) });
+        // ---- Canal: muelles con pretil, escaleras y tres puentes
+        let y = CANAL_Y;
+        let bridges = [(-47.0f32, -43.0f32, Mat::Ashlar), (-4.5, 4.5, Mat::Ashlar), (42.0, 45.0, Mat::Wood)];
+        let stairs = [(-30.0f32, -24.0f32), (12.0, -24.0), (-12.0, -12.0), (30.0, -12.0)];
+        for (zq, dir) in [(-24.0f32, 1.0f32), (-12.0, -1.0)] {
+            let gaps: Vec<f32> = stairs.iter().filter(|s| s.1 == zq).map(|s| s.0).collect();
+            let mut cuts: Vec<(f32, f32, bool)> = bridges.iter().map(|b| (b.0, b.1, true)).collect();
+            cuts.extend(gaps.iter().map(|&x| (x, x + 1.4, false)));
+            cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut x = -64.0;
+            for (c0, c1, _) in cuts.into_iter().chain([(64.0, 64.0, true)]) {
+                w.add(v3(x, y, zq), v3(c0, 0.85, zq + 0.5 * dir), Mat::Stone);
+                if c1 > c0 {
+                    w.add(v3(c0, y, zq), v3(c1, 0.0, zq + 0.5 * dir), Mat::Stone);
+                }
+                x = c1;
+            }
+            for x in gaps {
+                for k in 0..8 {
+                    let top = -0.3 * k as f32;
+                    let (a, b) = if k == 0 { (x, x + 1.4) } else { (x + 1.4 + 0.5 * (k - 1) as f32, x + 1.4 + 0.5 * k as f32) };
+                    w.add(v3(a, y, zq + 0.5 * dir), v3(b, top - 0.02, zq + 1.8 * dir), Mat::Ashlar);
+                }
+                w.waypoints.extend([v3(x + 0.7, 0.0, zq - 0.9 * dir), v3(x + 0.7, 0.0, zq + 1.1 * dir), v3(x + 5.8, y, zq + 1.1 * dir), v3(x + 5.8, y, zq + 4.0 * dir)]);
+            }
+        }
+        for (x0, x1, mat) in bridges {
+            w.add(v3(x0, -0.35, -24.0), v3(x1, 0.0, -12.0), mat);
+            for x in [x0, x1 - 0.4] {
+                w.add(v3(x, 0.0, -24.0), v3(x + 0.4, 0.9, -12.0), if mat == Mat::Wood { mat } else { Mat::Stone });
+            }
+            if mat == Mat::Ashlar {
+                w.props.push(Prop::Arch { x0, x1, z0: -23.5, z1: -12.5 });
+                for (za, zb) in [(-23.5, -21.6), (-14.4, -12.5)] {
+                    w.add(v3(x0, y, za), v3(x1, -0.35, zb), Mat::Ashlar);
                 }
             }
-            w.wall(false, z0 + t, z1 - t, x0 + t / 2.0, t, hh, win.clone(), Mat::Stone);
-            w.wall(false, z0 + t, z1 - t, x1 - t / 2.0, t, hh, win, Mat::Stone);
-            w.roof(x0, x1, z0, z1, hh, 2);
-            // Torre
-            w.add(v3(29.5, 0.0, 30.0), v3(34.5, 17.0, 35.0), Mat::Stone);
-            w.add_cs(v3(32.0, 18.25, 32.5), v3(3.4, 2.5, 3.4), Mat::Stone);
-            let s1 = Aabb::cs(v3(32.0, 21.25, 32.5), v3(1.6, 3.5, 1.6));
-            w.add_hidden(s1.min, s1.max, Mat::Roof);
-            let s2 = Aabb::cs(v3(32.0, 24.0, 32.5), v3(0.5, 2.0, 0.5));
-            w.add_hidden(s2.min, s2.max, Mat::Roof);
-            w.props.push(Prop::Spire { base: Aabb::new(v3(30.1, 19.5, 30.6), v3(33.9, 19.5, 34.4)), top: 26.0 });
-            // Bancos
-            for k in 0..5 {
-                let z = 17.0 + k as f32 * 2.4;
-                w.add(v3(28.2, 0.0, z), v3(31.2, 0.5, z + 0.5), Mat::Wood);
-                w.add(v3(32.8, 0.0, z), v3(35.8, 0.5, z + 0.5), Mat::Wood);
+            for z in [-26.0f32, -21.0, -18.0, -15.0, -10.0] {
+                w.waypoints.push(v3((x0 + x1) * 0.5, 0.0, z));
             }
         }
 
-        // Tanque destruido junto al cruce
-        w.add_hidden(v3(3.9, 0.0, -5.4), v3(4.5, 1.1, 1.4), Mat::Metal);
-        w.add_hidden(v3(6.5, 0.0, -5.4), v3(7.1, 1.1, 1.4), Mat::Metal);
-        w.add_hidden(v3(4.4, 0.35, -5.0), v3(6.6, 1.55, 1.0), Mat::Metal);
-        w.add_hidden(v3(4.6, 1.55, -3.2), v3(6.4, 2.35, -0.6), Mat::Metal);
-        w.add_hidden(v3(5.4, 1.85, -6.9), v3(5.6, 2.05, -3.2), Mat::Metal);
-        w.props.push(Prop::Tank(v3(5.5, 0.0, -2.0)));
-
-        // Sacos terreros
-        let sb = 1.05;
-        // Nidos de ametralladora tras los parapetos de cada bando
-        for x in [-6.0f32, 6.0] {
-            w.turrets.push(Turret { pos: v3(x, sb + 0.12, -42.2), stand: v3(x, 0.0, -43.35), yaw: std::f32::consts::FRAC_PI_2, side: 0 });
-            w.turrets.push(Turret { pos: v3(x, sb + 0.12, 48.0), stand: v3(x, 0.0, 49.15), yaw: -std::f32::consts::FRAC_PI_2, side: 1 });
-        }
-        w.sandbags(v3(-9.0, 0.0, -42.6), v3(-3.0, sb, -41.8));
-        w.sandbags(v3(3.0, 0.0, -42.6), v3(9.0, sb, -41.8));
-        w.sandbags(v3(-10.0, 0.0, 47.6), v3(-2.0, sb, 48.4));
-        w.sandbags(v3(2.0, 0.0, 47.6), v3(10.0, sb, 48.4));
-        w.sandbags(v3(-7.5, 0.0, 9.8), v3(-4.0, sb, 10.6));
-        w.sandbags(v3(-7.5, 0.0, 10.6), v3(-6.7, sb, 11.8));
-        w.sandbags(v3(18.0, 0.0, -3.0), v3(22.0, sb, -2.2));
-        w.sandbags(v3(22.0, 0.0, -3.0), v3(22.8, sb, 0.5));
-
-        // Muretes de piedra entre campos
-        let sw = 1.1;
-        w.add(v3(-24.25, 0.0, -52.0), v3(-23.75, sw, -38.0), Mat::Stone);
-        w.add(v3(-24.25, 0.0, -34.0), v3(-23.75, sw, -24.0), Mat::Stone);
-        w.add(v3(-50.0, 0.0, -22.25), v3(-30.0, sw, -21.75), Mat::Stone);
-        w.add(v3(23.75, 0.0, -52.0), v3(24.25, sw, -42.0), Mat::Stone);
-        w.add(v3(23.75, 0.0, -38.0), v3(24.25, sw, -24.0), Mat::Stone);
-        w.add(v3(-50.0, 0.0, 41.75), v3(-30.0, sw, 42.25), Mat::Stone);
-        w.add(v3(45.75, 0.0, 12.0), v3(46.25, sw, 22.0), Mat::Stone);
-        w.add(v3(45.75, 0.0, 28.0), v3(46.25, sw, 38.0), Mat::Stone);
-
-        // Setos interiores
-        let hg = 2.4;
-        w.hedge(v3(-56.0, 0.0, 14.0), v3(-44.0, hg, 15.2));
-        w.hedge(v3(44.0, 0.0, -26.0), v3(56.0, hg, -24.8));
-        w.hedge(v3(-56.0, 0.0, -30.0), v3(-46.0, hg, -28.8));
-
-        // Cajas
-        for &(x, z, l) in [
-            (-5.0, -28.0, 0.0),
-            (-5.0, -27.1, 0.0),
-            (-5.0, -27.55, 1.0),
-            (5.0, 14.0, 0.0),
-            (5.9, 14.0, 0.0),
-            (-5.0, 30.0, 0.0),
-            (6.0, 32.0, 0.0),
-            (6.0, 32.0, 1.0),
-            (22.0, 10.0, 0.0),
-            (22.9, 10.0, 0.0),
-            (22.45, 10.0, 1.0),
-            (-28.0, -30.0, 0.0),
-            (28.0, -34.0, 0.0),
-            (28.0, -33.1, 0.0),
-            (18.0, -44.0, 0.0),
-            (-45.0, -6.0, 0.0),
-            (-1.5, 40.0, 0.0),
-        ]
-        .iter()
+        // ---- Iglesia: torre sobre el eje de la calle mayor y nave detrás
         {
+            let (x0, x1, z0, z1, hh, t) = (-8.0f32, 8.0f32, 46.0f32, 58.0f32, 9.0f32, 0.6f32);
+            let win: Vec<_> = [3.0, 9.0].iter().map(|&q| (q, 1.1, 2.8, 7.0)).collect();
+            let mut side_ops = win.clone();
+            side_ops.push((6.0, 1.7, 0.0, 2.7));
+            w.wall(true, x0, x1, z0 + t / 2.0, t, 0.0, hh, vec![(8.0, 2.4, 0.0, 3.6)], Mat::Ashlar);
+            w.wall(true, x0, x1, z1 - t / 2.0, t, 0.0, hh, vec![(8.0, 2.0, 0.0, 2.8)], Mat::Ashlar);
+            for (x, nx) in [(x0 + t / 2.0, -1.0f32), (x1 - t / 2.0, 1.0)] {
+                w.wall(false, z0 + t, z1 - t, x, t, 0.0, hh, side_ops.iter().map(|o| (o.0 - t, o.1, o.2, o.3)).collect(), Mat::Ashlar);
+                for &(q, ow, y0, y1) in &win {
+                    let z = z0 + q;
+                    w.props.push(Prop::Glass { a: v3(x, y0, z - ow / 2.0), b: v3(x, y1, z + ow / 2.0), n: v3(nx, 0.0, 0.0) });
+                }
+                for z in [z0 + 0.3, z0 + 11.3] {
+                    let bx = x + nx * 0.75;
+                    w.add(v3(bx - 0.5, 0.0, z - 0.4), v3(bx + 0.5, 6.5, z + 0.4), Mat::Ashlar);
+                }
+            }
+            let nave = House { x0, x1, z0, z1, floors: 0, kind: Solid, doors: vec![], mat: Mat::Ashlar, seed: 5 };
+            w.roof(&nave);
+            w.props.push(Prop::Nave(nave));
+            // Torre: abajo, un pórtico de paso; arriba, maciza
+            let (tx, tz0, tz1, th) = (3.6f32, 40.0f32, 46.0f32, 25.0f32);
+            for s in [-1.0f32, 1.0] {
+                w.add(v3(s * 1.3, 0.0, tz0), v3(s * tx, 4.4, tz1), Mat::Ashlar);
+            }
+            w.add(v3(-tx, 4.4, tz0), v3(tx, th, tz1), Mat::Ashlar);
+            w.add_hidden(v3(-1.6, th, tz0 + 1.4), v3(1.6, th + 8.0, tz1 - 1.4), Mat::Roof);
+            w.props.push(Prop::Tower { b: Aabb::new(v3(-tx, 0.0, tz0), v3(tx, th, tz1)), top: 41.0 });
+            for k in 0..3 {
+                let z = 49.0 + k as f32 * 2.2;
+                for (a, b) in [(-6.6f32, -1.6f32), (1.6, 6.6)] {
+                    w.add(v3(a, 0.0, z), v3(b, 0.5, z + 0.45), Mat::Wood);
+                }
+            }
+            w.waypoints.extend([v3(0.0, 0.0, 38.5), v3(0.0, 0.0, 43.0), v3(0.0, 0.0, 47.8), v3(0.0, 0.0, 52.0), v3(0.0, 0.0, 56.5), v3(0.0, 0.0, 59.5)]);
+        }
+
+        // ---- Nidos de ametralladora a los dos lados del puente mayor
+        let sb = 1.05;
+        for x in [-3.1f32, 3.1] {
+            w.sandbags(v3(x - 1.5, 0.0, -28.8), v3(x + 1.5, sb, -28.0));
+            w.turrets.push(Turret { pos: v3(x, sb + 0.12, -28.4), stand: v3(x, 0.0, -29.55), yaw: std::f32::consts::FRAC_PI_2, side: 0 });
+            w.sandbags(v3(x - 1.5, 0.0, -7.6), v3(x + 1.5, sb, -6.8));
+            w.turrets.push(Turret { pos: v3(x, sb + 0.12, -7.2), stand: v3(x, 0.0, -6.05), yaw: -std::f32::consts::FRAC_PI_2, side: 1 });
+        }
+        for (a, b) in [
+            ((-12.0, -26.6), (-8.0, -25.8)),
+            ((22.0, -27.0), (26.0, -26.2)),
+            ((-40.0, -10.0), (-36.0, -9.2)),
+            ((18.0, -9.6), (22.0, -8.8)),
+            ((-8.5, 27.0), (-4.5, 27.8)),
+            ((7.0, 36.0), (11.0, 36.8)),
+            ((-18.0, 45.0), (-14.0, 45.8)),
+            ((14.0, 48.0), (18.0, 48.8)),
+            ((-37.5, 24.0), (-34.5, 24.8)),
+            ((35.0, 28.0), (38.0, 28.8)),
+            ((-2.5, -45.6), (1.0, -44.8)),
+        ] {
+            w.sandbags(v3(a.0, 0.0, a.1), v3(b.0, sb, b.1));
+        }
+
+        // Tanque quemado en la plaza
+        let t = v3(5.6, 0.0, 29.5);
+        for (a, b) in [((-1.6, 0.0, -3.4), (-1.0, 1.15, 3.4)), ((1.0, 0.0, -3.4), (1.6, 1.15, 3.4)), ((-1.05, 0.35, -3.2), (1.05, 1.55, 3.0)), ((-0.95, 1.55, -0.9), (0.95, 2.35, 1.1))] {
+            w.add_hidden(t + v3(a.0, a.1, a.2), t + v3(b.0, b.1, b.2), Mat::Metal);
+        }
+        w.props.push(Prop::Tank(t));
+
+        // Tapias de patios y huertos
+        let sw = 1.9;
+        for (a, b) in [
+            ((-20.4, -47.0), (-20.0, -43.2)),
+            ((-33.0, -47.0), (-32.6, -41.0)),
+            ((20.0, -46.0), (20.4, -42.8)),
+            ((32.6, -44.2), (33.0, -40.0)),
+            ((-33.0, 6.0), (-32.6, 9.2)),
+            ((-20.4, 7.8), (-20.0, 11.0)),
+            ((20.0, 5.0), (20.4, 8.0)),
+            ((32.6, 10.5), (33.0, 14.0)),
+            ((-30.0, 47.0), (-14.0, 47.4)),
+            ((14.0, 52.0), (30.0, 52.4)),
+        ] {
+            w.add(v3(a.0, 0.0, a.1), v3(b.0, sw, b.1), Mat::Stone);
+        }
+
+        // Cascotes en las calles, sobre todo al pie de las ruinas
+        for (x, z, r, h) in [
+            (4.0, -46.5, 1.7, 0.7),
+            (3.6, 1.5, 2.0, 0.9),
+            (-3.7, 19.5, 1.7, 0.7),
+            (11.0, 7.0, 1.5, 0.8),
+            (26.0, -29.4, 1.8, 0.8),
+            (38.0, -50.0, 1.8, 0.7),
+            (-38.2, 2.0, 1.9, 0.8),
+            (38.0, 38.0, 1.8, 0.8),
+            (-1.8, -36.0, 1.1, 0.45),
+            (15.0, 41.0, 1.5, 0.6),
+            (-57.0, 4.0, 2.0, 0.8),
+            (57.0, -38.0, 2.0, 0.8),
+        ] {
+            w.rubble(v3(x, 0.0, z), r, h);
+        }
+
+        for (x, z, l) in [
+            (-4.2, -54.0, 0.0),
+            (-4.2, -53.1, 0.0),
+            (-4.2, -53.5, 1.0),
+            (3.9, -33.0, 0.0),
+            (-18.6, -30.2, 0.0),
+            (-6.5, -9.5, 0.0),
+            (-7.4, -9.5, 0.0),
+            (9.0, -8.0, 0.0),
+            (4.2, 12.0, 0.0),
+            (-36.0, -36.0, 0.0),
+            (-36.0, -35.1, 0.0),
+            (36.5, 4.0, 0.0),
+            (36.5, 4.9, 0.0),
+            (36.5, 4.4, 1.0),
+            (-15.5, 36.0, 0.0),
+            (-14.6, 36.0, 0.0),
+            (28.8, 11.8, 0.0),
+            (-55.0, -28.0, 0.0),
+            (56.0, 18.0, 0.0),
+            (-58.0, 36.0, 0.0),
+        ] {
             w.crate_at(x, z, l);
         }
-        // Barriles
-        for &(x, z) in [(-4.2, -12.0), (4.2, 22.0), (-26.0, 9.5), (26.0, 1.0)].iter() {
-            let b = Aabb::cs(v3(x, 0.45, z), v3(0.6, 0.9, 0.6));
-            w.add_hidden(b.min, b.max, Mat::Metal);
+        for (x, z) in [(-4.4, -39.6), (4.4, 6.4), (-19.0, 24.6), (19.2, -6.2), (54.0, -8.0), (-54.5, 11.0), (24.0, 8.0)] {
+            w.add_hidden(v3(x - 0.3, 0.0, z - 0.3), v3(x + 0.3, 0.9, z + 0.3), Mat::Metal);
             w.props.push(Prop::Barrel(v3(x, 0.0, z)));
         }
-        // Balas de heno y carro
-        for &(x, z) in [(-40.0, -48.0), (-38.6, -48.0), (40.0, -48.0), (-46.0, 36.0), (50.0, 0.0)].iter() {
-            let b = Aabb::cs(v3(x, 0.6, z), v3(1.2, 1.2, 1.2));
-            w.add_hidden(b.min, b.max, Mat::Hay);
+        for (x, z) in [(-26.0, -44.0), (-55.0, 52.0), (-53.6, 52.0), (56.0, 50.0)] {
+            w.add_hidden(v3(x - 0.6, 0.0, z - 0.6), v3(x + 0.6, 1.2, z + 0.6), Mat::Hay);
             w.props.push(Prop::Hay(v3(x, 0.0, z)));
         }
-        let cart = Aabb::cs(v3(-25.0, 0.45, -46.0), v3(2.2, 0.9, 1.3));
-        w.add_hidden(cart.min, cart.max, Mat::Wood);
-        w.props.push(Prop::Cart(v3(-25.0, 0.0, -46.0)));
-
-        // Pozo
-        w.add(v3(-6.9, 0.0, 23.1), v3(-5.1, 0.9, 24.9), Mat::Stone);
-        w.add(v3(-6.8, 0.9, 23.9), v3(-6.6, 2.4, 24.1), Mat::Wood);
-        w.add(v3(-5.4, 0.9, 23.9), v3(-5.2, 2.4, 24.1), Mat::Wood);
-        w.add(v3(-7.0, 2.4, 23.85), v3(-5.0, 2.6, 24.15), Mat::Wood);
-
-        // Árboles
-        for &(x, z) in [
-            (-30.0, -18.0),
-            (-44.0, -34.0),
-            (44.0, -36.0),
-            (46.0, 8.0),
-            (-46.0, 48.0),
-            (-24.0, 46.0),
-            (21.0, -46.0),
-            (50.0, 32.0),
-            (-50.0, 6.0),
-            (-18.0, -52.0),
-        ]
-        .iter()
-        {
+        for c in [v3(-12.0, 0.0, 28.0), v3(27.5, 0.0, -43.0)] {
+            w.add_hidden(c + v3(-1.1, 0.0, -0.65), c + v3(1.1, 0.9, 0.65), Mat::Wood);
+            w.props.push(Prop::Cart(c));
+        }
+        for (x, z) in [
+            (-22.0, -28.0),
+            (36.0, -27.5),
+            (-55.0, -26.5),
+            (55.5, -27.0),
+            (-26.0, 8.6),
+            (30.0, 7.5),
+            (-17.0, 26.5),
+            (17.0, 26.0),
+            (-17.0, 41.5),
+            (17.5, 43.0),
+            (-25.0, 53.0),
+            (24.0, 57.0),
+            (-44.0, 55.0),
+            (45.0, 54.0),
+            (-30.0, -44.0),
+            (23.0, -43.0),
+        ] {
             w.tree(x, z);
         }
+        for (x, z) in [(-4.6, -30.4), (4.6, -47.0), (4.6, -10.6), (-4.6, 14.6), (-18.6, 31.0), (18.6, 34.0), (-19.0, -9.0), (34.0, -10.0)] {
+            w.add_hidden(v3(x - 0.09, 0.0, z - 0.09), v3(x + 0.09, 3.6, z + 0.09), Mat::Metal);
+            w.props.push(Prop::Lamp(v3(x, 0.0, z)));
+        }
 
-        // Puntos de paso (navegación y patrulla)
-        w.waypoints = vec![
-            v3(0.0, 0.0, -48.0),
-            v3(0.0, 0.0, -36.0),
-            v3(0.0, 0.0, -24.0),
-            v3(0.0, 0.0, -12.0),
-            v3(0.0, 0.0, 5.0),
-            v3(0.0, 0.0, 18.0),
-            v3(0.0, 0.0, 30.0),
-            v3(0.0, 0.0, 44.0),
-            v3(0.0, 0.0, 55.0),
-            v3(-50.0, 0.0, 5.0),
-            v3(-38.0, 0.0, 5.0),
-            v3(-24.0, 0.0, 5.0),
-            v3(-12.0, 0.0, 5.0),
-            v3(12.0, 0.0, 5.0),
-            v3(24.0, 0.0, 5.0),
-            v3(38.0, 0.0, 5.0),
-            v3(54.0, 0.0, 5.0),
-            v3(-24.0, 0.0, -12.0),
-            v3(-24.0, 0.0, 18.0),
-            v3(-24.0, 0.0, 32.0),
-            v3(-48.0, 0.0, -20.0),
-            v3(-48.0, 0.0, 30.0),
-            v3(-50.0, 0.0, 50.0),
-            v3(-48.0, 0.0, -45.0),
-            v3(22.0, 0.0, -20.0),
-            v3(22.0, 0.0, 30.0),
-            v3(22.0, 0.0, 46.0),
-            v3(40.0, 0.0, -30.0),
-            v3(50.0, 0.0, -5.0),
-            v3(52.0, 0.0, 25.0),
-            v3(54.0, 0.0, 45.0),
-            v3(-25.0, 0.0, 52.0),
-            v3(-10.0, 0.0, 55.0),
-            v3(15.0, 0.0, 53.0),
-            v3(28.0, 0.0, 57.0),
-            v3(-15.0, 0.0, -46.0),
-            v3(15.0, 0.0, -46.0),
-            v3(-32.0, 0.0, -52.0),
-            v3(-28.0, 0.0, -44.0),
-            v3(-24.0, 0.0, -36.0),
-            v3(34.0, 0.0, -50.0),
-            v3(-9.5, 0.0, -25.0),
-            v3(9.5, 0.0, -21.5),
-            v3(-8.0, 0.0, 25.0),
-            v3(9.0, 0.0, 30.0),
-        ];
-        w.allied_spawns = vec![
-            v3(0.0, 0.0, -58.0),
-            v3(-6.0, 0.0, -56.0),
-            v3(6.0, 0.0, -56.0),
-            v3(-12.0, 0.0, -52.0),
-            v3(12.0, 0.0, -52.0),
-            v3(-9.0, 0.0, -59.0),
-            v3(9.0, 0.0, -59.0),
-            v3(-18.0, 0.0, -57.0),
-            v3(18.0, 0.0, -57.0),
-            v3(-3.0, 0.0, -48.0),
-            v3(3.0, 0.0, -48.0),
-            v3(25.0, 0.0, -56.0),
-        ];
-        w.axis_spawns = vec![
-            v3(0.0, 0.0, 58.0),
-            v3(-6.0, 0.0, 57.0),
-            v3(6.0, 0.0, 57.0),
-            v3(-14.0, 0.0, 55.0),
-            v3(14.0, 0.0, 55.0),
-            v3(-3.0, 0.0, 60.0),
-            v3(3.0, 0.0, 60.0),
-            v3(-20.0, 0.0, 57.0),
-            v3(20.0, 0.0, 57.0),
-            v3(-28.0, 0.0, 58.0),
-            v3(28.0, 0.0, 58.0),
-            v3(-40.0, 0.0, 56.0),
-        ];
+        let (e, o, n, s) = (V3::X, -V3::X, V3::Z, -V3::Z);
+        w.sign(v3(-5.0, 2.95, -53.0), e, 0, 2.6);
+        w.sign(v3(5.0, 3.05, -53.5), o, 1, 3.4);
+        w.sign(v3(-9.5, 3.05, -31.0), n, 2, 3.6);
+        w.sign(v3(5.0, 3.05, 19.5), o, 3, 3.0);
+        w.sign(v3(-5.0, 1.7, -45.0 - 2.0), e, 4, 0.8);
+        w.sign(v3(-5.0, 1.7, 8.4), e, 5, 0.8);
+        w.sign(v3(12.0, 2.95, -57.0), s, 0, 2.4);
+        w.sign(v3(-12.0, 2.95, 23.0), n, 0, 0.0);
+        w.props.retain(|p| !matches!(p, Prop::Sign { w, .. } if *w <= 0.0));
+
+        // Incendios (humo y llamas); los de fuera del mapa, solo humo a lo lejos
+        w.fires = vec![(v3(11.0, 2.5, 0.0), 1.0), (v3(5.6, 1.8, 30.5), 0.55), (v3(46.0, 3.0, 38.0), 0.9), (v3(-96.0, 4.0, 70.0), 2.2), (v3(60.0, 4.0, 120.0), 2.6), (v3(120.0, 4.0, -60.0), 2.0)];
+
+        for x in [-60.0f32, -46.0, -36.5, -18.5, -9.0, -3.0, 3.0, 9.0, 18.5, 36.5, 46.0, 60.0] {
+            w.allied_spawns.push(v3(x, 0.0, -60.5));
+        }
+        for x in [-58.0f32, -50.0, -40.0, -33.0, -22.0, -12.0, 12.0, 20.0, 30.0, 38.0, 48.0, 58.0] {
+            w.axis_spawns.push(v3(x, 0.0, 60.5));
+        }
+        // Malla de puntos de paso sobre lo que queda libre
+        let n = (w.half / 4.5) as i32;
+        for i in -n..=n {
+            for j in -n..=n {
+                let p = v3(i as f32 * 4.5, 0.0, j as f32 * 4.5);
+                if w.floor_at(p) == 0.0 {
+                    w.waypoints.push(p);
+                }
+            }
+        }
+        let mut pts = std::mem::take(&mut w.waypoints);
+        pts.retain(|p| w.body_free(*p, 0.5, 1.8));
+        w.waypoints = pts;
         w.build_links();
+        w.keep_connected();
         w.compute_foliage();
         w
+    }
+
+    /// Quita los puntos de paso a los que no se llega desde la salida aliada.
+    fn keep_connected(&mut self) {
+        let n = self.waypoints.len();
+        let s = self.allied_spawns[self.allied_spawns.len() / 2];
+        let first = (0..n).filter(|&i| self.waypoints[i].y == 0.0).min_by(|&a, &b| self.waypoints[a].dist(s).total_cmp(&self.waypoints[b].dist(s))).unwrap_or(0);
+        let mut seen = vec![false; n];
+        let mut stack = vec![first];
+        seen[first] = true;
+        while let Some(i) = stack.pop() {
+            for &(j, _) in &self.links[i] {
+                if !seen[j] {
+                    seen[j] = true;
+                    stack.push(j);
+                }
+            }
+        }
+        let mut k = 0;
+        self.waypoints.retain(|_| {
+            k += 1;
+            seen[k - 1]
+        });
+        self.build_links();
     }
 
     /// Copas de los árboles (como en el dibujo: una nube de hojas a media altura).
@@ -845,10 +1021,16 @@ impl World {
         })
     }
 
+    /// Como `walk_clear`, con el ancho del cuerpo.
+    fn walk_wide(&self, a: V3, b: V3) -> bool {
+        let side = (b - a).flat().cross(V3::UP).norm() * 0.34;
+        self.walk_clear(a, b) && self.walk_clear(a + side, b + side) && self.walk_clear(a - side, b - side)
+    }
+
     /// Siguiente punto hacia el que caminar para llegar a `goal`
     /// (Dijkstra sobre el grafo de puntos de paso).
     pub fn nav_target(&self, from: V3, goal: V3) -> V3 {
-        if self.walk_clear(from, goal) {
+        if self.walk_wide(from, goal) {
             return goal;
         }
         let wp = &self.waypoints;
@@ -856,12 +1038,22 @@ impl World {
         let mut dist = vec![f32::MAX; n];
         let mut prev = vec![usize::MAX; n];
         let mut done = vec![false; n];
-        for i in 0..n {
-            if self.walk_clear(from, wp[i]) {
-                dist[i] = from.dist_flat(wp[i]);
+        // Solo se prueban los puntos cercanos; si no hay ninguno a la vista, todos
+        for (reach, wide) in [(LINK_MAX, true), (LINK_MAX, false), (f32::MAX, false)] {
+            for i in 0..n {
+                if from.dist(wp[i]) < reach && if wide { self.walk_wide(from, wp[i]) } else { self.walk_clear(from, wp[i]) } {
+                    dist[i] = from.dist_flat(wp[i]);
+                }
+            }
+            if dist.iter().any(|d| *d < f32::MAX) {
+                break;
             }
         }
-        let ends: Vec<bool> = (0..n).map(|i| self.walk_clear(wp[i], goal)).collect();
+        let near = |reach: f32| -> Vec<bool> { (0..n).map(|i| wp[i].dist(goal) < reach && self.walk_clear(wp[i], goal)).collect() };
+        let mut ends = near(LINK_MAX);
+        if !ends.contains(&true) {
+            ends = near(f32::MAX);
+        }
         let mut best_end: Option<(usize, f32)> = None;
         loop {
             let mut u = usize::MAX;
@@ -898,16 +1090,24 @@ impl World {
             path.push(prev[last]);
         }
         path.reverse();
-        path.into_iter().map(|i| wp[i]).find(|p| p.dist_flat(from) > 1.2).unwrap_or(goal)
+        // Al llegar a un punto se pasa al siguiente, salvo que haya una esquina en medio
+        let mut pts = path.into_iter().map(|i| wp[i]).chain([goal]);
+        let first = pts.next().unwrap_or(goal);
+        match pts.next() {
+            Some(second) if first.dist_flat(from) < 1.2 && (first.dist_flat(from) < 0.35 || self.walk_wide(from, second)) => second,
+            _ => first,
+        }
     }
 
     fn build_links(&mut self) {
         let n = self.waypoints.len();
+        // En un mapa hecho a mano con pocos puntos se admiten tramos largos
+        let max = if n > 150 { LINK_MAX } else { f32::MAX };
         let mut links = vec![Vec::new(); n];
         for i in 0..n {
             for j in (i + 1)..n {
                 let (a, b) = (self.waypoints[i], self.waypoints[j]);
-                if self.walk_clear(a, b) {
+                if a.dist(b) < max && self.walk_wide(a, b) {
                     let d = a.dist_flat(b);
                     links[i].push((j, d));
                     links[j].push((i, d));
@@ -956,7 +1156,8 @@ impl World {
             foliage: Vec::new(),
             blocks: Vec::new(),
             props: Vec::new(),
-            decals: Vec::new(),
+            fires: Vec::new(),
+            pits: Vec::new(),
             half: 64.0,
             allied_spawns: Vec::new(),
             axis_spawns: Vec::new(),
@@ -1001,7 +1202,7 @@ impl World {
                 } else if low.contains("paja") || low.contains("heno") {
                     Mat::Hay
                 } else if low.contains("ladrillo") {
-                    Mat::Brick
+                    Mat::Ashlar
                 } else if low.contains("tierra") || low.contains("suelo") {
                     Mat::Ground
                 } else if low.contains("arbol") || low.contains("tronco") {

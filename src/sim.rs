@@ -882,7 +882,7 @@ pub fn grenade_step(world: &World, g: &mut Grenade, dt: f32) -> bool {
         let mut np = g.pos;
         np.set(axis, np.get(axis) + g.vel.get(axis) * dt);
         let bb = Aabb::cs(np, v3(0.16, 0.16, 0.16));
-        let hit = (axis == 1 && np.y < 0.08) || world.blocks.iter().any(|b| b.b.overlaps(&bb));
+        let hit = (axis == 1 && np.y < world.floor_at(np) + 0.08) || world.blocks.iter().any(|b| b.b.overlaps(&bb));
         if hit {
             let speed = g.vel.len();
             g.vel.set(axis, -g.vel.get(axis) * 0.35);
@@ -899,8 +899,6 @@ pub fn grenade_step(world: &World, g: &mut Grenade, dt: f32) -> bool {
             g.pos = np;
         }
     }
-    if g.pos.y < 0.08 {
-        g.pos.y = 0.08;
-    }
+    g.pos.y = g.pos.y.max(world.floor_at(g.pos) + 0.08);
     bounced
 }

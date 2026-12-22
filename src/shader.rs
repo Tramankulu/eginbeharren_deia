@@ -1,43 +1,61 @@
-//! Sombreador del mundo (GLSL ES 1.00): luz cálida de tarde, sombras
-//! azuladas, cielo pintado, nubes algodonosas y detalle procedural de cada
-//! material. Los datos llegan en el vértice:
-//!   color    → color base
-//!   normal   → normal (xyz) y luz solar precalculada (w)
+//! Sombreadores (GLSL ES 1.00): ilustración de tebeo con texturas pintadas,
+//! sol de tarde con sombras nítidas azuladas y contorno de tinta.
+//!
+//! `VERTEX` recibe la geometría que cambia (personajes, armas):
+//!   color → color base y número de pieza · normal → normal y sol (w)
 //!   texcoord → oclusión ambiental (x) y material (y)
+//! `STATIC_VERTEX`, el escenario fijo, con coordenadas del atlas. Los dos
+//! comparten `FRAGMENT`, que deja el número de pieza en el alfa; `INK_FRAGMENT`
+//! traza después la tinta donde ese número cambia.
 
 pub const VERTEX: &str = r#"#version 100
 attribute vec3 position;
 attribute vec2 texcoord;
 attribute vec4 color0;
 attribute vec4 normal;
-
 varying lowp vec4 color;
 varying highp vec3 wpos;
-varying mediump vec4 nrm;
+varying highp vec4 nrm;
 varying mediump vec2 info;
-
+varying highp vec2 uv;
 uniform mat4 Model;
 uniform mat4 Projection;
-uniform float Time;
-
 void main() {
     vec4 w = Model * vec4(position, 1.0);
-    // Viento: la hierba se mece y las hojas tiemblan un poco
-    float m = texcoord.y;
-    if (m > 12.5 && m < 13.5) {
-        float k = clamp(w.y * 2.2, 0.0, 1.0);
-        float ph = Time * 1.7 + w.x * 0.35 + w.z * 0.27;
-        w.x += (sin(ph) * 0.07 + sin(ph * 2.3) * 0.025) * k;
-        w.z += cos(ph * 0.8) * 0.04 * k;
-    } else if (m > 6.5 && m < 7.5) {
-        float ph = Time * 1.3 + w.x * 0.5 + w.y * 0.4;
-        w.xyz += vec3(sin(ph), sin(ph * 1.3) * 0.5, cos(ph * 0.9)) * 0.018;
-    }
     gl_Position = Projection * w;
     wpos = w.xyz;
     color = color0 / 255.0;
     nrm = normal;
     info = texcoord;
+    uv = vec2(0.0);
+}
+"#;
+
+pub const STATIC_VERTEX: &str = r#"#version 100
+attribute vec3 position;
+attribute vec4 normal;
+attribute vec3 texcoord;
+attribute vec4 color0;
+varying lowp vec4 color;
+varying highp vec3 wpos;
+varying highp vec4 nrm;
+varying mediump vec2 info;
+varying highp vec2 uv;
+uniform mat4 ViewProj;
+uniform highp float Time;
+void main() {
+    vec3 p = position;
+    if (normal.w > 13.5 && normal.w < 14.5 && texcoord.y < 0.5 && texcoord.x < 0.75) {
+        // Las hojas tiemblan con el viento
+        float ph = Time * 1.4 + p.x * 0.6 + p.y * 0.4;
+        p += vec3(sin(ph), sin(ph * 1.3) * 0.5, cos(ph * 0.9)) * 0.022;
+    }
+    gl_Position = ViewProj * vec4(p, 1.0);
+    wpos = p;
+    color = color0 / 255.0;
+    nrm = vec4(normal.xyz, 1.0);
+    info = vec2(texcoord.z, normal.w);
+    uv = texcoord.xy;
 }
 "#;
 
@@ -47,16 +65,27 @@ precision highp float;
 #else
 precision mediump float;
 #endif
-
 varying lowp vec4 color;
 varying highp vec3 wpos;
-varying mediump vec4 nrm;
+varying highp vec4 nrm;
 varying mediump vec2 info;
+varying highp vec2 uv;
 
-uniform sampler2D Texture;
+uniform sampler2D Ashlar;
+uniform sampler2D Plaster;
+uniform sampler2D Stone;
+uniform sampler2D Cobble;
+uniform sampler2D Dirt;
+uniform sampler2D Grass;
+uniform sampler2D Slate;
+uniform sampler2D Wood;
+uniform sampler2D Atlas;
+uniform sampler2D Sky;
+uniform sampler2D Shadow;
 uniform vec3 SunDir;
 uniform vec3 CamPos;
 uniform float Time;
+uniform mat4 SunProj;
 
 float hash(vec3 p) {
     p = fract(p * 0.3183099 + vec3(0.11, 0.17, 0.13));
@@ -74,296 +103,258 @@ float noise(vec3 x) {
                    mix(hash(i + vec3(0.0, 1.0, 1.0)), hash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
 }
 
-// Piedras irregulares: distancia al centro de la celda de Voronoi más
-// cercana (x) y diferencia con la segunda (y, cerca de 0 = junta)
-vec3 stones(vec2 q) {
-    vec2 i = floor(q);
-    vec2 f = fract(q);
-    float d1 = 8.0;
-    float d2 = 8.0;
-    float id = 0.0;
-    for (int y = -1; y <= 1; y++) {
-        for (int x = -1; x <= 1; x++) {
-            vec2 g = vec2(float(x), float(y));
-            vec2 o = vec2(hash(vec3(i + g, 1.7)), hash(vec3(i + g, 4.3))) * 0.8 + 0.1;
-            float d = length(g + o - f);
-            if (d < d1) {
-                d2 = d1;
-                d1 = d;
-                id = hash(vec3(i + g, 9.1));
-            } else if (d < d2) {
-                d2 = d;
-            }
-        }
-    }
-    return vec3(d1, d2 - d1, id);
-}
-
-float fbm(vec3 p) {
-    return 0.5 * noise(p) + 0.25 * noise(p * 2.03 + 1.7) + 0.125 * noise(p * 4.01 + 3.1);
-}
-
 vec3 sky(vec3 d) {
-    float h = d.y;
-    vec3 zenith = vec3(0.22, 0.48, 0.86);
-    vec3 horizon = vec3(0.80, 0.89, 0.95);
-    vec3 c = mix(horizon, zenith, pow(clamp(h, 0.0, 1.0), 0.5));
+    float h = clamp(d.y, 0.0, 1.0);
+    float a = atan(d.z, d.x) / 6.2831853 + 0.5 + Time * 0.00025;
+    // La mitad de arriba del panorama se comprime hacia el cénit
+    vec3 c = texture2D(Sky, vec2(a * 1.0, 1.0 - pow(h, 0.72)), -8.0).rgb;
+    c = mix(c, vec3(0.24, 0.45, 0.78), smoothstep(0.72, 0.95, h));
     float s = max(dot(d, SunDir), 0.0);
-    c = mix(c, vec3(1.0, 0.93, 0.78), pow(s, 6.0) * 0.35);
-    c += vec3(1.0, 0.86, 0.6) * pow(s, 300.0) * 1.4;
-    if (h < 0.0) {
-        c = mix(c, vec3(0.66, 0.78, 0.74), clamp(-h * 4.0, 0.0, 1.0));
+    return c + vec3(1.0, 0.85, 0.6) * (pow(s, 40.0) * 0.12 + pow(s, 900.0) * 0.8);
+}
+
+float shadow(vec3 p, vec3 n) {
+    vec3 q = (SunProj * vec4(p + n * 0.07, 1.0)).xyz * 0.5 + 0.5;
+    if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) return 1.0;
+    float lit = 0.0;
+    vec2 t = vec2(1.0 / 4096.0);
+    vec2 f = fract(q.xy / t - 0.5);
+    vec2 b = (floor(q.xy / t - 0.5) + 0.5) * t;
+    vec4 e;
+    for (int k = 0; k < 4; k++) {
+        vec2 o = vec2(mod(float(k), 2.0), floor(float(k) / 2.0));
+        vec3 s = texture2D(Shadow, b + o * t).rgb;
+        float z = dot(s, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0));
+        float v = step(q.z - 0.0006, z);
+        if (k == 0) e.x = v; else if (k == 1) e.y = v; else if (k == 2) e.z = v; else e.w = v;
     }
-    return c;
+    lit = mix(mix(e.x, e.y, f.x), mix(e.z, e.w, f.x), f.y);
+    return smoothstep(0.25, 0.75, lit);
 }
 
 void main() {
     float mat = info.y;
-    vec3 base = color.rgb * texture2D(Texture, vec2(0.5, 0.5)).rgb;
+    vec3 base = color.rgb;
     vec3 p = wpos;
+    vec3 v = p - CamPos;
 
     // ---- Sin iluminación ----
     if (mat > 19.5) {
-        vec2 uv = nrm.xy;
-        float r = length(uv);
+        vec2 q = nrm.xy;
+        float r = length(q);
         if (mat < 20.5) {
-            // Cielo
-            gl_FragColor = vec4(sky(normalize(p - CamPos)), 1.0);
+            gl_FragColor = vec4(sky(normalize(v)), 0.5);
             return;
         }
         if (mat < 21.5) {
-            // Nube: bola suave, iluminada por arriba, base azulada
-            float a = 1.0 - smoothstep(0.62, 1.0, r);
-            if (a < 0.01) discard;
-            float lit = clamp(0.5 + 0.5 * uv.y * 0.8 + nrm.z * 0.45 + 0.25 * dot(normalize(vec3(uv, 0.6)), normalize(SunDir + vec3(0.0, 0.3, 0.0))), 0.0, 1.0);
-            vec3 shadowc = vec3(0.66, 0.73, 0.86);
-            vec3 lightc = vec3(1.0, 0.98, 0.94);
-            vec3 c = mix(shadowc, lightc, smoothstep(0.25, 0.85, lit));
-            c += vec3(1.0, 0.92, 0.75) * (1.0 - smoothstep(0.5, 1.0, r)) * 0.04;
-            float fade = clamp((p.y - CamPos.y) / 60.0, 0.0, 1.0);
-            c = mix(sky(normalize(p - CamPos)), c, 0.25 + 0.75 * fade);
+            // Humo de incendio: coliflor de bordes netos, luz por arriba
+            float n = noise(vec3(q * 2.2, nrm.z * 40.0 + Time * 0.12)) * 0.6 + noise(vec3(q * 5.0, nrm.z * 40.0)) * 0.3;
+            float a = smoothstep(0.0, 0.16, 1.0 - r - n * 0.62);
+            if (a < 0.02) discard;
+            float l = q.y * 0.5 - q.x * 0.35 + n * 0.9;
+            vec3 c = base * mix(0.62, 1.0, smoothstep(0.12, 0.2, l)) * mix(1.0, 1.35, smoothstep(0.52, 0.6, l));
             gl_FragColor = vec4(c, a * color.a);
             return;
         }
         if (mat < 22.5) {
-            // Destello o luz propia
             gl_FragColor = color;
             return;
         }
         if (mat < 23.5) {
-            // Sombra de contacto bajo personajes
-            float a = 1.0 - smoothstep(0.2, 1.0, r);
-            gl_FragColor = vec4(color.rgb, color.a * a);
+            gl_FragColor = vec4(base, color.a * (1.0 - smoothstep(0.35, 0.9, r)));
             return;
         }
-        // Humo y polvo: disco suave
-        float a = (1.0 - smoothstep(0.3, 1.0, r)) * color.a;
-        if (a < 0.01) discard;
-        gl_FragColor = vec4(color.rgb * (0.85 + 0.25 * (uv.y * 0.5 + 0.5)), a);
+        if (mat < 24.5) {
+            float a = (1.0 - smoothstep(0.3, 1.0, r)) * color.a;
+            if (a < 0.01) discard;
+            gl_FragColor = vec4(base * (0.85 + 0.25 * (q.y * 0.5 + 0.5)), a);
+            return;
+        }
+        // Llama: lengua que sube, en tres tonos planos
+        float n = noise(vec3(q.x * 2.5, q.y * 1.8 - Time * 3.2, nrm.z * 30.0));
+        float w = (1.0 - q.y) * 0.5;
+        float f = 1.0 - abs(q.x + (n - 0.5) * 0.7 * (q.y + 1.0)) / (0.15 + 0.75 * w) - max(-q.y - 0.6, 0.0) * 2.0 - n * 0.55 * (q.y * 0.5 + 0.5);
+        if (f < 0.08 || q.y > 0.97) discard;
+        vec3 c = mix(vec3(0.86, 0.26, 0.08), vec3(1.0, 0.56, 0.14), smoothstep(0.22, 0.28, f));
+        c = mix(c, vec3(1.0, 0.88, 0.48), smoothstep(0.5, 0.56, f));
+        gl_FragColor = vec4(c, color.a);
         return;
     }
 
     vec3 n = normalize(nrm.xyz);
-    float sunv = nrm.w;
+    float id = color.a;
+    // ---- Textura pintada de cada material ----
+    vec3 an = abs(n);
+    vec2 wall = vec2(an.x > an.z ? p.z : p.x, -p.y);
+    vec2 q = an.y > 0.7 ? p.xz : wall;
     float ao = info.x;
-    vec3 plain = base;
-    // De lejos, el detalle se disuelve en manchas (como en un fondo pintado)
-    float near = 1.0 - smoothstep(16.0, 42.0, length(p - CamPos));
-
-    // ---- Detalle pintado de cada material ----
     if (mat < 0.5) {
-        // liso
     } else if (mat < 1.5) {
-        // Hierba: manchas de color y matices amarillos
-        base *= 0.86 + 0.28 * fbm(p * 0.45);
-        base = mix(base, base * vec3(1.12, 1.08, 0.72), smoothstep(0.55, 0.8, noise(p * 0.07)) * 0.5);
+        // Suelo: tierra, adoquín y hierba con bordes irregulares
+        vec3 t = texture2D(Dirt, p.xz / 4.0).rgb;
+        float e = noise(p * 1.7) * 0.6 + noise(p * 5.0) * 0.4 - 0.5;
+        vec3 cob = texture2D(Cobble, p.xz / 2.7).rgb;
+        t = mix(t, cob, smoothstep(0.46, 0.54, base.r + e * 0.7));
+        t = mix(t, texture2D(Grass, p.xz / 5.0).rgb, smoothstep(0.46, 0.54, base.g + e * 0.8));
+        base = t * base.b;
+        // Manchas grandes, para que no se note la repetición
+        base *= 0.9 + 0.2 * smoothstep(0.4, 0.6, noise(p * 0.23));
+        id = 0.42;
     } else if (mat < 2.5) {
-        // Encalado: irregular y algo más sucio cerca del suelo
-        base *= 0.94 + 0.09 * fbm(p * 1.3);
-        base *= mix(0.86, 1.0, smoothstep(0.0, 0.9, p.y));
+        base *= texture2D(Plaster, q / 4.6 + floor(p.y / 9.2) * 0.37).rgb;
+        base *= mix(vec3(0.74, 0.70, 0.68), vec3(1.0), smoothstep(0.0, 1.0, p.y + noise(p * 1.8) * 0.8 - 0.3));
     } else if (mat < 3.5) {
-        // Ladrillo: hiladas con llagas
-        vec3 an = abs(n);
-        float along = an.x > an.z ? p.z : p.x;
-        float row = floor(p.y / 0.21);
-        float col = floor((along + mod(row, 2.0) * 0.22) / 0.44);
-        float fy = fract(p.y / 0.21);
-        float fx = fract((along + mod(row, 2.0) * 0.22) / 0.44);
-        float mortar = step(fy, 0.1) + step(fx, 0.05);
-        base *= 0.85 + 0.25 * hash(vec3(row, col, 1.0));
-        base = mix(base, vec3(0.82, 0.78, 0.70), clamp(mortar, 0.0, 1.0) * 0.8);
+        base *= texture2D(Ashlar, q / 4.0).rgb;
+        if (p.y < 1.2) base *= mix(vec3(0.72, 0.72, 0.66), vec3(1.0), smoothstep(-0.2, 0.9, p.y + noise(p * 1.8) * 0.7 - 0.2));
     } else if (mat < 4.5) {
-        // Mampostería de piedras redondeadas, con musgo arriba y en la base
-        vec3 an = abs(n);
-        vec2 q = an.y > 0.6 ? p.xz : vec2(an.x > an.z ? p.z : p.x, p.y);
-        vec3 st = stones(q * vec2(2.0, 2.7));
-        base *= 0.8 + 0.32 * st.z;
-        base *= 0.82 + 0.18 * smoothstep(0.0, 0.5, 1.0 - st.x);
-        base = mix(base * 0.55, base, smoothstep(0.02, 0.1, st.y));
-        float moss = smoothstep(0.55, 0.9, n.y) * smoothstep(0.35, 0.7, fbm(p * 0.8)) + (1.0 - smoothstep(0.0, 0.5, p.y)) * 0.4 * fbm(p * 1.5);
-        base = mix(base, vec3(0.38, 0.55, 0.26), clamp(moss, 0.0, 0.8));
+        base *= texture2D(Stone, q / 3.0).rgb;
     } else if (mat < 5.5) {
-        // Tejas en hileras
-        float row = floor(p.y * 3.4 + noise(p * 2.0) * 0.3);
-        float fy = fract(p.y * 3.4);
-        float col = floor((p.x + p.z) * 2.2 + mod(row, 2.0) * 0.5);
-        base *= 0.82 + 0.28 * hash(vec3(row, col, 5.0));
-        base *= 0.78 + 0.22 * smoothstep(0.0, 0.35, fy);
-        base = mix(base, vec3(0.42, 0.55, 0.32), smoothstep(0.7, 0.9, fbm(p * 0.6)) * 0.35);
+        vec2 h = normalize(n.xz + 1e-4);
+        base *= texture2D(Slate, vec2(p.x * h.y - p.z * h.x, -p.y / max(length(n.xz), 0.25)) / 3.2).rgb;
     } else if (mat < 6.5) {
-        // Madera con veta
-        float grain = noise(vec3(p.x * 1.2, p.y * 9.0, p.z * 1.2) + vec3(p.z * 2.0, 0.0, p.x * 2.0));
-        base *= 0.84 + 0.25 * grain;
+        base *= texture2D(Wood, (an.y > 0.7 ? p.xz : wall.xy) / 1.7).rgb;
     } else if (mat < 7.5) {
-        // Follaje: grumos de luz
-        base *= 0.78 + 0.42 * fbm(p * 0.9);
+        base *= 0.8 + 0.4 * smoothstep(0.4, 0.55, noise(p * 3.0));
     } else if (mat < 8.5) {
-        // Tela
-        base *= 0.93 + 0.1 * noise(p * 14.0);
     } else if (mat < 9.5) {
-        // Piel
     } else if (mat < 10.5) {
-        // Tierra con piedrecitas y roderas
-        base *= 0.84 + 0.3 * fbm(p * 0.7);
-        base *= 1.0 - 0.18 * step(0.82, noise(p * 9.0));
+        base *= texture2D(Dirt, q / 4.0).rgb;
     } else if (mat < 11.5) {
-        // Metal con óxido
-        float rust = smoothstep(0.55, 0.85, fbm(p * 1.6));
-        base = mix(base, vec3(0.55, 0.33, 0.20), rust * 0.6);
+        base = mix(base, vec3(0.42, 0.27, 0.18), smoothstep(0.62, 0.68, noise(p * 2.6)) * 0.35);
+        base *= 1.0 + 0.08 * smoothstep(0.5, 0.56, noise(p * 6.0));
     } else if (mat < 12.5) {
-        // Paja
-        base *= 0.85 + 0.25 * noise(vec3(p.x * 3.0, p.y * 18.0, p.z * 3.0));
-    } else {
-        // Briznas: el mismo matiz que el prado sobre el que crecen
-        base *= 0.9 + 0.2 * noise(p * 0.45);
+        base *= 0.82 + 0.3 * smoothstep(0.35, 0.65, noise(vec3(p.x * 4.0, p.y * 24.0, p.z * 4.0)));
+    } else if (mat < 13.5) {
+        base *= 0.92 + 0.16 * step(0.5, noise(p * 9.0));
+    } else if (mat < 14.5) {
+        vec4 t = texture2D(Atlas, uv);
+        if (t.a < 0.5) discard;
+        base *= t.rgb;
+    } else if (mat > 16.5) {
+        base *= texture2D(Wood, vec2(nrm.w, info.x)).rgb * 1.25;
+        ao = 0.9;
+    } else if (mat < 15.5) {
+        // Agua: reflejo del cielo y de las fachadas en franjas pintadas
+        vec3 d = normalize(v);
+        float w = noise(vec3(p.x * 0.9, p.z * 2.6, Time * 0.35));
+        float f = pow(1.0 - max(-d.y, 0.0), 3.0);
+        vec3 refl = sky(normalize(vec3(d.x + (w - 0.5) * 0.12, abs(d.y) + 0.08, d.z)));
+        vec3 c = mix(base, refl * 0.85, 0.25 + 0.6 * f);
+        c = mix(c, vec3(0.93, 0.95, 0.96), smoothstep(0.74, 0.78, w) * 0.45);
+        c *= 0.62 + 0.38 * shadow(p, n);
+        gl_FragColor = vec4(c, 0.2);
+        return;
     }
 
-    if (mat > 1.5 && mat < 5.5) {
-        base = mix(plain * (0.94 + 0.1 * noise(p * 0.6)), base, near);
-    }
-
-    // ---- Iluminación de ilustración ----
+    // ---- Luz de ilustración: sol dorado, sombra azul violácea ----
     float ndl = dot(n, SunDir);
-    // Terminador suave y algo irregular, como una pincelada
-    float brush = (noise(p * 2.7) - 0.5) * 0.12;
-    float lam = clamp(ndl + brush, 0.0, 1.0);
-    float soft = smoothstep(0.0, 0.42, lam);
-    float direct = mix(lam, soft, 0.7) * sunv;
-    vec3 sunCol = vec3(1.0, 0.91, 0.76) * 1.15;
-    vec3 skyAmb = vec3(0.50, 0.60, 0.88);
-    vec3 groundAmb = vec3(0.56, 0.54, 0.38);
-    vec3 amb = mix(groundAmb, skyAmb, 0.5 + 0.5 * n.y) * (0.38 + 0.62 * ao) * 0.66;
-    vec3 c = base * (sunCol * direct + amb);
-    // Las sombras tiran a azul violáceo; las luces, a dorado
-    float shadowness = 1.0 - clamp(direct, 0.0, 1.0);
-    c = mix(c, c * vec3(0.86, 0.9, 1.12), shadowness * 0.5);
-    c = mix(c, c * vec3(1.06, 1.0, 0.9), clamp(direct, 0.0, 1.0) * 0.4);
-    // Hojas y hierba dejan pasar algo de luz
-    if (mat > 6.5 && mat < 7.5) {
-        c += base * vec3(0.9, 1.0, 0.5) * max(-ndl, 0.0) * sunv * 0.18;
-    }
-    // Borde iluminado suave contra el cielo
-    vec3 v = p - CamPos;
+    if (mat > 13.5 && mat < 14.5) ndl = ndl * 0.6 + 0.35;
+    float band = smoothstep(0.02, 0.14, ndl) * (0.80 + 0.20 * smoothstep(0.35, 0.5, ndl));
+    float direct = band * (mat > 16.5 ? 1.0 : nrm.w);
+    if (direct > 0.0) direct *= shadow(p, n);
+    vec3 sun = vec3(1.12, 1.02, 0.89);
+    vec3 shade = mix(vec3(0.50, 0.46, 0.50), vec3(0.56, 0.56, 0.67), 0.5 + 0.5 * n.y);
+    // Rincones: la oclusión se oscurece en dos escalones
+    float occ = 0.62 + 0.38 * smoothstep(0.3, 0.85, ao);
+    vec3 c = base * mix(shade * occ, sun, direct);
+    c += base * vec3(0.10, 0.07, 0.03) * (1.0 - direct) * max(-n.y * 0.5 + 0.5, 0.0) * ao;
+
     float d = length(v);
     vec3 vd = v / max(d, 0.001);
-    float rim = pow(1.0 - clamp(dot(n, -vd), 0.0, 1.0), 3.0);
-    c += sunCol * rim * 0.12 * sunv * clamp(dot(vd, SunDir) * 0.5 + 0.5, 0.0, 1.0);
+    if (mat > 10.5 && mat < 11.5 || mat > 15.5) {
+        float k = mat > 16.5 ? 0.35 : 1.0;
+        vec3 h = normalize(SunDir - vd);
+        c += vec3(0.9, 0.88, 0.82) * smoothstep(0.90, 0.93, dot(n, h)) * 0.22 * k * (0.35 + 0.65 * direct);
+        float rim = 1.0 - max(dot(n, -vd), 0.0);
+        c += vec3(0.30, 0.33, 0.40) * smoothstep(0.66, 0.72, rim) * 0.35 * k;
+    }
 
-    // ---- Perspectiva aérea ----
-    float fog = 1.0 - exp(-pow(d * 0.0042, 1.35));
-    vec3 haze = sky(normalize(vec3(vd.x, max(vd.y, 0.02) * 0.5, vd.z)));
-    c = mix(c, haze, clamp(fog, 0.0, 0.9));
-
-    gl_FragColor = vec4(c, color.a);
+    // ---- Perspectiva aérea: polvo y calima ----
+    float fog = 1.0 - exp(-pow(d * 0.0046, 1.25));
+    vec3 haze = mix(vec3(0.74, 0.80, 0.88), vec3(0.95, 0.86, 0.72), pow(max(dot(vd, SunDir), 0.0), 3.0) * 0.6);
+    c = mix(c, haze, clamp(fog, 0.0, 0.82));
+    // De lejos la tinta se desvanece
+    gl_FragColor = vec4(c, mix(id, 0.5, smoothstep(8.0, 95.0, d) * 0.9));
 }
 "#;
 
-/// Filtro de pintura (Kuwahara en cuatro sectores): cada píxel toma el
-/// color medio del sector más uniforme de su vecindad. Los bordes quedan
-/// definidos y las superficies se resuelven en manchas, como en un fondo
-/// pintado a mano. Encima, una veladura de papel y un ligero ajuste de color.
-pub const PAINT_VERTEX: &str = r#"#version 100
+/// Profundidad vista desde el sol (se dibuja una vez, al arrancar).
+pub const SHADOW_VERTEX: &str = r#"#version 100
 attribute vec3 position;
-attribute vec2 texcoord;
+attribute vec4 normal;
+attribute vec3 texcoord;
 attribute vec4 color0;
-
-varying lowp vec4 color;
-varying mediump vec2 uv;
-
-uniform mat4 Model;
-uniform mat4 Projection;
-
+varying highp float z;
+varying highp vec2 uv;
+varying mediump float mat;
+uniform mat4 ViewProj;
 void main() {
-    gl_Position = Projection * Model * vec4(position, 1.0);
-    color = color0 / 255.0;
-    uv = texcoord;
+    gl_Position = ViewProj * vec4(position, 1.0);
+    z = gl_Position.z * 0.5 + 0.5;
+    uv = texcoord.xy;
+    mat = normal.w;
 }
 "#;
 
-pub const PAINT_FRAGMENT: &str = r#"#version 100
+pub const SHADOW_FRAGMENT: &str = r#"#version 100
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
 #else
 precision mediump float;
 #endif
+varying highp float z;
+varying highp vec2 uv;
+varying mediump float mat;
+uniform sampler2D Atlas;
+void main() {
+    if (mat > 14.5) discard;
+    if (mat > 13.5 && texture2D(Atlas, uv).a < 0.5) discard;
+    vec3 e = fract(z * vec3(1.0, 255.0, 65025.0));
+    e.xy -= e.yz / 255.0;
+    gl_FragColor = vec4(e, 1.0);
+}
+"#;
 
-varying lowp vec4 color;
+/// Pasada final: tinta donde cambia el número de pieza, y color.
+pub const SCREEN_VERTEX: &str = r#"#version 100
+attribute vec3 position;
+attribute vec2 texcoord;
+attribute vec4 color0;
 varying mediump vec2 uv;
+uniform mat4 Model;
+uniform mat4 Projection;
+void main() {
+    gl_Position = Projection * Model * vec4(position, 1.0);
+    uv = texcoord;
+}
+"#;
 
+pub const INK_FRAGMENT: &str = r#"#version 100
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+varying mediump vec2 uv;
 uniform sampler2D Texture;
 uniform vec2 Texel;
-uniform float Spread;
-
-float hash2(vec2 p) {
-    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
-}
-
+uniform float Ink;
 void main() {
-    vec2 d = Texel * Spread;
-    vec3 m0 = vec3(0.0); vec3 m1 = vec3(0.0); vec3 m2 = vec3(0.0); vec3 m3 = vec3(0.0);
-    vec3 s0 = vec3(0.0); vec3 s1 = vec3(0.0); vec3 s2 = vec3(0.0); vec3 s3 = vec3(0.0);
-    for (int j = 0; j <= 3; j++) {
-        for (int i = 0; i <= 3; i++) {
-            vec2 o = vec2(float(i), float(j)) * d;
-            vec3 a = texture2D(Texture, uv + vec2(-o.x, -o.y)).rgb;
-            vec3 b = texture2D(Texture, uv + vec2(o.x, -o.y)).rgb;
-            vec3 c = texture2D(Texture, uv + vec2(o.x, o.y)).rgb;
-            vec3 e = texture2D(Texture, uv + vec2(-o.x, o.y)).rgb;
-            m0 += a; s0 += a * a;
-            m1 += b; s1 += b * b;
-            m2 += c; s2 += c * c;
-            m3 += e; s3 += e * e;
-        }
-    }
-    float n = 16.0;
-    m0 /= n; m1 /= n; m2 /= n; m3 /= n;
-    vec3 v0 = abs(s0 / n - m0 * m0);
-    vec3 v1 = abs(s1 / n - m1 * m1);
-    vec3 v2 = abs(s2 / n - m2 * m2);
-    vec3 v3 = abs(s3 / n - m3 * m3);
-    // En vez de quedarse con un solo sector (bordes en escalera), se mezclan
-    // los cuatro según lo uniformes que sean
-    float w0 = 1.0 / (1e-5 + pow(v0.r + v0.g + v0.b, 1.6) * 600.0);
-    float w1 = 1.0 / (1e-5 + pow(v1.r + v1.g + v1.b, 1.6) * 600.0);
-    float w2 = 1.0 / (1e-5 + pow(v2.r + v2.g + v2.b, 1.6) * 600.0);
-    float w3 = 1.0 / (1e-5 + pow(v3.r + v3.g + v3.b, 1.6) * 600.0);
-    vec3 col = (m0 * w0 + m1 * w1 + m2 * w2 + m3 * w3) / (w0 + w1 + w2 + w3);
-
-    // Color: un poco más de saturación y calidez, sombras levantadas
-    float l = dot(col, vec3(0.299, 0.587, 0.114));
-    col = mix(vec3(l), col, 1.12);
-    col = col * vec3(1.02, 1.0, 0.97) + vec3(0.012, 0.014, 0.03) * (1.0 - l);
-
-    // Grano de papel de acuarela
-    vec2 px = uv / Texel;
-    float grain = hash2(floor(px / 2.0)) * 0.5 + hash2(floor(px / 5.0) + 3.1) * 0.5;
-    col *= 0.975 + 0.05 * grain;
-
-    // Viñeta suave
+    vec4 t = texture2D(Texture, uv);
+    vec3 c = t.rgb;
+    vec2 o = Texel * 0.75;
+    float a = texture2D(Texture, uv + o).a - texture2D(Texture, uv - o).a;
+    float b = texture2D(Texture, uv + vec2(o.x, -o.y)).a - texture2D(Texture, uv + vec2(-o.x, o.y)).a;
+    float e = smoothstep(0.025, 0.16, abs(a) + abs(b)) * Ink;
+    c = mix(c, c * vec3(0.30, 0.24, 0.24), e * 0.88);
+    // Etalonaje: contraste suave, luces cálidas
+    c = clamp(c, 0.0, 1.0);
+    c = mix(c, c * c * (3.0 - 2.0 * c), 0.28);
+    float l = dot(c, vec3(0.299, 0.587, 0.114));
+    c = mix(vec3(l), c, 1.08);
     vec2 q = uv - 0.5;
-    col *= 1.0 - dot(q, q) * 0.35;
-
-    gl_FragColor = vec4(col, 1.0);
+    c *= 1.0 - dot(q, q) * 0.28;
+    gl_FragColor = vec4(c, 1.0);
 }
 "#;
 
