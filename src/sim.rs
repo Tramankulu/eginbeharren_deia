@@ -157,7 +157,7 @@ macro_rules! gun {
 use nation::{DE, RU, UK, US};
 
 /// Arsenal completo. Los cuatro primeros conservan su número de siempre.
-pub const GUNS: [GunDef; 34] = [
+pub const GUNS: [GunDef; 35] = [
     gun!("M1 Garand", Rifle, US, mag 8, res 48, int 0.2, auto false, dmg 105.0, head 2.0, hip 0.045, ads 0.0015, mov 0.03, bloom 0.0, kick 0.045, side 0.012, rel 2.3, rele 2.0, fall 1.0, fov 45.0, lvl 1),
     gun!("Thompson", Smg, US, mag 30, res 120, int 0.086, auto true, dmg 34.0, head 2.2, hip 0.04, ads 0.012, mov 0.025, bloom 0.004, kick 0.012, side 0.010, rel 2.6, rele 3.0, fall 0.7, fov 55.0, lvl 1),
     gun!("Kar98k", Rifle, DE, mag 5, res 30, int 1.15, auto false, dmg 125.0, head 2.0, hip 0.06, ads 0.0008, mov 0.035, bloom 0.0, kick 0.07, side 0.014, rel 2.4, rele 2.8, fall 1.0, fov 40.0, lvl 1),
@@ -192,6 +192,7 @@ pub const GUNS: [GunDef; 34] = [
     gun!("M1919 Browning", Mounted, US, mag 999, res 0, int 0.11, auto true, dmg 48.0, head 2.0, hip 0.012, ads 0.007, mov 0.0, bloom 0.002, kick 0.005, side 0.006, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
     gun!("Vickers", Mounted, UK, mag 999, res 0, int 0.12, auto true, dmg 48.0, head 2.0, hip 0.012, ads 0.007, mov 0.0, bloom 0.002, kick 0.005, side 0.006, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
     gun!("Maxim", Mounted, RU, mag 999, res 0, int 0.1, auto true, dmg 48.0, head 2.0, hip 0.012, ads 0.007, mov 0.0, bloom 0.002, kick 0.005, side 0.006, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
+    gun!("Nagant M1895", Pistol, RU, mag 7, res 28, int 0.27, auto false, dmg 50.0, head 2.0, hip 0.033, ads 0.010, mov 0.02, bloom 0.006, kick 0.034, side 0.012, rel 2.8, rele 3.0, fall 0.6, fov 62.0, lvl 1),
 ];
 
 /// Ametralladora montada de cada nación.

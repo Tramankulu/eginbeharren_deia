@@ -127,7 +127,7 @@ nación) y ventaja. Si aún no has combatido desde que apareciste, el cambio es 
 | Asalto | Thompson · M3 Grease Gun | Sten · Sten Mk V | PPSh-41 · PPS-43 | MP40 · StG 44 |
 | Apoyo | BAR | Bren | DP-28 | FG 42 |
 | Francotirador | Springfield con mira | Lee-Enfield con mira | Mosin-Nagant con mira | Kar98k con mira |
-| Pistola | Colt M1911 | Webley | Tokarev TT-33 | Luger P08 · Walther P38 |
+| Pistola | Colt M1911 | Webley | Tokarev TT-33 · Nagant M1895 | Luger P08 · Walther P38 |
 | Ametralladora montada | M1919 Browning | Vickers | Maxim | MG42 |
 
 **Ametralladoras montadas:** en los nidos tras los sacos terreros de cada bando. Acércate y pulsa
@@ -224,7 +224,7 @@ cargo run --release --bin eginbeharraren-deia-server # el servidor dedicado
 cargo test --release                      # pruebas de red
 ```
 
-(Con `DEIA_SOLDADOS=1` además, solo los soldados y las armas.)
+(Con `DEIA_SOLDADOS=n` además, solo los soldados y las armas desde la número n.)
 Para revisar los gráficos sin jugar: `DEIA_CAPTURA=capturas cargo run --release` abre una
 partida local con bots, coloca la cámara en varios sitios y guarda imágenes en esa carpeta.
 

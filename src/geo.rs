@@ -265,6 +265,8 @@ impl Geo {
     /// biselados. `ax` = [derecha, arriba, adelante]; `hw` es medio grosor.
     pub fn extrude(&mut self, o: V3, ax: [V3; 3], profile: &[(f32, f32)], hw: f32, bevel: f32, col: Col) {
         self.next_id();
+        // Los cantos del acero, gastados y claros, como en las láminas
+        let worn = if self.mat == m::GUN { shade(col, 1.55) } else { col };
         let n = profile.len();
         let area: f32 = (0..n).map(|i| { let (a, b) = (profile[i], profile[(i + 1) % n]); a.0 * b.1 - b.0 * a.1 }).sum();
         let mut pr: Vec<(f32, f32)> = profile.to_vec();
@@ -295,7 +297,7 @@ impl Geo {
                 let out = e.cross(ax[0]).norm();
                 let out = if out.dot(at(pr[i], 0.0) - at(inner[i], 0.0)) < 0.0 { -out } else { out };
                 let edge = hw - bevel;
-                self.quad_n([at(inner[i], hw * s), at(inner[j], hw * s), at(pr[j], edge * s), at(pr[i], edge * s)], (nn + out).norm(), col);
+                self.quad_n([at(inner[i], hw * s), at(inner[j], hw * s), at(pr[j], edge * s), at(pr[i], edge * s)], (nn + out).norm(), worn);
                 if s > 0.0 {
                     self.quad_n([at(pr[i], -edge), at(pr[j], -edge), at(pr[j], edge), at(pr[i], edge)], out, col);
                 }
@@ -920,21 +922,8 @@ pub fn grenade_of(g: &mut Geo, pos: V3, spin: f32, nation: u8, smoke: bool) {
         g.set(m::PLAIN);
         return;
     }
-    match nation {
-        na::DE => grenade(g, pos, spin, false),
-        na::RU => {
-            g.set(m::METAL);
-            g.cylinder(pos - V3::UP * 0.06, pos + V3::UP * 0.05, 0.04, 0.04, 8, [0.30, 0.34, 0.24, 1.0], true);
-            g.cylinder(pos + V3::UP * 0.05, pos + V3::UP * 0.09, 0.015, 0.015, 6, [0.5, 0.5, 0.45, 1.0], true);
-            g.set(m::PLAIN);
-        }
-        na::UK => {
-            g.set(m::METAL);
-            g.sphere(pos, v3(0.05, 0.065, 0.05), [0.36, 0.34, 0.24, 1.0]);
-            g.set(m::PLAIN);
-        }
-        _ => grenade(g, pos, spin, true),
-    }
+    // La Mk II, la F-1 y la Mills son todas de piña; la alemana, de palo
+    grenade(g, pos, spin, nation != na::DE);
 }
 
 

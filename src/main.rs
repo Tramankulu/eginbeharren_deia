@@ -2076,6 +2076,7 @@ impl App {
                 has_flag: if p.has_flag { flag_of(p.id) } else { None },
                 aim: self.aim.get(&p.id).copied().unwrap_or(0.0),
                 variant: p.id,
+                shout: self.flash.get(&p.id).is_some_and(|t| *t > -0.35),
             };
             let walk = self.walk.get(&p.id).map(|w| w.1).unwrap_or(0.0);
             let sun = sun_vis(&self.world, p.pos + V3::UP * 1.2);
@@ -2102,7 +2103,7 @@ impl App {
             }
         }
         for k in &self.corpses {
-            let look = SoldierLook { nation: k.nation, gun: k.gun, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k.id };
+            let look = SoldierLook { nation: k.nation, gun: k.gun, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k.id, shout: false };
             let sun = sun_vis(&self.world, k.pos + V3::UP * 0.4);
             let pose = arte::SoldierPose { pos: k.pos, yaw: k.yaw, pitch: 0.0, moving: 0.0, sprint: false, crouch: 0.0, time: 0.0, dead: Some(k.t), sun };
             if k.nation == nation::ZOMBIE || !self.r.art.draw_soldier(k.side, false, &pose) {
@@ -2121,7 +2122,7 @@ impl App {
                 }
             }
             for k in 0..if view < 4 { 5u8 } else { 0 } {
-                let pos = v3(-1.8 + k as f32 * 0.9, 0.0, 30.0);
+                let pos = v3((k as f32 - 2.0) * if view == 2 { 0.55 } else { 0.9 }, 0.0, 30.0);
                 let nat = [nation::US, nation::UK, nation::DE, nation::RU, nation::ZOMBIE][k as usize];
                 let pose = if view == 3 { k } else { 0 };
                 let kind = if k % 2 == 0 { GunKind::Smg } else { GunKind::Rifle };
@@ -2132,7 +2133,8 @@ impl App {
                     pitch: 0.0,
                     has_flag: None,
                     aim: (pose == 0 && view == 3 || pose >= 2) as u8 as f32,
-                    variant: (view < 3) as u8,
+                    variant: if view < 3 { 1 + (view == 2) as u8 } else { 0 },
+                    shout: view >= 2 && k % 2 == 0,
                 };
                 let yaw = if view == 1 { 1.9 } else { -1.15 } + if view == 3 { 0.8 } else { 0.0 };
                 figura::soldier(&mut dg, pos, yaw, None, 0.9, (pose == 1) as u8 as f32, &look);
@@ -3315,7 +3317,7 @@ impl App {
             6 => look(v3(-30.0, 13.0, -30.0), v3(2.0, 6.0, 20.0), 72.0),
             7 => look(v3(-14.0, 1.8, 26.0), v3(3.0, 9.0, 44.0), 75.0),
             8 if self.demo_view >= 4 => look(v3(0.0, 1.3, 26.4), v3(0.0, 1.3, 30.0), 47.0),
-            8 if self.demo_view == 2 => look(v3(0.0, 1.6, 28.4), v3(0.0, 1.55, 30.0), 40.0),
+            8 if self.demo_view == 2 => look(v3(0.0, 1.6, 27.4), v3(0.0, 1.55, 30.0), 24.0),
             8 => look(v3(0.0, 1.35, 27.0), v3(0.0, 0.95, 30.0), 47.0),
             9 => look(v3(-1.0, 1.7, 22.5), v3(5.6, 1.4, 29.5), 62.0),
             10 => look(v3(3.0, 1.7, 14.0), v3(-6.0, 3.0, 6.0), 65.0),
@@ -3377,8 +3379,8 @@ impl App {
                     self.demo_view += 1;
                     demo.t = 0.0;
                     if self.demo_view == if std::env::var_os("DEIA_SOLDADOS").is_some() { 6 } else { 4 } {
-                        // Con DEIA_SOLDADOS solo se revisan los soldados
-                        demo.step = if std::env::var_os("DEIA_SOLDADOS").is_some() { 13 + 2 * 19 } else { 9 };
+                        // Con DEIA_SOLDADOS=n solo se revisan los soldados y las armas desde la n
+                        demo.step = std::env::var("DEIA_SOLDADOS").map_or(9, |v| 13 + 2 * v.parse().unwrap_or(0));
                     }
                 }
             }

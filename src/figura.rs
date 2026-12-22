@@ -56,8 +56,12 @@ const LEG: usize = 4;
 const BOOT: usize = 5;
 const ARM: usize = 6;
 const HAND: usize = 7;
-/// Gorro de piel (URSS) o banderita del brazo (EE. UU.)
-const EXTRA: usize = 8;
+/// Cabeza gritando
+const SHOUT: usize = 8;
+/// Gorro de piel (URSS) o parches del brazo (EE. UU.)
+const EXTRA: usize = 9;
+/// Gorra pilotka (URSS)
+const PILOTKA: usize = 10;
 
 /// Largo del muslo y del brazo: donde dobla la rodilla o el codo
 const KNEE: f32 = 0.44;
@@ -69,7 +73,7 @@ fn put(g: &mut Geo, nat: u8, piece: usize, left: bool, f: impl Fn(V3, V3) -> (V3
     let Some(p) = pieces()[if zombie { na::DE } else { nat.min(3) } as usize].get(piece) else { return };
     let base = g.v.len() as u32;
     // Donde cambia el número hay contorno de tinta; la manga nace del hombro sin él
-    const ID: [f32; 9] = [0.15, 0.45, 0.70, 0.95, 0.60, 0.85, 0.38, 0.68, 0.90];
+    const ID: [f32; 11] = [0.15, 0.45, 0.70, 0.95, 0.60, 0.85, 0.38, 0.68, 0.70, 0.95, 0.95];
     let id = ID[piece] + if left { 0.13 } else { 0.0 };
     for &(q, n, uv) in &p.v {
         let (p, n) = f(q, n);
@@ -131,8 +135,10 @@ pub struct SoldierLook {
     pub has_flag: Option<Col>,
     /// 0 = arma baja, cruzada ante el pecho; 1 = encarada
     pub aim: f32,
-    /// Distingue a unos soldados de otros (gorro o casco)
+    /// Distingue a unos soldados de otros (gorro, gorra o casco)
     pub variant: u8,
+    /// Grita (al disparar)
+    pub shout: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -197,10 +203,10 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
     let hr = hf.cross(u).norm();
     let hax = [hr, hr.cross(hf).norm(), hf];
     let neck = on(0.0, 0.55, 0.01);
-    place(g, nat, HEAD, neck, hax, 1.0);
-    // Solo algunos zombis conservan el casco; la mitad de los soviéticos lleva gorro
+    place(g, nat, if look.shout || zombie { SHOUT } else { HEAD }, neck, hax, 1.0);
+    // Solo algunos zombis conservan el casco; los soviéticos llevan casco, gorro o gorra
     if !zombie || look.variant % 2 == 0 {
-        let hat = if nat == na::RU && look.variant % 2 == 1 { EXTRA } else { HELMET };
+        let hat = if nat == na::RU { [HELMET, EXTRA, PILOTKA][look.variant as usize % 3] } else { HELMET };
         place(g, nat, hat, neck, hax, 1.02);
     }
     if let Some(fc) = look.has_flag {
@@ -268,8 +274,8 @@ pub struct Held {
     pub left_axis: V3,
 }
 
-const WOODS: Col = [0.62, 0.42, 0.29, 1.0];
-const DARK_WOOD: Col = [0.42, 0.28, 0.20, 1.0];
+const WOODS: Col = [0.80, 0.62, 0.43, 1.0];
+const DARK_WOOD: Col = [0.54, 0.42, 0.31, 1.0];
 const STEEL: Col = [0.34, 0.35, 0.36, 1.0];
 const BLUED: Col = [0.23, 0.24, 0.26, 1.0];
 const LEATHER: Col = [0.47, 0.32, 0.20, 1.0];
@@ -336,6 +342,23 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
         }
         g.obox(at(0.0, y, z - 0.02), ax, [0.010, 0.004, 0.028], STEEL);
     };
+    let bipod = |g: &mut Geo, z: f32| {
+        g.set(m::GUN).cylinder(at(0.0, -0.052, z - 0.014), at(0.0, -0.052, z + 0.014), 0.012, 0.012, 8, STEEL, true);
+        for s in [-1.0f32, 1.0] {
+            let foot = at(s * 0.075, -0.215, z + 0.045);
+            g.cylinder(at(s * 0.010, -0.052, z), foot, 0.0052, 0.0048, 6, STEEL, false);
+            g.obox(foot, ax, [0.012, 0.004, 0.016], STEEL);
+        }
+    };
+    // Agujeros de una camisa redonda de radio `rad`
+    let holes = |g: &mut Geo, y: f32, rad: f32, z0: f32, step: f32, n: usize| {
+        for k in 0..n {
+            for a in [-0.35f32, 0.5, PI - 0.5, PI + 0.35] {
+                let d = r * a.cos() + u * a.sin();
+                g.set(m::GUN).obox(at(0.0, y, z0 + k as f32 * step) + d * rad, [d, d.cross(f).norm(), f], [0.0012, 0.0042, 0.0065], [0.06, 0.06, 0.07, 1.0]);
+            }
+        }
+    };
     // Correa portafusil, colgando entre la culata y la caña
     let strap = |g: &mut Geo, a: (f32, f32), b: (f32, f32), sag: f32| {
         let p = |t: f32| at(0.0, lerp(a.1, b.1, t) - sag * 4.0 * t * (1.0 - t), lerp(a.0, b.0, t));
@@ -344,7 +367,7 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
         for k in 0..10 {
             let (q0, q1) = (p(k as f32 / 10.0), p((k + 1) as f32 / 10.0));
             let d = (q1 - q0).norm();
-            g.set(m::PLAIN).obox((q0 + q1) * 0.5, [r, d.cross(r).norm(), d], [0.011, 0.0016, (q1 - q0).len() * 0.52], LEATHER);
+            g.set(m::PLAIN).obox((q0 + q1) * 0.5, [r, d.cross(r).norm(), d], [0.011, 0.0016, (q1 - q0).len() * 0.52], if def.nation == na::DE { LEATHER } else { [0.58, 0.49, 0.30, 1.0] });
         }
         g.auto = true;
     };
@@ -358,7 +381,10 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
             let carbine = name == "M1 Carbine";
             let bolt = def.kind != K::Semi && !garand;
             let l = if carbine { 0.80 } else { 1.0 };
-            let w = if name.starts_with("Mosin") || name == "SVT-40" { [0.60, 0.36, 0.22, 1.0] } else if def.nation == na::DE { [0.52, 0.35, 0.24, 1.0] } else { WOODS };
+            let w = if name.starts_with("Mosin") || name == "SVT-40" { [0.80, 0.57, 0.37, 1.0] } else if def.nation == na::DE { [0.70, 0.54, 0.39, 1.0] } else { WOODS };
+            let (lee, mosin) = (name.starts_with("Lee"), name.starts_with("Mosin"));
+            // Hasta dónde llega la madera y dónde acaba el cañón
+            let (wood, mz) = if lee { (0.60, 0.70) } else if mosin { (0.60, 0.79) } else if name.starts_with("Kar98k") { (0.50, 0.68) } else { (0.44 * l, 0.70 * l) };
             // Culata y caña de una pieza
             let stock = [
                 (-0.44, -0.050),
@@ -369,8 +395,8 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
                 (-0.045, -0.088),
                 (0.03, -0.076),
                 (0.16, -0.074),
-                (0.46 * l, -0.062),
-                (0.47 * l, -0.036),
+                (wood + 0.02, -0.060),
+                (wood + 0.03, -0.036),
                 (0.02, -0.036),
                 (-0.075, -0.044),
                 (-0.15, -0.060),
@@ -401,16 +427,29 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
                 guard(g, -0.012, -0.078);
             } else {
                 // Guardamanos corrido, cajón y cañón a la vista
-                part(g, m::GUNWOOD, 0.0, &[(0.16 * l, -0.040), (0.44 * l, -0.038), (0.44 * l, -0.017), (0.18 * l, -0.014)], 0.0185, 0.008, w);
+                part(g, m::GUNWOOD, 0.0, &[(0.16 * l, -0.040), (wood, -0.038), (wood, -0.017), (0.18 * l, -0.014)], 0.0185, 0.008, w);
                 part(g, m::GUN, 0.0, &[(-0.07, -0.046), (0.155 * l, -0.046), (0.16 * l, -0.018), (0.04, -0.016), (-0.05, -0.022)], 0.0175, 0.005, BLUED);
-                for z in [0.30f32, 0.445] {
-                    part(g, m::GUN, 0.0, &rect(z * l - 0.008, z * l + 0.008, -0.070, -0.015), 0.0225, 0.004, STEEL);
+                for z in [0.30 * l, wood + 0.005] {
+                    part(g, m::GUN, 0.0, &rect(z - 0.008, z + 0.008, -0.070, -0.015), 0.0225, 0.004, STEEL);
                 }
-                tube(g, -0.027, 0.44 * l, 0.70 * l, 0.0078, BLUED);
+                tube(g, -0.027, wood, mz, 0.0078, BLUED);
+                if mosin {
+                    // Baqueta bajo el cañón
+                    tube(g, -0.045, wood, mz - 0.03, 0.0032, STEEL);
+                }
+                if name == "SVT-40" {
+                    // Ranuras del guardamanos y cilindro de gases
+                    for k in 0..4 {
+                        for s in [-1.0f32, 1.0] {
+                            g.set(m::GUN).obox(at(s * 0.0186, -0.027, 0.24 + k as f32 * 0.045), ax, [0.0008, 0.0035, 0.014], [0.06, 0.06, 0.07, 1.0]);
+                        }
+                    }
+                    tube(g, -0.010, 0.44, 0.56, 0.0060, STEEL);
+                }
                 if bolt {
                     // Cerrojo con su bola
                     g.set(m::GUN).cylinder(at(0.0, -0.026, -0.075), at(0.0, -0.026, 0.07), 0.0085, 0.0085, 14, [0.44, 0.45, 0.48, 1.0], true);
-                    let (a, b) = (at(0.008, -0.028, -0.028), at(0.046, -0.052, -0.040));
+                    let (a, b) = (at(0.008, -0.028, -0.028), if mosin { at(0.056, -0.034, -0.022) } else { at(0.046, -0.052, -0.040) });
                     g.cylinder(a, b, 0.0042, 0.0042, 8, [0.40, 0.41, 0.44, 1.0], false);
                     g.sphere_hi(b, v3(0.0098, 0.0098, 0.0098), [0.34, 0.35, 0.38, 1.0]);
                 }
@@ -420,12 +459,13 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
                 }
                 if name.starts_with("Lee-Enfield") {
                     // Boca chata característica
-                    part(g, m::GUN, 0.0, &rect(0.455, 0.505, -0.066, -0.014), 0.0205, 0.003, BLUED);
+                    part(g, m::GUN, 0.0, &rect(0.625, 0.655, -0.058, -0.014), 0.0205, 0.003, BLUED);
                 }
                 if name == "SVT-40" {
                     tube(g, -0.027, 0.66, 0.735, 0.0125, BLUED);
+                    holes(g, -0.027, 0.0122, 0.675, 0.020, 3);
                 }
-                front(g, -0.019, 0.665 * l, name.starts_with("Lee") || carbine);
+                front(g, -0.019, mz - 0.035, lee || carbine);
                 if def.kind == K::Sniper {
                     // Mira telescópica
                     let y = 0.0;
@@ -442,8 +482,9 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
                 }
                 guard(g, -0.02, -0.080);
             }
+            let end = if name.starts_with("Mosin") { 0.79 } else { 0.71 * l };
             strap(g, (-0.34, -0.165), (0.44 * l, -0.072), 0.085);
-            tip = at(0.0, -0.026, 0.71 * l);
+            tip = at(0.0, -0.026, end);
             right = rifle_grip;
             left = at(0.0, -0.058, 0.25 * l + 0.04);
             left_axis = f;
@@ -477,8 +518,10 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
                     g.obox(at(0.0, -0.012, -0.055), ax, [0.010, 0.006, 0.006], STEEL);
                     front(g, -0.020, 0.45, false);
                     guard(g, 0.018, -0.056);
-                    ly = -0.052;
-                    lz = 0.31;
+                    grip(g, 0.29, -0.062, WOODS);
+                    ly = -0.110;
+                    lz = 0.275;
+                    la = (u * 0.95 + f * 0.2).norm();
                     muzzle = 0.48;
                 }
                 "MP40" => {
@@ -511,8 +554,9 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
                     tube(g, -0.030, 0.22, 0.38, 0.0085, BLUED);
                     if sten {
                         // Cargador lateral, a la izquierda
-                        g.set(m::GUN).obox(at(-0.095, -0.030, 0.13), ax, [0.075, 0.009, 0.016], BLUED);
-                        g.obox(at(-0.030, -0.030, 0.13), ax, [0.016, 0.014, 0.024], STEEL);
+                        g.set(m::GUN).obox(at(-0.120, -0.030, 0.13), ax, [0.095, 0.011, 0.018], BLUED);
+                        g.obox(at(-0.034, -0.030, 0.13), ax, [0.020, 0.016, 0.026], STEEL);
+                        holes(g, -0.030, rad * 0.98, 0.175, 0.020, 3);
                         ly = -0.055;
                         lz = 0.24;
                     } else if pps {
@@ -538,6 +582,15 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
                         // El Mk V lleva culata y empuñadura de madera
                         butt(g, WOODS);
                         grip(g, -0.035, -0.062, WOODS);
+                    } else if sten {
+                        // Culata de varilla, en bucle
+                        grip(g, -0.035, -0.062, STEEL);
+                        let loop_ = [(-0.13, -0.045), (-0.20, -0.075), (-0.26, -0.040), (-0.40, -0.045), (-0.41, -0.175), (-0.20, -0.095)];
+                        for k in 0..5 {
+                            let (a, b) = (loop_[k], loop_[k + 1]);
+                            g.set(m::GUN).cylinder(at(0.0, a.1, a.0), at(0.0, b.1, b.0), 0.0062, 0.0062, 7, STEEL, true);
+                        }
+                        g.cylinder(at(0.0, -0.095, -0.20), at(0.0, -0.075, -0.20), 0.0062, 0.0062, 7, STEEL, true);
                     } else {
                         grip(g, -0.035, -0.062, if pps { DARK_WOOD } else { STEEL });
                         for y in [-0.045f32, -0.11] {
@@ -603,11 +656,17 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
                         }
                         "Bren" => {
                             // Cargador curvo por arriba, algo a la izquierda de la mira
-                            part(g, m::GUN, -0.016, &[(0.055, -0.020), (0.105, -0.020), (0.125, 0.06), (0.155, 0.125), (0.110, 0.135), (0.078, 0.06)], 0.011, 0.002, BLUED);
+                            part(g, m::GUN, -0.030, &[(0.045, -0.020), (0.115, -0.020), (0.128, 0.05), (0.150, 0.105), (0.182, 0.155), (0.120, 0.185), (0.082, 0.120), (0.058, 0.05)], 0.0125, 0.003, BLUED);
+                            // Asa de transporte
+                            g.set(m::GUN).cylinder(at(0.0, -0.030, 0.255), at(0.040, 0.000, 0.255), 0.005, 0.005, 6, STEEL, false);
+                            g.set(m::GUNWOOD).cylinder(at(0.040, 0.000, 0.235), at(0.040, 0.000, 0.335), 0.0125, 0.0105, 10, WOODS, true);
                         }
                         _ => {
-                            g.set(m::GUN).cylinder(at(0.0, -0.016, 0.10), at(0.0, -0.002, 0.10), 0.105, 0.105, 24, BLUED, true);
-                            g.cylinder(at(0.0, -0.002, 0.10), at(0.0, 0.002, 0.10), 0.032, 0.032, 14, STEEL, true);
+                            g.set(m::GUN).cylinder(at(0.0, -0.030, 0.10), at(0.0, -0.014, 0.10), 0.118, 0.118, 28, BLUED, true);
+                            tube(g, -0.030, 0.20, 0.46, 0.0185, STEEL);
+                            holes(g, -0.030, 0.0182, 0.235, 0.032, 7);
+                            g.set(m::GUN);
+                            g.cylinder(at(0.0, -0.014, 0.10), at(0.0, -0.010, 0.10), 0.032, 0.032, 14, STEEL, true);
                         }
                     }
                     tube(g, -0.030, 0.19, 0.67, 0.0105, BLUED);
@@ -615,10 +674,7 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
                     if name == "Bren" || name == "DP-28" {
                         g.set(m::GUN).cylinder(at(0.0, -0.030, 0.67), at(0.0, -0.030, 0.72), 0.0105, 0.018, 12, STEEL, true);
                     }
-                    for s in [-1.0f32, 1.0] {
-                        // Bípode plegado
-                        g.set(m::GUN).cylinder(at(s * 0.012, -0.050, 0.60), at(s * 0.024, -0.082, 0.36), 0.0052, 0.0052, 6, STEEL, false);
-                    }
+                    bipod(g, 0.56);
                     if name == "DP-28" {
                         notch(g, -0.014, -0.05);
                     } else {
@@ -682,7 +738,8 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
         }
         K::Pistol | K::Melee => {
             let luger = name.starts_with("Luger");
-            let len = if name == "Webley" { 0.18 } else { 0.155 };
+            let revolver = name == "Webley" || name == "Nagant M1895";
+            let len = if name == "Webley" { 0.18 } else if revolver { 0.165 } else { 0.155 };
             // Corredera, armazón y empuñadura
             if luger || name.starts_with("Walther") {
                 tube(g, -0.013, 0.03, len, 0.0065, BLUED);
@@ -692,10 +749,18 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
                         g.set(m::GUN).cylinder(at(s * 0.010, -0.004, -0.022), at(s * 0.019, -0.004, -0.022), 0.011, 0.011, 12, BLUED, true);
                     }
                 }
-            } else if name == "Webley" {
-                part(g, m::GUN, 0.0, &[(0.02, -0.032), (len, -0.026), (len, -0.006), (0.02, -0.005)], 0.0085, 0.002, BLUED);
-                g.set(m::GUN).cylinder(at(0.0, -0.022, -0.028), at(0.0, -0.022, 0.022), 0.0205, 0.0205, 6, STEEL, true);
-                part(g, m::GUN, 0.0, &[(-0.055, -0.05), (0.03, -0.05), (0.03, -0.040), (-0.03, -0.005), (-0.055, -0.010)], 0.008, 0.002, BLUED);
+            } else if revolver {
+                // Cañón, puente sobre el tambor, armazón y martillo
+                let fat = if name == "Webley" { 0.0095 } else { 0.0070 };
+                part(g, m::GUN, 0.0, &[(0.02, -0.030), (len, -0.025), (len, -0.006), (0.02, -0.004)], fat, 0.002, BLUED);
+                part(g, m::GUN, 0.0, &[(-0.058, -0.050), (0.035, -0.052), (0.035, -0.040), (-0.030, -0.040), (-0.030, -0.010), (0.03, -0.010), (0.03, -0.003), (-0.045, -0.003), (-0.060, -0.016)], 0.0105, 0.002, BLUED);
+                g.set(m::GUN).cylinder(at(0.0, -0.025, -0.029), at(0.0, -0.025, 0.020), 0.0205, 0.0205, 14, STEEL, true);
+                for k in 0..7 {
+                    let a = k as f32 / 7.0 * 2.0 * PI;
+                    let d = r * a.cos() + u * a.sin();
+                    g.obox(at(0.0, -0.025, 0.006) + d * 0.0202, [d, d.cross(f).norm(), f], [0.0010, 0.0028, 0.013], [0.10, 0.10, 0.12, 1.0]);
+                }
+                part(g, m::GUN, 0.0, &[(-0.052, -0.014), (-0.072, 0.004), (-0.080, 0.002), (-0.066, -0.022)], 0.0035, 0.001, STEEL);
             } else {
                 part(g, m::GUN, 0.0, &[(-0.060, -0.026), (len, -0.026), (len, -0.004), (-0.056, -0.003)], 0.0125, 0.003, BLUED);
                 part(g, m::GUN, 0.0, &[(-0.055, -0.040), (len - 0.03, -0.038), (len - 0.02, -0.026), (-0.058, -0.026)], 0.0105, 0.002, STEEL);
@@ -706,7 +771,20 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
                 }
             }
             let slant = if luger { 0.045 } else { 0.022 };
-            part(g, m::GUNWOOD, 0.0, &[(-0.012, -0.032), (-0.012 - slant, -0.125), (-0.052 - slant, -0.118), (-0.055, -0.030)], 0.0135, 0.005, DARK_WOOD);
+            if !revolver && !luger {
+                part(g, m::GUN, 0.0, &[(-0.054, -0.006), (-0.066, 0.002), (-0.072, -0.004), (-0.060, -0.022)], 0.0032, 0.001, STEEL);
+            }
+            if name == "Tokarev TT-33" {
+                // Cachas negras con la estrella en un círculo
+                for s in [-1.0f32, 1.0] {
+                    g.set(m::GUN).cylinder(at(s * 0.012, -0.078, -0.044), at(s * 0.0146, -0.078, -0.044), 0.0085, 0.0085, 12, STEEL, true);
+                }
+            }
+            if revolver {
+                part(g, m::GUNWOOD, 0.0, &[(-0.020, -0.045), (-0.034, -0.082), (-0.046, -0.128), (-0.086, -0.132), (-0.092, -0.108), (-0.068, -0.062), (-0.058, -0.026)], 0.0140, 0.006, WOODS);
+            } else {
+            part(g, m::GUNWOOD, 0.0, &[(-0.012, -0.032), (-0.012 - slant, -0.125), (-0.052 - slant, -0.118), (-0.055, -0.030)], 0.0135, 0.005, if name == "Tokarev TT-33" { [0.24, 0.20, 0.19, 1.0] } else { DARK_WOOD });
+            }
             notch(g, -0.006, -0.045);
             g.set(m::GUN).obox(at(0.0, -0.003, len - 0.012), ax, [0.0014, 0.0045, 0.004], STEEL);
             guard(g, 0.018, -0.036);
@@ -819,13 +897,13 @@ mod tests {
 
     #[test]
     fn todas_las_armas_y_naciones() {
-        assert!(pieces().iter().all(|p| p.len() > HAND));
-        assert!(pieces()[na::US as usize].len() > EXTRA && pieces()[na::RU as usize].len() > EXTRA);
+        assert!(pieces().iter().all(|p| p.len() > SHOUT));
+        assert!(pieces()[na::US as usize].len() > EXTRA && pieces()[na::RU as usize].len() > PILOTKA);
         let mut g = Geo::new();
         for idx in 0..crate::sim::GUNS.len() as u8 {
             for nation in [na::US, na::UK, na::RU, na::DE, na::ZOMBIE] {
                 g.clear();
-                let look = SoldierLook { nation, gun: idx, crouch: 0.5, pitch: 0.3, has_flag: None, aim: 0.5, variant: idx };
+                let look = SoldierLook { nation, gun: idx, crouch: 0.5, pitch: 0.3, has_flag: None, aim: 0.5, variant: idx, shout: idx % 2 == 0 };
                 soldier(&mut g, V3::ZERO, 0.4, None, 1.0, 1.0, &look);
                 for v in &g.v {
                     assert!(v.p.len().is_finite() && v.p.len() < 3.0, "arma {idx}: vértice en {:?}", v.p);
@@ -842,7 +920,7 @@ mod tests {
         for _ in 0..50 {
             g.clear();
             for k in 0..20u8 {
-                let look = SoldierLook { nation: k % 4, gun: k % 8, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 0.0, variant: k };
+                let look = SoldierLook { nation: k % 4, gun: k % 8, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 0.0, variant: k, shout: false };
                 soldier(&mut g, V3::ZERO, 0.4, None, 1.0, 1.0, &look);
             }
         }
