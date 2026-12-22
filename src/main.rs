@@ -824,17 +824,23 @@ fn panel(r: Rect, a: f32) {
     round_rect(r, 14.0, Color::new(0.10, 0.17, 0.16, a * 0.92));
 }
 
+/// Tamaño de letra con el que `s` cabe en `max` píxeles (como mucho `size`).
+fn fit(k: FontKind, s: &str, size: f32, max: f32) -> f32 {
+    (size * max / text_wk(k, s, size).max(1.0)).min(size).floor()
+}
+
 fn button(r: Rect, label: &str) -> bool {
     let hover = r.contains(mouse_position().into());
     round_rect(Rect::new(r.x + 2.0, r.y + 4.0, r.w, r.h), 12.0, Color::new(0.0, 0.05, 0.1, 0.25));
     let bg = if hover { Color::new(0.96, 0.78, 0.42, 0.97) } else { Color::new(0.98, 0.95, 0.87, 0.93) };
     round_rect(r, 12.0, bg);
     let ink = Color::new(0.24, 0.18, 0.12, 1.0);
+    let size = fit(FontKind::Title, label, 24.0, r.w - 12.0) as u16;
     let label = lang::tr(label);
     let label = label.as_str();
     with_font(FontKind::Title, label, |font| {
-        let w = measure_text(label, font, 24, 1.0).width;
-        draw_text_ex(label, r.x + (r.w - w) / 2.0, r.y + r.h / 2.0 + 8.0, TextParams { font, font_size: 24, color: ink, ..Default::default() });
+        let w = measure_text(label, font, size, 1.0).width;
+        draw_text_ex(label, r.x + (r.w - w) / 2.0, r.y + r.h / 2.0 + 8.0, TextParams { font, font_size: size, color: ink, ..Default::default() });
     });
     hover && is_mouse_button_pressed(MouseButton::Left)
 }
@@ -844,11 +850,12 @@ fn small_button(r: Rect, label: &str) -> bool {
     let bg = if hover { Color::new(0.96, 0.78, 0.42, 0.97) } else { Color::new(0.94, 0.90, 0.80, 0.9) };
     round_rect(r, 8.0, bg);
     let ink = Color::new(0.24, 0.18, 0.12, 1.0);
+    let size = fit(FontKind::Bold, label, 20.0, r.w - 12.0) as u16;
     let label = lang::tr(label);
     let label = label.as_str();
     with_font(FontKind::Bold, label, |font| {
-        let w = measure_text(label, font, 20, 1.0).width;
-        draw_text_ex(label, r.x + (r.w - w) / 2.0, r.y + r.h / 2.0 + 7.0, TextParams { font, font_size: 20, color: ink, ..Default::default() });
+        let w = measure_text(label, font, size, 1.0).width;
+        draw_text_ex(label, r.x + (r.w - w) / 2.0, r.y + r.h / 2.0 + 7.0, TextParams { font, font_size: size, color: ink, ..Default::default() });
     });
     hover && is_mouse_button_pressed(MouseButton::Left)
 }
@@ -864,7 +871,7 @@ fn text_field(r: Rect, label: &str, value: &mut String, id: u32, focus: &mut u32
         }
     }
     let focused = *focus == id;
-    txt(label, r.x, r.y - 8.0, 20.0, DIM);
+    txt(label, r.x, r.y - 8.0, fit(FontKind::Ui, label, 20.0, r.w), DIM);
     round_rect(r, 8.0, Color::new(0.03, 0.07, 0.07, 0.7));
     if focused {
         draw_rectangle_lines(r.x, r.y, r.w, r.h, 2.0, with_alpha(GOLD, 0.9));
@@ -880,7 +887,8 @@ fn text_field(r: Rect, label: &str, value: &mut String, id: u32, focus: &mut u32
         }
     }
     let caret = if focused && (get_time() * 2.0) as i64 % 2 == 0 { "|" } else { "" };
-    txt(&format!("{value}{caret}"), r.x + 10.0, r.y + r.h / 2.0 + 8.0, 24.0, CREAM);
+    let size = fit(FontKind::Ui, value, 24.0, r.w - 24.0);
+    txt(&format!("{value}{caret}"), r.x + 10.0, r.y + r.h / 2.0 + 8.0, size, CREAM);
 }
 
 fn any_char(_: char) -> bool {
@@ -893,14 +901,19 @@ fn digit_char(c: char) -> bool {
     c.is_ascii_digit()
 }
 
-fn stepper(x: f32, y: f32, label: &str, value: &str) -> i32 {
-    txt(label, x, y + 24.0, 22.0, DIM);
+/// Ancho que ocupan los botones y el valor de un `stepper`.
+const STEPPER_W: f32 = 226.0;
+
+/// Ajuste con botones - y +, en una fila de ancho `w`.
+fn stepper(x: f32, y: f32, w: f32, label: &str, value: &str) -> i32 {
+    txt(label, x, y + 24.0, fit(FontKind::Ui, label, 22.0, w - STEPPER_W - 10.0), DIM);
+    let x = x + w - STEPPER_W;
     let mut d = 0;
-    if small_button(Rect::new(x + 260.0, y, 36.0, 34.0), "-") {
+    if small_button(Rect::new(x, y, 36.0, 34.0), "-") {
         d = -1;
     }
-    txt_c(value, x + 340.0, y + 25.0, 24.0, CREAM);
-    if small_button(Rect::new(x + 384.0, y, 36.0, 34.0), "+") {
+    txt_c(value, x + STEPPER_W / 2.0, y + 25.0, fit(FontKind::Ui, value, 24.0, STEPPER_W - 84.0), CREAM);
+    if small_button(Rect::new(x + STEPPER_W - 36.0, y, 36.0, 34.0), "+") {
         d = 1;
     }
     d
@@ -1187,7 +1200,10 @@ impl App {
         let cx = screen_width() / 2.0;
         let size = (screen_width() / 14.0).min(78.0);
         title_c("Eginbeharraren deia", cx, 112.0, size, Color::new(1.0, 0.98, 0.92, 1.0));
-        txt_c("Multijugador · Carentan, Normandía, 1944", cx, 150.0, 24.0, Color::new(1.0, 0.97, 0.9, 0.95));
+        // El panel de ajustes llega hasta aquí arriba
+        if self.screen != Screen::Options {
+            txt_c("Multijugador · Carentan, Normandía, 1944", cx, 150.0, 24.0, Color::new(1.0, 0.97, 0.9, 0.95));
+        }
     }
 
     fn screen_main(&mut self) {
@@ -1272,7 +1288,8 @@ impl App {
             self.scanner.as_ref().map(|s| s.found.iter().map(|f| (f.0, f.1.clone())).collect()).unwrap_or_default();
         let mut chosen = None;
         if found.is_empty() {
-            txt("Buscando… (las partidas de internet se añaden por dirección)", x, 334.0, 20.0, DIM);
+            let s = "Buscando… (las partidas de internet se añaden por dirección)";
+            txt(s, x, 334.0, fit(FontKind::Ui, s, 20.0, w), DIM);
         }
         for (k, (addr, info)) in found.iter().take(5).enumerate() {
             let r = Rect::new(x, 314.0 + k as f32 * 44.0, w, 38.0);
@@ -1318,28 +1335,33 @@ impl App {
         self.menu_background();
         self.title();
         let cx = screen_width() / 2.0;
-        let w = 720.0f32.min(screen_width() - 40.0);
+        let w = 880.0f32.min(screen_width() - 60.0);
+        // Dos columnas
+        let col = (w - 40.0) / 2.0;
         let x = cx - w / 2.0;
+        let x2 = x + col + 40.0;
         panel(Rect::new(x - 20.0, 180.0, w + 40.0, 500.0), 0.8);
-        text_field(Rect::new(x, 220.0, 340.0, 40.0), "Nombre de la partida", &mut self.settings.host_name, 3, &mut self.focus, 32, any_char);
-        text_field(Rect::new(x + 370.0, 220.0, 150.0, 40.0), "Puerto UDP", &mut self.port_text, 4, &mut self.focus, 5, digit_char);
-        let d = stepper(x, 272.0, "Jugadores máximos", &self.settings.host_max.to_string());
+        text_field(Rect::new(x, 220.0, col, 40.0), "Nombre de la partida", &mut self.settings.host_name, 3, &mut self.focus, 32, any_char);
+        text_field(Rect::new(x2, 220.0, 150.0, 40.0), "Puerto UDP", &mut self.port_text, 4, &mut self.focus, 5, digit_char);
+        let d = stepper(x, 272.0, col, "Jugadores máximos", &self.settings.host_max.to_string());
         self.settings.host_max = (self.settings.host_max as i32 + d).clamp(2, MAX_PLAYERS as i32) as u8;
         let bots = if self.settings.host_bots == 0 { "Sin bots".to_string() } else { format!("Hasta {}", self.settings.host_bots) };
-        let d = stepper(x, 314.0, "Bots", &bots);
+        let d = stepper(x, 314.0, col, "Bots", &bots);
         self.settings.host_bots = (self.settings.host_bots as i32 + d).clamp(0, MAX_PLAYERS as i32 - 1) as u8;
         let levels = ["Novatos", "Regulares", "Veteranos", "Élite"];
-        let d = stepper(x + 370.0, 272.0, "Nivel de los bots", levels[self.settings.host_bot_skill.min(3) as usize]);
+        let d = stepper(x2, 272.0, col, "Nivel de los bots", levels[self.settings.host_bot_skill.min(3) as usize]);
         self.settings.host_bot_skill = (self.settings.host_bot_skill as i32 + d).clamp(0, 3) as u8;
         let nats = [nation::US, nation::UK, nation::RU];
         let cur = nats.iter().position(|&n| n == self.settings.host_nation).unwrap_or(0);
-        let d = stepper(x + 370.0, 314.0, "Aliados", nation_name(nats[cur]));
+        let d = stepper(x2, 314.0, col, "Aliados", nation_name(nats[cur]));
         self.settings.host_nation = nats[(cur as i32 + d).rem_euclid(3) as usize];
 
-        txt("Modos (se juegan en rotación, en este orden):", x, 374.0, 22.0, CREAM);
+        let line = |s: &str, y: f32, size: f32, c: Color| txt(s, x, y, fit(FontKind::Ui, s, size, w), c);
+        line("Modos (se juegan en rotación, en este orden):", 374.0, 22.0, CREAM);
+        let mode_w = (w - 24.0) / 3.0;
         for (k, m) in Mode::ALL.iter().enumerate() {
             let on = self.settings.host_modes.iter().any(|s| s == m.short());
-            let r = Rect::new(x + (k % 3) as f32 * 240.0, 388.0 + (k / 3) as f32 * 44.0, 228.0, 36.0);
+            let r = Rect::new(x + (k % 3) as f32 * (mode_w + 12.0), 388.0 + (k / 3) as f32 * 44.0, mode_w, 36.0);
             let label = format!("{} {}", if on { "[x]" } else { "[ ]" }, lang::tr(m.name()));
             if small_button(r, &label) {
                 if on {
@@ -1356,8 +1378,8 @@ impl App {
             "Por internet: abre el puerto UDP {} en tu router hacia este PC y pasa tu IP pública a tus amigos.",
             port.map(|p| p.to_string()).unwrap_or_else(|| "?".into())
         );
-        txt(&info, x, 500.0, 18.0, DIM);
-        txt("En la misma red local te verán automáticamente en «Unirse a una partida».", x, 522.0, 18.0, DIM);
+        line(&info, 500.0, 18.0, DIM);
+        line("En la misma red local te verán automáticamente en «Unirse a una partida».", 522.0, 18.0, DIM);
         let go = button(Rect::new(x, 560.0, 300.0, 52.0), "Crear y entrar");
         let back = button(Rect::new(x + w - 200.0, 560.0, 200.0, 52.0), "Volver") || is_key_pressed(KeyCode::Escape);
         if go {
@@ -1382,8 +1404,8 @@ impl App {
         let x = cx - 260.0;
         panel(Rect::new(x - 20.0, 130.0, 560.0, 550.0), 0.8);
         let lang_label = if lang::current() == "en" { lang::tr("Idioma") } else { format!("{} · Language", lang::tr("Idioma")) };
-        txt(&lang_label, x, 174.0, 22.0, DIM);
-        let lr = Rect::new(x + 260.0, 150.0, 160.0, 34.0);
+        txt(&lang_label, x, 174.0, fit(FontKind::Ui, &lang_label, 22.0, 284.0), DIM);
+        let lr = Rect::new(x + 294.0, 150.0, 226.0, 34.0);
         let step = if small_button(lr, lang::display_name(&self.settings.lang)) {
             1
         } else if lr.contains(mouse_position().into()) && is_mouse_button_pressed(MouseButton::Right) {
@@ -1397,20 +1419,20 @@ impl App {
         }
         text_field(Rect::new(x, 220.0, 300.0, 40.0), "Tu nombre", &mut self.settings.name, 5, &mut self.focus, 20, any_char);
         let s = &mut self.settings;
-        let d = stepper(x, 280.0, "Sensibilidad del ratón", &format!("{:.1}", s.sensitivity));
+        let d = stepper(x, 280.0, 520.0, "Sensibilidad del ratón", &format!("{:.1}", s.sensitivity));
         s.sensitivity = (s.sensitivity + d as f32 * 0.2).clamp(0.2, 10.0);
-        let d = stepper(x, 330.0, "Campo de visión", &format!("{:.0}°", s.fov));
+        let d = stepper(x, 330.0, 520.0, "Campo de visión", &format!("{:.0}°", s.fov));
         s.fov = (s.fov + d as f32 * 5.0).clamp(60.0, 90.0);
-        let d = stepper(x, 380.0, "Volumen de efectos", &format!("{:.0} %", s.volume * 100.0));
+        let d = stepper(x, 380.0, 520.0, "Volumen de efectos", &format!("{:.0} %", s.volume * 100.0));
         s.volume = (s.volume + d as f32 * 0.1).clamp(0.0, 1.0);
-        let d = stepper(x, 550.0, "Música y ambiente", &format!("{:.0} %", s.music * 100.0));
+        let d = stepper(x, 550.0, 520.0, "Música y ambiente", &format!("{:.0} %", s.music * 100.0));
         s.music = (s.music + d as f32 * 0.1).clamp(0.0, 1.0);
-        txt("Invertir eje vertical", x, 454.0, 22.0, DIM);
-        if small_button(Rect::new(x + 260.0, 430.0, 160.0, 34.0), if s.invert { "Sí" } else { "No" }) {
+        txt("Invertir eje vertical", x, 454.0, fit(FontKind::Ui, "Invertir eje vertical", 22.0, 284.0), DIM);
+        if small_button(Rect::new(x + 294.0, 430.0, 226.0, 34.0), if s.invert { "Sí" } else { "No" }) {
             s.invert = !s.invert;
         }
-        txt("Contorno de tinta", x, 504.0, 22.0, DIM);
-        if small_button(Rect::new(x + 260.0, 480.0, 160.0, 34.0), if s.paint { "Sí" } else { "No" }) {
+        txt("Contorno de tinta", x, 504.0, fit(FontKind::Ui, "Contorno de tinta", 22.0, 284.0), DIM);
+        if small_button(Rect::new(x + 294.0, 480.0, 226.0, 34.0), if s.paint { "Sí" } else { "No" }) {
             s.paint = !s.paint;
         }
         self.r.ink_on = s.paint;
@@ -2986,7 +3008,8 @@ impl App {
         txt_c("MENÚ", cx, sh * 0.25 - 10.0, 34.0, CREAM);
         let hosting = self.host.as_ref().map(|h| h.port);
         if let Some(p) = hosting {
-            txt_c(&format!("Estás alojando la partida (puerto UDP {p})"), cx, sh * 0.25 + 18.0, 18.0, DIM);
+            let s = format!("Estás alojando la partida (puerto UDP {p})");
+            txt_c(&s, cx, sh * 0.25 + 18.0, fit(FontKind::Ui, &s, 18.0, 420.0), DIM);
         }
         let back = button(Rect::new(cx - 180.0, sh * 0.25 + 40.0, 360.0, 48.0), "Volver a la partida");
         let team = button(Rect::new(cx - 180.0, sh * 0.25 + 100.0, 175.0, 48.0), "Equipo");
@@ -2995,7 +3018,7 @@ impl App {
             self.pause = false;
             self.loadout_menu = true;
         }
-        let d = stepper(cx - 210.0, sh * 0.25 + 170.0, "  Sensibilidad", &format!("{:.1}", self.settings.sensitivity));
+        let d = stepper(cx - 180.0, sh * 0.25 + 170.0, 360.0, "Sensibilidad", &format!("{:.1}", self.settings.sensitivity));
         if d != 0 {
             self.settings.sensitivity = (self.settings.sensitivity + d as f32 * 0.2).clamp(0.2, 10.0);
             self.settings.save();
@@ -3278,6 +3301,21 @@ impl App {
             get_screen_data().export_png(&path);
             println!("captura: {path}");
         };
+        // Con DEIA_PANTALLAS solo se revisan los menús, en todos los idiomas
+        if std::env::var_os("DEIA_PANTALLAS").is_some() {
+            let k = demo.step;
+            if k % 2 == 1 {
+                shot(&format!("{}_{}", lang::current(), ["crear", "ajustes", "unirse"][k / 2 % 3]), &demo.dir);
+            } else {
+                let Some(l) = lang::LANGS.get(k / 6) else { return false };
+                lang::set(l.0);
+                self.settings.lang = l.0.into();
+                self.settings.host_bots = 12;
+                self.screen = [Screen::Host, Screen::Options, Screen::Join][k / 2 % 3].clone();
+            }
+            demo.step += 1;
+            return true;
+        }
         match demo.step {
             0 => {
                 if demo.t > 0.5 {
