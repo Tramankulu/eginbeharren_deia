@@ -19,7 +19,7 @@ gótica, casas en las que se entra (en tres se sube al primer piso), ruinas y es
 los que se trepa, incendios y cazas que cruzan el cielo.
 
 Todo está hecho por programas de este repositorio, sin imágenes ni modelos de terceros:
-`tools/texturas.py` pinta las texturas y el cielo, `tools/figuras.py` esculpe a los soldados
+`tools/texturas.py` pinta las texturas y el cielo, `tools/figuras.py` esculpe y pinta a los soldados
 y `src/pueblo.rs` levanta el pueblo al arrancar. La tinta se puede quitar en
 *Ajustes › Contorno de tinta*. Si el equipo va por debajo de 40 imágenes por segundo, el
 juego baja solo la calidad de la imagen.
@@ -224,6 +224,7 @@ cargo run --release --bin eginbeharraren-deia-server # el servidor dedicado
 cargo test --release                      # pruebas de red
 ```
 
+(Con `DEIA_SOLDADOS=1` además, solo los soldados y las armas.)
 Para revisar los gráficos sin jugar: `DEIA_CAPTURA=capturas cargo run --release` abre una
 partida local con bots, coloca la cámara en varios sitios y guarda imágenes en esa carpeta.
 

@@ -36,6 +36,8 @@ pub mod m {
     /// Acero y madera de las armas (su textura se mueve con ellas)
     pub const GUN: f32 = 16.0;
     pub const GUNWOOD: f32 = 17.0;
+    /// Soldados: textura propia (u en `ao`, v en `sun`) y el sol en el rojo
+    pub const SOLDIER: f32 = 18.0;
     /// Sin iluminación: cielo, humo, destellos, sombras de contacto.
     pub const SKY: f32 = 20.0;
     /// Humo espeso de incendio

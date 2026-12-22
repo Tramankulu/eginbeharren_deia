@@ -8,31 +8,40 @@ use std::f32::consts::PI;
 use std::sync::OnceLock;
 
 struct Piece {
-    /// Posición, normal, luz de rincón y región
-    v: Vec<(V3, V3, f32, u8)>,
+    /// Posición, normal y sitio en la textura (`soldados.jpg`)
+    v: Vec<(V3, V3, [f32; 2])>,
     i: Vec<u16>,
 }
 
-fn pieces() -> &'static [Piece] {
-    static P: OnceLock<Vec<Piece>> = OnceLock::new();
+/// Piezas de cada ejército, en el orden de `sim::nation`.
+fn pieces() -> &'static [Vec<Piece>] {
+    static P: OnceLock<Vec<Vec<Piece>>> = OnceLock::new();
     P.get_or_init(|| {
         let d: &[u8] = include_bytes!("../assets/figuras/soldado.bin");
         let u16_at = |o: usize| u16::from_le_bytes([d[o], d[o + 1]]);
-        let mut o = 2;
-        (0..u16_at(0))
+        let mut o = 0;
+        (0..4)
             .map(|_| {
-                let nv = u16_at(o) as usize;
-                let ni = u32::from_le_bytes([d[o + 2], d[o + 3], d[o + 4], d[o + 5]]) as usize;
-                let p = o + 6;
-                let n = p + nv * 6;
-                let (ao, reg, idx) = (n + nv * 3, n + nv * 4, n + nv * 5);
-                o = idx + ni * 2;
-                let pos = |k: usize| u16_at(p + k * 2) as i16 as f32 / 20000.0;
-                let nor = |k: usize| d[n + k] as i8 as f32 / 127.0;
-                Piece {
-                    v: (0..nv).map(|k| (v3(pos(k * 3), pos(k * 3 + 1), pos(k * 3 + 2)), v3(nor(k * 3), nor(k * 3 + 1), nor(k * 3 + 2)), d[ao + k] as f32 / 255.0, d[reg + k])).collect(),
-                    i: (0..ni).map(|k| u16_at(idx + k * 2)).collect(),
-                }
+                let count = u16_at(o);
+                o += 2;
+                (0..count)
+                    .map(|_| {
+                        let nv = u16_at(o) as usize;
+                        let ni = u32::from_le_bytes([d[o + 2], d[o + 3], d[o + 4], d[o + 5]]) as usize;
+                        let p = o + 6;
+                        let n = p + nv * 6;
+                        let uv = n + nv * 3;
+                        let idx = uv + nv * 4;
+                        o = idx + ni * 2;
+                        let pos = |k: usize| u16_at(p + k * 2) as i16 as f32 / 20000.0;
+                        let nor = |k: usize| d[n + k] as i8 as f32 / 127.0;
+                        let tex = |k: usize| u16_at(uv + k * 2) as f32 / 65535.0;
+                        Piece {
+                            v: (0..nv).map(|k| (v3(pos(k * 3), pos(k * 3 + 1), pos(k * 3 + 2)), v3(nor(k * 3), nor(k * 3 + 1), nor(k * 3 + 2)), [tex(k * 2), tex(k * 2 + 1)])).collect(),
+                            i: (0..ni).map(|k| u16_at(idx + k * 2)).collect(),
+                        }
+                    })
+                    .collect()
             })
             .collect()
     })
@@ -40,77 +49,76 @@ fn pieces() -> &'static [Piece] {
 
 // Orden de las piezas en el archivo
 const TORSO: usize = 0;
-const PACK_ALLIED: usize = 1;
-const PACK_AXIS: usize = 2;
-const HEAD: usize = 3;
-const HELMET_US: usize = 4;
-const HELMET_UK: usize = 5;
-const HELMET_RU: usize = 6;
-const HELMET_DE: usize = 7;
-const THIGH: usize = 8;
-const SHIN: usize = 9;
-const BOOT: usize = 10;
-const UPPER_ARM: usize = 11;
-const FOREARM: usize = 12;
-const HAND: usize = 13;
+const PACK: usize = 1;
+const HEAD: usize = 2;
+const HELMET: usize = 3;
+const LEG: usize = 4;
+const BOOT: usize = 5;
+const ARM: usize = 6;
+const HAND: usize = 7;
+/// Gorro de piel (URSS) o banderita del brazo (EE. UU.)
+const EXTRA: usize = 8;
 
-type Pal = [[f32; 3]; 15];
+/// Largo del muslo y del brazo: donde dobla la rodilla o el codo
+const KNEE: f32 = 0.44;
+const ELBOW: f32 = 0.29;
 
-/// Colores por región: guerrera, bolsillos, pantalón, polaina, bota, suela,
-/// correaje, fundas, mochila, piel, pelo, ojos, casco, metal y boca.
-fn palette(nation: u8) -> Pal {
-    let skin = [0.88, 0.64, 0.47];
-    let (hair, eye, sole, metal, lips) = ([0.24, 0.16, 0.11], [0.10, 0.07, 0.07], [0.13, 0.10, 0.09], [0.38, 0.38, 0.36], [0.62, 0.38, 0.29]);
-    match nation {
-        na::UK => [[0.50, 0.40, 0.25], [0.47, 0.37, 0.23], [0.47, 0.38, 0.25], [0.62, 0.55, 0.38], [0.18, 0.14, 0.12], sole, [0.66, 0.58, 0.40], [0.62, 0.54, 0.37], [0.60, 0.52, 0.36], skin, hair, eye, [0.38, 0.37, 0.24], metal, lips],
-        na::RU => [[0.56, 0.49, 0.31], [0.52, 0.45, 0.28], [0.44, 0.40, 0.27], [0.15, 0.13, 0.12], [0.13, 0.11, 0.10], sole, [0.40, 0.27, 0.16], [0.42, 0.34, 0.21], [0.50, 0.46, 0.31], skin, hair, eye, [0.30, 0.36, 0.22], metal, lips],
-        na::DE => [[0.40, 0.43, 0.39], [0.37, 0.40, 0.36], [0.37, 0.39, 0.38], [0.16, 0.14, 0.13], [0.14, 0.12, 0.11], sole, [0.17, 0.14, 0.12], [0.24, 0.20, 0.16], [0.46, 0.42, 0.31], skin, hair, eye, [0.31, 0.34, 0.31], [0.32, 0.35, 0.31], lips],
-        na::ZOMBIE => [[0.33, 0.35, 0.29], [0.29, 0.31, 0.26], [0.29, 0.29, 0.25], [0.18, 0.16, 0.13], [0.15, 0.13, 0.11], sole, [0.18, 0.14, 0.12], [0.24, 0.20, 0.16], [0.36, 0.33, 0.25], [0.56, 0.64, 0.44], hair, [0.95, 0.80, 0.25], [0.29, 0.30, 0.26], metal, lips],
-        _ => [[0.51, 0.45, 0.28], [0.47, 0.41, 0.25], [0.47, 0.41, 0.27], [0.62, 0.55, 0.38], [0.37, 0.24, 0.15], sole, [0.57, 0.49, 0.31], [0.55, 0.47, 0.29], [0.59, 0.51, 0.32], skin, hair, eye, [0.34, 0.35, 0.22], metal, lips],
-    }
-}
-
-/// Coloca una pieza: origen, ejes (derecha, arriba, adelante) y escala.
-fn place(g: &mut Geo, piece: usize, o: V3, ax: [V3; 3], scale: V3, pal: &Pal, tint: f32) {
-    let p = &pieces()[piece];
+/// Añade una pieza; `f` lleva cada punto y su normal a su sitio.
+fn put(g: &mut Geo, nat: u8, piece: usize, left: bool, f: impl Fn(V3, V3) -> (V3, V3)) {
+    let zombie = nat == na::ZOMBIE;
+    let Some(p) = pieces()[if zombie { na::DE } else { nat.min(3) } as usize].get(piece) else { return };
     let base = g.v.len() as u32;
-    let sun = g.sun;
-    for &(q, n, ao, r) in &p.v {
-        let r = r as usize;
-        let c = pal[r];
-        let k = tint * (0.66 + 0.34 * ao);
-        g.v.push(Vtx {
-            p: o + ax[0] * (q.x * scale.x) + ax[1] * (q.y * scale.y) + ax[2] * (q.z * scale.z),
-            n: ax[0] * n.x + ax[1] * n.y + ax[2] * n.z,
-            c: [c[0] * k, c[1] * k, c[2] * k, (r as f32 * 0.137 + piece as f32 * 0.29).fract()],
-            sun,
-            ao: 0.45 + 0.55 * ao,
-            m: if r == 13 { m::GUN } else { m::CLOTH },
-            uv: [0.0; 2],
-        });
+    // Donde cambia el número hay contorno de tinta; la manga nace del hombro sin él
+    const ID: [f32; 9] = [0.15, 0.45, 0.70, 0.95, 0.60, 0.85, 0.38, 0.68, 0.90];
+    let id = ID[piece] + if left { 0.13 } else { 0.0 };
+    for &(q, n, uv) in &p.v {
+        let (p, n) = f(q, n);
+        let id = if piece == ARM { lerp(ID[TORSO], id, ((-q.y - 0.03) * 9.0).clamp(0.0, 1.0)) } else { id };
+        let c = [g.sun, zombie as u8 as f32, 0.0, id];
+        g.v.push(Vtx { p, n, c, sun: uv[1], ao: uv[0], m: m::SOLDIER, uv: [0.0; 2] });
     }
     g.i.extend(p.i.iter().map(|&i| base + i as u32));
 }
 
-const ONE: V3 = V3 { x: 1.0, y: 1.0, z: 1.0 };
+/// Coloca una pieza rígida: origen, ejes (derecha, arriba, adelante) y escala.
+fn place(g: &mut Geo, nat: u8, piece: usize, o: V3, ax: [V3; 3], s: f32) {
+    let turn = |q: V3| ax[0] * q.x + ax[1] * q.y + ax[2] * q.z;
+    put(g, nat, piece, false, |q, n| (o + turn(q) * s, turn(n)));
+}
 
-/// Ejes con -Y a lo largo de `down` y el frente lo más cerca de `front`.
-fn limb_axes(down: V3, front: V3) -> [V3; 3] {
-    let y = -down.norm();
-    let z = (front - y * front.dot(y)).norm();
-    [y.cross(z).norm(), y, z]
+/// Coloca una extremidad que dobla: `a` manda por encima de la articulación
+/// (a `joint` del origen), `b` por debajo, y la tela pasa de una a otra.
+fn limb(g: &mut Geo, nat: u8, piece: usize, o: V3, a: [V3; 3], b: [V3; 3], joint: f32, stretch: f32, s: f32, left: bool) {
+    let turn = |x: &[V3; 3], q: V3| x[0] * q.x + x[1] * q.y + x[2] * q.z;
+    let mid = o - a[1] * (joint * s);
+    put(g, nat, piece, left, |q, n| {
+        let w = ((-q.y - joint + 0.075) / 0.15).clamp(0.0, 1.0);
+        let w = w * w * (3.0 - 2.0 * w);
+        let low = (q.y + joint) * if q.y < -joint { stretch } else { 1.0 };
+        let p = (o + turn(&a, q) * s).lerp(mid + turn(&b, v3(q.x, low, q.z)) * s, w);
+        (p, turn(&a, n).lerp(turn(&b, n), w).norm())
+    });
+}
+
+/// Gira los ejes `from` lo justo para que su -Y apunte a `down`, sin torcerlos.
+fn swing(from: [V3; 3], down: V3) -> [V3; 3] {
+    let (a, b) = (-from[1], down.norm());
+    let s = a + b;
+    let k = 1.0 / (1.0 + a.dot(b)).max(0.02);
+    let turn = |v: V3| (v - s * (v.dot(s) * k) + b * (2.0 * v.dot(a))).norm();
+    [turn(from[0]), -b, turn(from[2])]
 }
 
 /// Mano cerrada en torno a `grip` (dirección `axis`), con la muñeca hacia
 /// `wrist`. Devuelve dónde queda la muñeca.
-fn hand(g: &mut Geo, grip: V3, axis: V3, wrist: V3, left: bool, s: f32, pal: &Pal) -> V3 {
+fn hand(g: &mut Geo, nat: u8, grip: V3, axis: V3, wrist: V3, left: bool) -> V3 {
     let z = axis.norm();
     let y = (wrist - z * wrist.dot(z)).norm();
     let x = y.cross(z).norm();
     let x = if left { -x } else { x };
-    let o = grip + (x * 0.013 + y * 0.075) * s;
-    place(g, HAND, o, [x, y, z], ONE * s, pal, 1.0);
-    o + y * (0.03 * s)
+    let o = grip + x * 0.013 + y * 0.075;
+    place(g, nat, HAND, o, [x, y, z], 1.0);
+    o + y * 0.03
 }
 
 pub struct SoldierLook {
@@ -121,6 +129,10 @@ pub struct SoldierLook {
     pub crouch: f32,
     pub pitch: f32,
     pub has_flag: Option<Col>,
+    /// 0 = arma baja, cruzada ante el pecho; 1 = encarada
+    pub aim: f32,
+    /// Distingue a unos soldados de otros (gorro o casco)
+    pub variant: u8,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -130,7 +142,6 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
     let dead = death_t.is_some();
     let nat = look.nation;
     let zombie = nat == na::ZOMBIE;
-    let pal = palette(nat);
     // Al caer, el cuerpo gira hacia atrás en torno a los pies
     let k = death_t.map_or(0.0, |t| (t * 2.2).min(1.0));
     let k = k * k * (3.0 - 2.0 * k);
@@ -148,30 +159,24 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
     // Piernas: muslo, pantorrilla y bota
     let dir = |a: f32| (f * a.sin() - u * a.cos()).norm();
     for (sx, phase) in [(-1.0f32, 0.0f32), (1.0, PI)] {
-        let swing = (walk + phase).sin();
+        let step = (walk + phase).sin();
         // De rodillas: una pierna delante y la otra apoyada detrás
         let kneel = if sx < 0.0 { 1.45 } else { 0.25 };
-        let thigh = if dead { sx * 0.12 + 0.1 } else { lerp(0.08 * sx.max(0.0) + swing * 0.62 * mv, kneel, crouch) };
+        let thigh = if dead { sx * 0.12 + 0.1 } else { lerp(0.08 * sx.max(0.0) + step * 0.62 * mv, kneel, crouch) };
         let bend = if dead { 0.25 } else { lerp(0.12 + mv * (0.25 + 0.75 * (walk + phase).cos().max(0.0)), if sx < 0.0 { 1.5 } else { 1.75 }, crouch) };
         let hip = hips + r * (sx * 0.095);
         let out = r * (sx * 0.05);
         let td = (dir(thigh) + out).norm();
-        let knee = hip + td * 0.44;
+        let knee = hip + td * KNEE;
         let sd = (dir(thigh - bend) + out * 0.3).norm();
         let ankle = knee + sd * 0.40;
-        let ax = |d: V3| {
-            let mut a = limb_axes(d, f);
-            if sx < 0.0 {
-                a[0] = -a[0];
-            }
-            a
-        };
-        place(g, THIGH, hip, ax(td), ONE, &pal, 1.0);
-        place(g, SHIN, knee, ax(sd), ONE, &pal, 1.0);
+        // El bolsillo y los cordones, hacia fuera
+        let a = swing([r * sx, u, f], td);
+        limb(g, nat, LEG, hip, a, swing(a, sd), KNEE, 1.0, 1.0, sx < 0.0);
         let toe = if dead { 0.5 } else { lerp((-(thigh - bend) * 0.75).clamp(-0.6, 0.3), if sx < 0.0 { 0.0 } else { -1.1 }, crouch) };
         let bf = (f * toe.cos() + u * toe.sin() + r * (sx * 0.12)).norm();
         let bu = (u - bf * u.dot(bf)).norm();
-        place(g, BOOT, ankle, [bu.cross(bf).norm(), bu, bf], ONE, &pal, 1.0);
+        place(g, nat, BOOT, ankle, [bu.cross(bf).norm(), bu, bf], 1.0);
     }
 
     // Tronco inclinado hacia delante al correr y al agacharse
@@ -182,9 +187,9 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
     let (tr, tf) = ((r * twist.cos() - tf * twist.sin()).norm(), (tf * twist.cos() + r * twist.sin()).norm());
     let tax = [tr, tu, tf];
     let on = |x: f32, y: f32, z: f32| hips + tr * x + tu * y + tf * z;
-    place(g, TORSO, hips, tax, ONE, &pal, 1.0);
+    place(g, nat, TORSO, hips, tax, 1.0);
     if !zombie {
-        place(g, if nat == na::DE { PACK_AXIS } else { PACK_ALLIED }, hips, tax, ONE, &pal, 1.0);
+        place(g, nat, PACK, hips, tax, 1.0);
     }
     // Cabeza: mira al frente aunque el tronco se incline
     let pitch = if dead { 0.0 } else { look.pitch.clamp(-1.0, 1.0) };
@@ -192,17 +197,11 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
     let hr = hf.cross(u).norm();
     let hax = [hr, hr.cross(hf).norm(), hf];
     let neck = on(0.0, 0.55, 0.01);
-    place(g, HEAD, neck, hax, ONE, &pal, 1.0);
-    let helmet = match nat {
-        na::UK => Some(HELMET_UK),
-        na::RU => Some(HELMET_RU),
-        na::DE => Some(HELMET_DE),
-        // Solo algunos zombis conservan el casco
-        na::ZOMBIE => (look.gun % 2 == 0).then_some(HELMET_DE),
-        _ => Some(HELMET_US),
-    };
-    if let Some(h) = helmet {
-        place(g, h, neck, hax, ONE * 1.02, &pal, 1.0);
+    place(g, nat, HEAD, neck, hax, 1.0);
+    // Solo algunos zombis conservan el casco; la mitad de los soviéticos lleva gorro
+    if !zombie || look.variant % 2 == 0 {
+        let hat = if nat == na::RU && look.variant % 2 == 1 { EXTRA } else { HELMET };
+        place(g, nat, hat, neck, hax, 1.02);
     }
     if let Some(fc) = look.has_flag {
         g.set(m::PLAIN);
@@ -217,24 +216,31 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
     let (sh_r, sh_l) = (on(0.185, 0.44, 0.0), on(-0.185, 0.44, 0.0));
     let (hand_r, hand_l);
     if armed {
-        let gax = [r, pu, pf];
         let kind = gun(look.gun).kind;
-        let base = neck + u * 0.03 + if kind == K::Pistol { r * 0.05 + pf * 0.42 } else { r * 0.09 + pf * 0.32 - pu * 0.01 };
+        let up_base = neck + u * 0.03 + if kind == K::Pistol { r * 0.05 + pf * 0.42 } else { r * 0.09 + pf * 0.32 - pu * 0.01 };
+        // Sin apuntar, el arma cruza el pecho con la boca baja
+        let k = look.aim.clamp(0.0, 1.0);
+        let k = k * k * (3.0 - 2.0 * k);
+        let (low, low_f) = if kind == K::Pistol { (on(0.10, 0.20, 0.36), f * 0.85 - u * 0.5 - r * 0.15) } else { (on(0.07, 0.24, 0.27), f * 0.72 - u * 0.36 - r * 0.62) };
+        let base = low.lerp(up_base, k);
+        let pf = low_f.norm().lerp(pf, k).norm();
+        let gr = pf.cross(u).norm();
+        let gax = [gr, gr.cross(pf).norm(), pf];
         let mut held = gun_model(g, look.gun, base, gax);
         // La mano izquierda, hasta donde llegue el brazo
         while (held.left - sh_l).len() > 0.47 && held.left_axis.dot(pf) > 0.9 && (held.left - held.right).dot(pf) > 0.12 {
             held.left += -pf * 0.02;
         }
-        hand_r = hand(g, held.right, held.right_axis, -pf * 0.7 - pu * 0.6 + r * 0.5, false, 1.0, &pal);
-        hand_l = hand(g, held.left, held.left_axis, -pu * 0.8 - r * 0.6 - pf * 0.3, true, 1.0, &pal);
+        hand_r = hand(g, nat, held.right, held.right_axis, sh_r - u * 0.27 + tr * 0.14 - held.right, false);
+        hand_l = hand(g, nat, held.left, held.left_axis, sh_l - u * 0.27 - tr * 0.14 - held.left, true);
     } else {
         let sw = (walk * 0.5).sin() * 0.07;
         let (a, b) = if zombie && !dead { (at(0.17, 1.40 + sw, 0.52), at(-0.21, 1.34 - sw, 0.46)) } else { (on(0.42, 0.1, 0.12), on(-0.45, 0.28, 0.05)) };
-        hand_r = hand(g, a, r, sh_r - a, false, 1.0, &pal);
-        hand_l = hand(g, b, r, sh_l - b, true, 1.0, &pal);
+        hand_r = hand(g, nat, a, r, sh_r - a, false);
+        hand_l = hand(g, nat, b, r, sh_l - b, true);
     }
     for (sh, wrist, side) in [(sh_r, hand_r, 1.0f32), (sh_l, hand_l, -1.0)] {
-        let (la, lb) = (0.29, 0.25);
+        let (la, lb) = (ELBOW, 0.25);
         let d = wrist - sh;
         let len = d.len().clamp(0.08, la + lb - 0.01);
         let dn = d.norm();
@@ -243,9 +249,12 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
         let want = -u + r * (side * 0.55);
         let bend = (want - dn * want.dot(dn)).norm();
         let elbow = sh + dn * a + bend * h;
-        place(g, UPPER_ARM, sh, limb_axes(elbow - sh, f), ONE, &pal, 1.0);
-        let fl = (wrist - elbow).len() / 0.25;
-        place(g, FOREARM, elbow, limb_axes(wrist - elbow, f), v3(1.0, fl.clamp(0.9, 1.3), 1.0), &pal, 1.0);
+        let up_arm = swing([tr * side, tu, tf], elbow - sh);
+        let fore = swing(up_arm, wrist - elbow);
+        limb(g, nat, ARM, sh, up_arm, fore, ELBOW, ((wrist - elbow).len() / lb).clamp(0.9, 1.3), 1.0, side < 0.0);
+        if side > 0.0 && nat == na::US {
+            place(g, nat, EXTRA, sh, up_arm, 1.0);
+        }
     }
     g.set(m::PLAIN);
 }
@@ -261,8 +270,9 @@ pub struct Held {
 
 const WOODS: Col = [0.62, 0.42, 0.29, 1.0];
 const DARK_WOOD: Col = [0.42, 0.28, 0.20, 1.0];
-const STEEL: Col = [0.20, 0.21, 0.24, 1.0];
-const BLUED: Col = [0.13, 0.14, 0.17, 1.0];
+const STEEL: Col = [0.34, 0.35, 0.36, 1.0];
+const BLUED: Col = [0.23, 0.24, 0.26, 1.0];
+const LEATHER: Col = [0.47, 0.32, 0.20, 1.0];
 const BRASS: Col = [0.70, 0.54, 0.26, 1.0];
 
 /// Dibuja un arma. El origen está bajo el alza y la línea de mira es y = 0;
@@ -325,6 +335,18 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
             g.obox(at(s * 0.0065, (y - 0.001) * 0.5, z), ax, [0.0042, (0.0 - y) * 0.5, 0.003], BLUED);
         }
         g.obox(at(0.0, y, z - 0.02), ax, [0.010, 0.004, 0.028], STEEL);
+    };
+    // Correa portafusil, colgando entre la culata y la caña
+    let strap = |g: &mut Geo, a: (f32, f32), b: (f32, f32), sag: f32| {
+        let p = |t: f32| at(0.0, lerp(a.1, b.1, t) - sag * 4.0 * t * (1.0 - t), lerp(a.0, b.0, t));
+        g.next_id();
+        g.auto = false;
+        for k in 0..10 {
+            let (q0, q1) = (p(k as f32 / 10.0), p((k + 1) as f32 / 10.0));
+            let d = (q1 - q0).norm();
+            g.set(m::PLAIN).obox((q0 + q1) * 0.5, [r, d.cross(r).norm(), d], [0.011, 0.0016, (q1 - q0).len() * 0.52], LEATHER);
+        }
+        g.auto = true;
     };
     let rifle_grip = (at(0.0, -0.075, -0.10), (f * 0.75 + u * 0.45).norm());
     let pistol_grip = |y: f32, z: f32| (at(0.0, y, z), (u * 0.95 + f * 0.25).norm());
@@ -420,6 +442,7 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
                 }
                 guard(g, -0.02, -0.080);
             }
+            strap(g, (-0.34, -0.165), (0.44 * l, -0.072), 0.085);
             tip = at(0.0, -0.026, 0.71 * l);
             right = rifle_grip;
             left = at(0.0, -0.058, 0.25 * l + 0.04);
@@ -479,8 +502,9 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
                     la = u;
                     muzzle = 0.44;
                 }
-                "Sten" | "M3 Grease Gun" => {
-                    let sten = name == "Sten";
+                "Sten" | "Sten Mk V" | "M3 Grease Gun" | "PPS-43" => {
+                    let sten = name.starts_with("Sten");
+                    let (mk5, pps) = (name == "Sten Mk V", name == "PPS-43");
                     let rad = if sten { 0.0185 } else { 0.024 };
                     tube(g, -0.030, -0.14, if sten { 0.24 } else { 0.16 }, rad, STEEL);
                     tube(g, -0.030, 0.16, if sten { 0.30 } else { 0.22 }, rad * 0.75, BLUED);
@@ -491,6 +515,18 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
                         g.obox(at(-0.030, -0.030, 0.13), ax, [0.016, 0.014, 0.024], STEEL);
                         ly = -0.055;
                         lz = 0.24;
+                    } else if pps {
+                        // Camisa con ranuras y cargador curvo
+                        part(g, m::GUN, 0.0, &[(0.13, -0.052), (0.385, -0.048), (0.395, -0.012), (0.13, -0.012)], 0.0185, 0.006, STEEL);
+                        for k in 0..4 {
+                            for s in [-1.0f32, 1.0] {
+                                g.set(m::GUN).obox(at(s * 0.0186, -0.030, 0.19 + k as f32 * 0.052), ax, [0.0008, 0.0085, 0.017], [0.06, 0.06, 0.07, 1.0]);
+                            }
+                        }
+                        part(g, m::GUN, 0.0, &[(0.075, -0.045), (0.085, -0.14), (0.108, -0.225), (0.145, -0.215), (0.122, -0.135), (0.116, -0.045)], 0.012, 0.002, BLUED);
+                        ly = -0.125;
+                        lz = 0.105;
+                        la = u;
                     } else {
                         part(g, m::GUN, 0.0, &rect(0.075, 0.112, -0.235, -0.045), 0.012, 0.002, BLUED);
                         ly = -0.130;
@@ -498,11 +534,17 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
                         la = u;
                     }
                     part(g, m::GUN, 0.0, &[(-0.055, -0.045), (0.05, -0.045), (0.05, -0.062), (-0.055, -0.066)], 0.012, 0.002, STEEL);
-                    grip(g, -0.035, -0.062, STEEL);
-                    for y in [-0.045f32, -0.11] {
-                        g.set(m::GUN).cylinder(at(0.0, y, -0.13), at(0.0, y - 0.01, -0.35), 0.005, 0.005, 6, STEEL, false);
+                    if mk5 {
+                        // El Mk V lleva culata y empuñadura de madera
+                        butt(g, WOODS);
+                        grip(g, -0.035, -0.062, WOODS);
+                    } else {
+                        grip(g, -0.035, -0.062, if pps { DARK_WOOD } else { STEEL });
+                        for y in [-0.045f32, -0.11] {
+                            g.set(m::GUN).cylinder(at(0.0, y, -0.13), at(0.0, y - 0.01, -0.35), 0.005, 0.005, 6, STEEL, false);
+                        }
+                        part(g, m::GUN, 0.0, &rect(-0.355, -0.345, -0.145, -0.035), 0.015, 0.002, STEEL);
                     }
-                    part(g, m::GUN, 0.0, &rect(-0.355, -0.345, -0.145, -0.035), 0.015, 0.002, STEEL);
                     ring(g, -0.10);
                     g.obox(at(0.0, -0.011, -0.10), ax, [0.006, 0.006, 0.003], STEEL);
                     front(g, -0.021, 0.36, false);
@@ -590,6 +632,7 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
                     muzzle = 0.73;
                 }
                 _ => {
+                    assert!(def.kind == K::Mounted, "el arma {name} no tiene modelo");
                     // Ametralladoras pesadas: cajón, camisa y cinta
                     let water = name == "Vickers" || name == "Maxim";
                     part(g, m::GUN, 0.0, &[(-0.16, -0.125), (0.22, -0.125), (0.22, -0.030), (-0.14, -0.030), (-0.16, -0.045)], 0.042, 0.005, STEEL);
@@ -729,18 +772,21 @@ pub fn viewmodel(g: &mut Geo, eye: V3, fwd: V3, right: V3, up: V3, v: &ViewParam
     let (r, u) = ((r0 * roll.cos() + u0 * roll.sin()).norm(), (u0 * roll.cos() - r0 * roll.sin()).norm());
     let base = eye + right * off.x + up * off.y + fwd * off.z;
     let held = gun_model(g, v.gun, base, [r, u, f]);
-    let pal = palette(v.nation);
+    let nat = v.nation;
     let two = kind == K::Mounted;
-    let wr = hand(g, held.right, held.right_axis, -f * 0.75 - u * 0.55 + r * 0.45, false, 1.0, &pal);
-    let wl = hand(g, held.left, held.left_axis, if two { -f * 0.75 - u * 0.55 - r * 0.45 } else { -f * 0.55 - u * 0.75 - r * 0.55 }, true, 1.0, &pal);
+    // Con pistola, los brazos bajan más para no tapar la vista
+    let pistol = matches!(kind, K::Pistol | K::Melee);
+    let low = if pistol { 0.20 } else { 0.0 };
+    let to_r = eye + right * 0.27 - up * (0.42 + low) - fwd * (0.12 - low);
+    let to_l = eye - right * 0.24 - up * (0.42 + low) + fwd * (0.05 + low);
+    let wr = hand(g, nat, held.right, held.right_axis, if pistol { -f + r * 0.30 } else { -f * 0.75 - u * 0.55 + r * 0.45 }, false);
+    let wl = hand(g, nat, held.left, held.left_axis, if pistol { -f - r * 0.55 } else if two { -f * 0.75 - u * 0.55 - r * 0.45 } else { -f * 0.55 - u * 0.75 - r * 0.55 }, true);
     // Antebrazos hasta fuera del encuadre
-    // (con pistola, los brazos bajan más para no tapar la vista)
-    let low = if matches!(kind, K::Pistol | K::Melee) { 0.30 } else { 0.0 };
-    for (w, to) in [(wr, eye + right * 0.27 - up * (0.42 + low) - fwd * (0.12 - low)), (wl, eye - right * 0.24 - up * (0.42 + low) + fwd * (0.05 + low))] {
+    for (w, to) in [(wr, to_r), (wl, to_l)] {
         let d = (to - w).norm();
-        let elbow = w + d * 0.27;
-        place(g, FOREARM, elbow, limb_axes(w - elbow, up), v3(1.12, 1.12, 1.12), &pal, 1.0);
-        place(g, UPPER_ARM, elbow, limb_axes(d, up), v3(1.0, 1.3, 1.0), &pal, 1.0);
+        let ax = swing([right, up, fwd], -d);
+        let s = if pistol { 0.78 } else { 1.1 };
+        limb(g, nat, ARM, w + d * ((0.25 + ELBOW) * s), ax, ax, ELBOW, 1.0, s, false);
     }
     held.tip
 }
@@ -773,12 +819,13 @@ mod tests {
 
     #[test]
     fn todas_las_armas_y_naciones() {
-        assert_eq!(pieces().len(), HAND + 1);
+        assert!(pieces().iter().all(|p| p.len() > HAND));
+        assert!(pieces()[na::US as usize].len() > EXTRA && pieces()[na::RU as usize].len() > EXTRA);
         let mut g = Geo::new();
         for idx in 0..crate::sim::GUNS.len() as u8 {
             for nation in [na::US, na::UK, na::RU, na::DE, na::ZOMBIE] {
                 g.clear();
-                let look = SoldierLook { nation, gun: idx, crouch: 0.5, pitch: 0.3, has_flag: None };
+                let look = SoldierLook { nation, gun: idx, crouch: 0.5, pitch: 0.3, has_flag: None, aim: 0.5, variant: idx };
                 soldier(&mut g, V3::ZERO, 0.4, None, 1.0, 1.0, &look);
                 for v in &g.v {
                     assert!(v.p.len().is_finite() && v.p.len() < 3.0, "arma {idx}: vértice en {:?}", v.p);
@@ -786,5 +833,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn veinte_soldados_se_montan_a_tiempo() {
+        let mut g = Geo::new();
+        let t = std::time::Instant::now();
+        for _ in 0..50 {
+            g.clear();
+            for k in 0..20u8 {
+                let look = SoldierLook { nation: k % 4, gun: k % 8, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 0.0, variant: k };
+                soldier(&mut g, V3::ZERO, 0.4, None, 1.0, 1.0, &look);
+            }
+        }
+        let ms = t.elapsed().as_secs_f32() * 1000.0 / 50.0;
+        println!("20 soldados: {ms:.2} ms, {} triángulos", g.i.len() / 3);
+        // Sin optimizar va mucho más lento; el límite es para la versión que se publica
+        assert!(cfg!(debug_assertions) || ms < 12.0, "montar los soldados tarda {ms} ms");
     }
 }

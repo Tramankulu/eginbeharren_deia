@@ -396,13 +396,14 @@ fn load_world_material(town: &render::Town, depth_test: bool, opaque: bool) -> M
                 UniformDesc::new("Time", UniformType::Float1),
                 UniformDesc::new("SunProj", UniformType::Mat4),
             ],
-            textures: render::DYNAMIC.iter().map(|&k| render::TEXTURES[k].to_string()).collect(),
+            textures: render::DYNAMIC.iter().map(|&k| render::TEXTURES[k]).chain([render::SOLDIER]).map(String::from).collect(),
         },
     )
     .unwrap_or_else(|e| panic!("No se pudo compilar el sombreador: {e:?}"));
     for k in render::DYNAMIC {
         m.set_texture(render::TEXTURES[k], town.textures[k].clone());
     }
+    m.set_texture(render::SOLDIER, town.soldier.clone());
     m.set_uniform("SunProj", town.sun_proj);
     m
 }
@@ -974,6 +975,8 @@ struct App {
     walk: HashMap<u8, (V3, f32)>,
     fired: HashMap<u8, f32>,
     flash: HashMap<u8, f32>,
+    /// Cuánto tiene encarada el arma cada soldado (0..1)
+    aim: HashMap<u8, f32>,
     my_death: Option<(V3, f32, f32)>,
     killed_by: Option<String>,
     killer_id: Option<u8>,
@@ -998,6 +1001,7 @@ struct App {
     clock: f32,
     /// Paso del modo de capturas (0 = desactivado o sin cámara impuesta).
     demo_step: usize,
+    demo_view: usize,
     /// Arma que se enseña en las capturas: (índice, apuntando)
     demo_gun: Option<(u8, f32)>,
     /// Suavizado de la cámara en los escalones: (altura anterior, retraso)
@@ -1041,6 +1045,7 @@ impl App {
             walk: HashMap::new(),
             fired: HashMap::new(),
             flash: HashMap::new(),
+            aim: HashMap::new(),
             my_death: None,
             killed_by: None,
             killer_id: None,
@@ -1058,6 +1063,7 @@ impl App {
             rng: Rng::new((get_time() * 1e6) as u64 ^ 0xF44),
             clock: 0.0,
             demo_step: 0,
+            demo_view: 0,
             demo_gun: None,
             stair: (0.0, 0.0),
         }
@@ -1847,6 +1853,10 @@ impl App {
             if p.alive {
                 self.corpses.retain(|k| k.id != p.id);
             }
+            // Encara el arma al apuntar o al disparar; si no, la lleva baja
+            let up = p.ads || p.mounted != NO_TURRET || self.flash.get(&p.id).is_some_and(|t| *t > -1.2);
+            let a = self.aim.entry(p.id).or_insert(0.0);
+            *a = (*a + if up { dt * 9.0 } else { -dt * 3.0 }).clamp(0.0, 1.0);
             let e = self.walk.entry(p.id).or_insert((p.pos, 0.0));
             e.1 += e.0.dist_flat(p.pos) * 2.6;
             e.0 = p.pos;
@@ -2064,6 +2074,8 @@ impl App {
                 crouch: p.crouch,
                 pitch: p.pitch,
                 has_flag: if p.has_flag { flag_of(p.id) } else { None },
+                aim: self.aim.get(&p.id).copied().unwrap_or(0.0),
+                variant: p.id,
             };
             let walk = self.walk.get(&p.id).map(|w| w.1).unwrap_or(0.0);
             let sun = sun_vis(&self.world, p.pos + V3::UP * 1.2);
@@ -2090,7 +2102,7 @@ impl App {
             }
         }
         for k in &self.corpses {
-            let look = SoldierLook { nation: k.nation, gun: k.gun, crouch: 0.0, pitch: 0.0, has_flag: None };
+            let look = SoldierLook { nation: k.nation, gun: k.gun, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k.id };
             let sun = sun_vis(&self.world, k.pos + V3::UP * 0.4);
             let pose = arte::SoldierPose { pos: k.pos, yaw: k.yaw, pitch: 0.0, moving: 0.0, sprint: false, crouch: 0.0, time: 0.0, dead: Some(k.t), sun };
             if k.nation == nation::ZOMBIE || !self.r.art.draw_soldier(k.side, false, &pose) {
@@ -2098,19 +2110,32 @@ impl App {
             }
         }
         if self.demo_step == 8 {
-            // Fila de modelos para revisar el diseño de los soldados
-            let poses: [(u8, bool, f32, f32, f32); 5] = [(0, false, 0.0, 0.0, 0.0), (0, false, 0.0, 1.0, 1.2), (1, true, 0.0, 0.0, 0.0), (1, false, 1.0, 0.0, 0.0), (0, true, 0.0, 0.0, -0.4)];
-            for (k, (side, smg, crouch, moving, pitch)) in poses.iter().enumerate() {
-                let pos = v3(-2.2 + k as f32 * 1.1, 0.0, 30.0);
-                let nat = [nation::US, nation::UK, nation::DE, nation::RU, nation::ZOMBIE][k];
-                let g = if *smg { deia::sim::nation_gun(nat.min(3), GunKind::Smg) } else { deia::sim::nation_gun(nat.min(3), GunKind::Rifle) };
-                let look = SoldierLook { nation: nat, gun: g, crouch: *crouch, pitch: *pitch, has_flag: None };
-                let sun = sun_vis(&self.world, pos + V3::UP * 1.2);
-                let yaw = -std::f32::consts::FRAC_PI_2 - 0.35 + k as f32 * 0.15;
-                let pose = arte::SoldierPose { pos, yaw, pitch: *pitch, moving: *moving, sprint: false, crouch: *crouch, time: self.clock + k as f32, dead: None, sun };
-                if !self.r.art.draw_soldier(*side, *smg, &pose) {
-                    figura::soldier(&mut dg, pos, yaw, None, 0.9, *moving, &look);
+            // Fila de modelos para revisar el diseño: de frente, de espaldas, caras y posturas
+            let view = self.demo_view;
+            // …y todas las armas de perfil
+            for k in 0..if view >= 4 { 18u8 } else { 0 } {
+                let id = k + 18 * (view as u8 - 4);
+                if (id as usize) < deia::sim::GUNS.len() {
+                    let at = v3(1.45 - (k % 3) as f32 * 1.2, 2.2 - (k / 3) as f32 * 0.34, 29.0);
+                    figura::gun_model(&mut dg, id, at, [-V3::Z, V3::UP, -V3::X]);
                 }
+            }
+            for k in 0..if view < 4 { 5u8 } else { 0 } {
+                let pos = v3(-1.8 + k as f32 * 0.9, 0.0, 30.0);
+                let nat = [nation::US, nation::UK, nation::DE, nation::RU, nation::ZOMBIE][k as usize];
+                let pose = if view == 3 { k } else { 0 };
+                let kind = if k % 2 == 0 { GunKind::Smg } else { GunKind::Rifle };
+                let look = SoldierLook {
+                    nation: nat,
+                    gun: deia::sim::nation_gun(nat.min(3), kind),
+                    crouch: (pose == 3) as u8 as f32,
+                    pitch: 0.0,
+                    has_flag: None,
+                    aim: (pose == 0 && view == 3 || pose >= 2) as u8 as f32,
+                    variant: (view < 3) as u8,
+                };
+                let yaw = if view == 1 { 1.9 } else { -1.15 } + if view == 3 { 0.8 } else { 0.0 };
+                figura::soldier(&mut dg, pos, yaw, None, 0.9, (pose == 1) as u8 as f32, &look);
                 pg.blob_shadow(pos, 0.55, 0.35);
             }
         }
@@ -2894,8 +2919,9 @@ impl App {
             }
             hover && click
         };
-        let kind_name = |k: GunKind| match k {
-            GunKind::Rifle => "fusil de cerrojo",
+        let kind_name = |d: &deia::sim::GunDef| match d.kind {
+            GunKind::Rifle if d.name != "M1 Garand" => "fusil de cerrojo",
+            GunKind::Rifle => "semiautomático",
             GunKind::Semi => "semiautomático",
             GunKind::Smg => "subfusil",
             GunKind::Support => "ametralladora ligera",
@@ -2906,7 +2932,7 @@ impl App {
         for (k, &g) in primaries.iter().enumerate() {
             let d = gun(g);
             let r = Rect::new(cols[0], top + 10.0 + k as f32 * row, col_w, row - 6.0);
-            if item(r, g == cur[0], d.name, &format!("{} · cargador {}", kind_name(d.kind), d.mag)) {
+            if item(r, g == cur[0], d.name, &format!("{} · cargador {}", kind_name(d), d.mag)) {
                 self.settings.primary = g;
                 // La clase sigue al arma (decide las granadas)
                 self.settings.class = CLASSES.iter().position(|c| c.kinds.contains(&d.kind)).unwrap_or(0) as u8;
@@ -2918,7 +2944,7 @@ impl App {
         for (k, &g) in secondaries.iter().enumerate() {
             let d = gun(g);
             let r = Rect::new(cols[1], top + 10.0 + k as f32 * row, col_w, row - 6.0);
-            if item(r, g == cur[1], d.name, &format!("{} · cargador {}", kind_name(d.kind), d.mag)) {
+            if item(r, g == cur[1], d.name, &format!("{} · cargador {}", kind_name(d), d.mag)) {
                 self.settings.secondary = g;
             }
         }
@@ -3288,7 +3314,9 @@ impl App {
             }
             6 => look(v3(-30.0, 13.0, -30.0), v3(2.0, 6.0, 20.0), 72.0),
             7 => look(v3(-14.0, 1.8, 26.0), v3(3.0, 9.0, 44.0), 75.0),
-            8 => look(v3(0.0, 1.45, 27.4), v3(0.0, 1.12, 30.0), 62.0),
+            8 if self.demo_view >= 4 => look(v3(0.0, 1.3, 26.4), v3(0.0, 1.3, 30.0), 47.0),
+            8 if self.demo_view == 2 => look(v3(0.0, 1.6, 28.4), v3(0.0, 1.55, 30.0), 40.0),
+            8 => look(v3(0.0, 1.35, 27.0), v3(0.0, 0.95, 30.0), 47.0),
             9 => look(v3(-1.0, 1.7, 22.5), v3(5.6, 1.4, 29.5), 62.0),
             10 => look(v3(3.0, 1.7, 14.0), v3(-6.0, 3.0, 6.0), 65.0),
             12 => look(v3(-0.6, 1.8, -31.8), v3(-3.1, 1.1, -28.4), 60.0),
@@ -3339,11 +3367,22 @@ impl App {
             }
             1 => {
                 if demo.t > 6.0 {
-                    demo.step = 2;
+                    demo.step = if std::env::var_os("DEIA_SOLDADOS").is_some() { 8 } else { 2 };
                     demo.t = 0.0;
                 }
             }
-            2 | 3 | 4 | 6 | 7 | 8 | 9 | 10 => {
+            8 => {
+                if demo.t > 0.2 {
+                    shot(&format!("modelos_{}", self.demo_view), &demo.dir);
+                    self.demo_view += 1;
+                    demo.t = 0.0;
+                    if self.demo_view == if std::env::var_os("DEIA_SOLDADOS").is_some() { 6 } else { 4 } {
+                        // Con DEIA_SOLDADOS solo se revisan los soldados
+                        demo.step = if std::env::var_os("DEIA_SOLDADOS").is_some() { 13 + 2 * 19 } else { 9 };
+                    }
+                }
+            }
+            2 | 3 | 4 | 6 | 7 | 9 | 10 => {
                 if demo.t > 0.4 {
                     let name = ["", "", "pueblo", "puente", "soldados", "", "tejados", "iglesia", "modelos", "tanque", "detalle"][demo.step];
                     shot(name, &demo.dir);

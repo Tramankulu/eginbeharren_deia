@@ -82,6 +82,7 @@ uniform sampler2D Wood;
 uniform sampler2D Atlas;
 uniform sampler2D Sky;
 uniform sampler2D Shadow;
+uniform sampler2D Soldier;
 uniform vec3 SunDir;
 uniform vec3 CamPos;
 uniform float Time;
@@ -230,6 +231,15 @@ void main() {
         vec4 t = texture2D(Atlas, uv);
         if (t.a < 0.5) discard;
         base *= t.rgb;
+    } else if (mat > 17.5) {
+        base = texture2D(Soldier, vec2(info.x, nrm.w)).rgb;
+        ao = 0.9;
+        if (color.g > 0.5) {
+            // Zombi: carne verdosa, ropa podrida y sangre seca
+            float l = dot(base, vec3(0.35, 0.5, 0.15));
+            base = mix(base, l * vec3(0.98, 1.06, 0.78), 0.72);
+            base = mix(base, vec3(0.33, 0.12, 0.09), 0.85 * smoothstep(0.76, 0.78, noise(vec3(nrm.w, info.x, 0.3) * 90.0)));
+        }
     } else if (mat > 16.5) {
         base *= texture2D(Wood, vec2(nrm.w, info.x)).rgb * 1.25;
         ao = 0.9;
@@ -250,10 +260,12 @@ void main() {
     float ndl = dot(n, SunDir);
     if (mat > 13.5 && mat < 14.5) ndl = ndl * 0.6 + 0.35;
     float band = smoothstep(0.02, 0.14, ndl) * (0.80 + 0.20 * smoothstep(0.35, 0.5, ndl));
-    float direct = band * (mat > 16.5 ? 1.0 : nrm.w);
+    float direct = band * (mat > 17.5 ? color.r : mat > 16.5 ? 1.0 : nrm.w);
     if (direct > 0.0) direct *= shadow(p, n);
     vec3 sun = vec3(1.12, 1.02, 0.89);
     vec3 shade = mix(vec3(0.50, 0.46, 0.50), vec3(0.56, 0.56, 0.67), 0.5 + 0.5 * n.y);
+    // Los soldados se leen bien también a la sombra
+    if (mat > 17.5) shade *= 1.2;
     // Rincones: la oclusión se oscurece en dos escalones
     float occ = 0.62 + 0.38 * smoothstep(0.3, 0.85, ao);
     vec3 c = base * mix(shade * occ, sun, direct);
@@ -261,7 +273,7 @@ void main() {
 
     float d = length(v);
     vec3 vd = v / max(d, 0.001);
-    if (mat > 10.5 && mat < 11.5 || mat > 15.5) {
+    if (mat > 10.5 && mat < 11.5 || mat > 15.5 && mat < 17.5) {
         float k = mat > 16.5 ? 0.35 : 1.0;
         vec3 h = normalize(SunDir - vd);
         c += vec3(0.9, 0.88, 0.82) * smoothstep(0.90, 0.93, dot(n, h)) * 0.22 * k * (0.35 + 0.65 * direct);
