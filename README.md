@@ -128,6 +128,8 @@ nación) y ventaja. Si aún no has combatido desde que apareciste, el cambio es 
 | Apoyo | BAR | Bren | DP-28 | FG 42 |
 | Francotirador | Springfield con mira | Lee-Enfield con mira | Mosin-Nagant con mira | Kar98k con mira |
 | Pistola | Colt M1911 | Webley | Tokarev TT-33 · Nagant M1895 | Luger P08 · Walther P38 |
+| Escopeta | Winchester M1897 | Winchester M1897 | Winchester M1897 | Winchester M1897 |
+| Lanzacohetes | Bazooka M1 | PIAT | Panzerfaust | Panzerschreck |
 | Ametralladora montada | M1919 Browning | Vickers | Maxim | MG42 |
 
 **Ametralladoras montadas:** en los nidos tras los sacos terreros de cada bando. Acércate y pulsa

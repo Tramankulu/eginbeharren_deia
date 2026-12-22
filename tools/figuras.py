@@ -20,7 +20,7 @@ from skimage.measure import marching_cubes
 import fast_simplification
 
 RAIZ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets")
-LADO = 1536  # píxeles del cuadrante de cada ejército
+LADO = 1792  # píxeles del cuadrante de cada ejército
 NACIONES = ["us", "uk", "ru", "de"]  # mismo orden que sim::nation
 
 rng = np.random.default_rng(7)
@@ -233,12 +233,17 @@ def letras(txt, x, y, alto):
 
 
 # ---------------------------------------------------------------- Torso
-def torso(nac):
+def torso(nac, abrigo=False):
     ruso, britanico, aleman, yanqui = nac == "ru", nac == "uk", nac == "de", nac == "us"
     bajo = {"us": -0.17, "uk": -0.10, "ru": -0.23, "de": -0.23}[nac]
     ys = [bajo - 0.02, -0.10, 0.0, 0.055, 0.12, 0.24, 0.36, 0.46, 0.515, 0.545]
     ax = [0.205, 0.196, 0.178, 0.166, 0.184, 0.204, 0.212, 0.182, 0.120, 0.080]
     az = [0.158, 0.150, 0.134, 0.126, 0.142, 0.152, 0.150, 0.124, 0.092, 0.070]
+    if abrigo:
+        # Abrigo hasta la rodilla, con vuelo
+        bajo = -0.60
+        ys = [bajo - 0.02, -0.36] + ys[1:]
+        ax, az = [0.268, 0.236] + ax[1:], [0.232, 0.196] + az[1:]
     if britanico:
         ax[0:2], az[0:2] = [0.176, 0.178], [0.138, 0.140]
     cuerpo = lambda p, k=0.0: seccion(p, ys, np.array(ax) + k, np.array(az) + k)
@@ -314,9 +319,9 @@ def torso(nac):
     if not yanqui:
         P.append(Parte(lambda p: caja(p, (0, 0.055, 0.139), (0.024, 0.020, 0.010), 0.004), "metal"))
     # Faldones con bolsillos abultados
-    if aleman or yanqui:
+    if (aleman or yanqui) and not abrigo:
         P.append(Parte(lambda p: np.maximum(cuerpo(p, 0.013), caja(q(p), (0.125, -0.085, 0.13), (0.055, 0.060, 0.12), 0.012)), "guerrera", tela))
-    if aleman or yanqui or ruso:
+    if (aleman or yanqui or ruso) and not abrigo:
         P.append(Parte(lambda p: np.maximum(cuerpo(p, 0.009), caja(q(p), (0.100, 0.315, 0.13), (0.050, 0.052, 0.09), 0.012)), "guerrera", tela))
 
     def pinta(L, p, n, reg, pal):
@@ -325,8 +330,8 @@ def torso(nac):
         del_ = paso(0.05, 0.2, n[:, 2])
         g = (reg == "guerrera").astype(np.float32)
         # Escote en V con la camisa y las solapas
-        if not ruso:
-            v = 0.40 if yanqui else 0.425 if aleman else 0.44
+        if not ruso or abrigo:
+            v = 0.40 if yanqui else 0.425 if aleman or abrigo else 0.44
             m = g * del_ * (y > v - 0.01)
             borde = ax_ - (y - v) * 0.36
             L.pinta(dentro(borde) * m, pal["camisa"])
@@ -344,7 +349,7 @@ def torso(nac):
             L.linea(trazo(ax_ - 0.017) * m)
             L.linea(trazo(y - 0.262) * m * (ax_ < 0.017))
         # Cierre y botones
-        for by in np.arange(bajo + 0.08, 0.42, 0.072 if not ruso else 0.06):
+        for by in np.arange(max(bajo, -0.30) + 0.08, 0.42, 0.072 if not ruso else 0.06):
             if abs(by - 0.055) < 0.05 or britanico:
                 continue
             d = np.hypot(x - (0.0 if ruso else 0.012), y - by)
@@ -354,7 +359,17 @@ def torso(nac):
         # Costuras de los hombros y del costado, y canesú de la espalda
         L.linea(trazo(z - 0.0, 0.0010) * g * (ax_ > 0.10) * (y < 0.36) * 0.8)
         L.linea(trazo(x, 0.0012) * g * paso(0.2, 0.4, -n[:, 2]) * (y < 0.42))
-        if not britanico:
+        if abrigo:
+            # Abertura de la espalda, pliegues que caen y bolsillos de tapeta
+            L.linea(trazo(np.abs(x) - 0.004, 0.0012) * g * (z < 0) * (y < -0.05))
+            th = np.arctan2(x, z)
+            n2 = ruido(V(np.sin(th) * 3.4, y * 1.2, np.cos(th) * 3.4))
+            L.tono((1 - paso(0.05, 0.09, np.abs(2 * n2 - 1))) * g * paso(-0.02, -0.12, y), 0.72)
+            for hx in (0.135,):
+                d = rect(ax_, y - 0.25 * (ax_ - hx), hx, -0.10, 0.052, 0.020, 0.006)
+                L.linea(trazo(d) * g * del_)
+                L.tono(dentro(np.abs(d - 0.004) - 0.004) * (y < -0.10) * g * del_, 0.74)
+        elif not britanico:
             tapa = dict(tapa=0.36, col=pal["metal"] * 0.8 if aleman else pal["guerrera"] * 0.6)
             bolsillo(L, ax_, y, g * del_, 0.100, 0.315, 0.049, 0.051, **tapa)
             if aleman:
@@ -427,7 +442,7 @@ def torso(nac):
         L.linea(trazo(rect(x, y, 0, 0.055, 0.017, 0.013, 0.003), 0.0010) * mt)
         manchas(L, p, g)
         manchas(L, p, 1 - g, 1.25, 0.8, 0.7)
-    return P, pinta, (-0.31, bajo - 0.04, -0.22), (0.31, 0.62, 0.23), 2300, 1.0
+    return P, pinta, (-0.31, bajo - 0.04, -0.22 - 0.03 * abrigo), (0.31, 0.62, 0.23 + 0.02 * abrigo), 2700 if abrigo else 2300, 0.85 if abrigo else 1.0
 
 
 # ---------------------------------------------------------------- Equipo a la espalda
@@ -939,7 +954,7 @@ def ejercito(nac):
     pal = PAL[nac]
     piezas = [torso(nac), equipo(nac), cabeza(nac), casco(nac), pierna(nac), bota(nac), brazo(nac), mano(nac)]
     piezas.append(cabeza(nac, True))
-    piezas += {"ru": lambda: [casco(nac, "ushanka"), casco(nac, "pilotka")], "us": lambda: [parche(nac)]}.get(nac, list)()
+    piezas += {"ru": lambda: [casco(nac, "ushanka"), casco(nac, "pilotka"), torso(nac, True)], "de": lambda: [torso(nac, True)], "us": lambda: [parche(nac)]}.get(nac, list)()
     at = xatlas.Atlas()
     mallas = []
     for P, pinta, lo, hi, caras, dens in piezas:

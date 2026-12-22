@@ -63,6 +63,15 @@ const EXTRA: usize = 9;
 /// Gorra pilotka (URSS)
 const PILOTKA: usize = 10;
 
+/// Torso con abrigo largo, en los ejércitos que lo llevan.
+fn coat(nat: u8) -> Option<usize> {
+    match nat {
+        na::RU => Some(11),
+        na::DE | na::ZOMBIE => Some(9),
+        _ => None,
+    }
+}
+
 /// Largo del muslo y del brazo: donde dobla la rodilla o el codo
 const KNEE: f32 = 0.44;
 const ELBOW: f32 = 0.29;
@@ -73,8 +82,8 @@ fn put(g: &mut Geo, nat: u8, piece: usize, left: bool, f: impl Fn(V3, V3) -> (V3
     let Some(p) = pieces()[if zombie { na::DE } else { nat.min(3) } as usize].get(piece) else { return };
     let base = g.v.len() as u32;
     // Donde cambia el número hay contorno de tinta; la manga nace del hombro sin él
-    const ID: [f32; 11] = [0.15, 0.45, 0.70, 0.95, 0.60, 0.85, 0.38, 0.68, 0.70, 0.95, 0.95];
-    let id = ID[piece] + if left { 0.13 } else { 0.0 };
+    const ID: [f32; 12] = [0.15, 0.45, 0.70, 0.95, 0.60, 0.85, 0.38, 0.68, 0.70, 0.95, 0.95, 0.15];
+    let id = if coat(nat) == Some(piece) { ID[TORSO] } else { ID[piece] } + if left { 0.13 } else { 0.0 };
     for &(q, n, uv) in &p.v {
         let (p, n) = f(q, n);
         let id = if piece == ARM { lerp(ID[TORSO], id, ((-q.y - 0.03) * 9.0).clamp(0.0, 1.0)) } else { id };
@@ -137,6 +146,8 @@ pub struct SoldierLook {
     pub aim: f32,
     /// Distingue a unos soldados de otros (gorro, gorra o casco)
     pub variant: u8,
+    /// Avance del culatazo (0..1; 0 = sin culatazo)
+    pub melee: f32,
     /// Grita (al disparar)
     pub shout: bool,
 }
@@ -164,6 +175,7 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
 
     // Piernas: muslo, pantorrilla y bota
     let dir = |a: f32| (f * a.sin() - u * a.cos()).norm();
+    let mut legs = [(V3::ZERO, [V3::ZERO; 3]); 2];
     for (sx, phase) in [(-1.0f32, 0.0f32), (1.0, PI)] {
         let step = (walk + phase).sin();
         // De rodillas: una pierna delante y la otra apoyada detrás
@@ -178,6 +190,7 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
         let ankle = knee + sd * 0.40;
         // El bolsillo y los cordones, hacia fuera
         let a = swing([r * sx, u, f], td);
+        legs[(sx > 0.0) as usize] = (hip, [a[0] * sx, a[1], a[2]]);
         limb(g, nat, LEG, hip, a, swing(a, sd), KNEE, 1.0, 1.0, sx < 0.0);
         let toe = if dead { 0.5 } else { lerp((-(thigh - bend) * 0.75).clamp(-0.6, 0.3), if sx < 0.0 { 0.0 } else { -1.1 }, crouch) };
         let bf = (f * toe.cos() + u * toe.sin() + r * (sx * 0.12)).norm();
@@ -193,7 +206,25 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
     let (tr, tf) = ((r * twist.cos() - tf * twist.sin()).norm(), (tf * twist.cos() + r * twist.sin()).norm());
     let tax = [tr, tu, tf];
     let on = |x: f32, y: f32, z: f32| hips + tr * x + tu * y + tf * z;
-    place(g, nat, TORSO, hips, tax, 1.0);
+    match coat(nat).filter(|_| look.variant % 3 == 2) {
+        // Los faldones del abrigo siguen a los muslos, cada lado al suyo
+        Some(piece) => {
+            let turn = |a: &[V3; 3], q: V3| a[0] * q.x + a[1] * q.y + a[2] * q.z;
+            let ease = |x: f32| { let x = x.clamp(0.0, 1.0); x * x * (3.0 - 2.0 * x) };
+            put(g, nat, piece, false, |q, n| {
+                let side = ease(q.x / 0.22 + 0.5);
+                let low = ease(-q.y / 0.20);
+                let by = |k: usize| {
+                    let (hip, a) = &legs[k];
+                    (*hip + turn(a, q - v3(if k == 1 { 0.095 } else { -0.095 }, 0.0, 0.0)), turn(a, n))
+                };
+                let ((pl, nl), (pr, nr)) = (by(0), by(1));
+                let (p0, n0) = (hips + turn(&tax, q), turn(&tax, n));
+                (p0.lerp(pl.lerp(pr, side), low), n0.lerp(nl.lerp(nr, side), low).norm())
+            });
+        }
+        None => place(g, nat, TORSO, hips, tax, 1.0),
+    }
     if !zombie {
         place(g, nat, PACK, hips, tax, 1.0);
     }
@@ -225,11 +256,14 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
         let kind = gun(look.gun).kind;
         let up_base = neck + u * 0.03 + if kind == K::Pistol { r * 0.05 + pf * 0.42 } else { r * 0.09 + pf * 0.32 - pu * 0.01 };
         // Sin apuntar, el arma cruza el pecho con la boca baja
-        let k = look.aim.clamp(0.0, 1.0);
+        let k = if kind == K::Rocket { 1.0 } else { look.aim.clamp(0.0, 1.0) };
         let k = k * k * (3.0 - 2.0 * k);
         let (low, low_f) = if kind == K::Pistol { (on(0.10, 0.20, 0.36), f * 0.85 - u * 0.5 - r * 0.15) } else { (on(0.07, 0.24, 0.27), f * 0.72 - u * 0.36 - r * 0.62) };
         let base = low.lerp(up_base, k);
-        let pf = low_f.norm().lerp(pf, k).norm();
+        // Culatazo: el arma gira y la culata sale por delante
+        let mk = (look.melee * PI).sin();
+        let base = base.lerp(on(0.10, 0.50, 0.30), mk);
+        let pf = low_f.norm().lerp(pf, k).norm().lerp((u * 0.75 - r * 0.75 - f * 0.55).norm(), mk).norm();
         let gr = pf.cross(u).norm();
         let gax = [gr, gr.cross(pf).norm(), pf];
         let mut held = gun_model(g, look.gun, base, gax);
@@ -736,6 +770,111 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
             left = at(0.0, ly, lz);
             left_axis = la;
         }
+        K::Shotgun => {
+            // Winchester M1897: martillo a la vista, camisa perforada y corredera de madera
+            part(g, m::GUNWOOD, 0.0, &[(-0.44, -0.055), (-0.445, -0.175), (-0.30, -0.147), (-0.155, -0.102), (-0.09, -0.092), (-0.08, -0.046), (-0.16, -0.057)], 0.0215, 0.009, WOODS);
+            part(g, m::GUN, 0.0, &[(-0.439, -0.053), (-0.449, -0.055), (-0.455, -0.177), (-0.443, -0.177)], 0.0205, 0.003, STEEL);
+            part(g, m::GUN, 0.0, &[(-0.095, -0.086), (0.12, -0.080), (0.12, -0.014), (-0.03, -0.012), (-0.085, -0.040)], 0.0185, 0.004, STEEL);
+            part(g, m::GUN, 0.0, &[(-0.052, -0.030), (-0.070, -0.006), (-0.080, -0.010), (-0.070, -0.040)], 0.0040, 0.001, BLUED);
+            part(g, m::GUN, 0.0186, &rect(0.0, 0.075, -0.052, -0.030), 0.0012, 0.0004, BLUED);
+            tube(g, -0.024, 0.12, 0.62, 0.0100, BLUED);
+            tube(g, -0.022, 0.33, 0.57, 0.0155, STEEL);
+            holes(g, -0.022, 0.0153, 0.35, 0.026, 8);
+            tube(g, -0.054, 0.12, 0.55, 0.0100, BLUED);
+            part(g, m::GUN, 0.0, &rect(0.555, 0.585, -0.068, -0.014), 0.0145, 0.003, BLUED);
+            // Corredera estriada
+            g.set(m::GUNWOOD).cylinder(at(0.0, -0.054, 0.19), at(0.0, -0.054, 0.33), 0.0205, 0.0205, 14, WOODS, true);
+            for k in 0..7 {
+                g.set(m::PLAIN).cylinder(at(0.0, -0.054, 0.203 + k as f32 * 0.018), at(0.0, -0.054, 0.207 + k as f32 * 0.018), 0.0211, 0.0211, 14, [0.24, 0.15, 0.10, 1.0], false);
+            }
+            notch(g, -0.012, 0.05);
+            front(g, -0.012, 0.600, true);
+            guard(g, -0.02, -0.084);
+            strap(g, (-0.34, -0.165), (0.53, -0.066), 0.085);
+            tip = at(0.0, -0.024, 0.625);
+            right = rifle_grip;
+            left = at(0.0, -0.062, 0.26);
+            left_axis = f;
+        }
+        K::Rocket => {
+            // Tubo al hombro: queda a la derecha de la línea de mira
+            const X: f32 = 0.085;
+            const Y: f32 = -0.050;
+            let olive = [0.46, 0.45, 0.25, 1.0];
+            let ring_at = |g: &mut Geo, z0: f32, z1: f32, r0: f32, r1: f32, c: Col| {
+                g.set(m::METAL).cylinder(at(X, Y, z0), at(X, Y, z1), r0, r1, 18, c, true);
+            };
+            let hold = |g: &mut Geo, z: f32| part(g, m::GUNWOOD, X, &[(z + 0.018, Y - 0.030), (z - 0.004, Y - 0.135), (z - 0.038, Y - 0.130), (z - 0.022, Y - 0.030)], 0.0145, 0.006, WOODS);
+            // Mira a la izquierda del tubo
+            let sights = |g: &mut Geo, z0: f32, z1: f32| {
+                ring(g, z0);
+                g.set(m::GUN).obox(at(X * 0.42, -0.020, z0), ax, [X * 0.42, 0.004, 0.005], STEEL);
+                front(g, -0.018, z1, false);
+                g.set(m::GUN).obox(at(X * 0.42, -0.022, z1), ax, [X * 0.42, 0.004, 0.005], STEEL);
+            };
+            let mut z_tip = 0.78;
+            match name {
+                "Bazooka M1" => {
+                    ring_at(g, -0.60, 0.70, 0.033, 0.033, olive);
+                    ring_at(g, 0.70, 0.76, 0.034, 0.054, olive);
+                    ring_at(g, -0.65, -0.60, 0.050, 0.034, olive);
+                    for z in [-0.30f32, 0.02, 0.42] {
+                        ring_at(g, z - 0.010, z + 0.010, 0.037, 0.037, shade(olive, 0.8));
+                    }
+                    hold(g, -0.045);
+                    hold(g, 0.13);
+                    sights(g, 0.0, 0.42);
+                }
+                "PIAT" => {
+                    ring_at(g, -0.30, 0.36, 0.035, 0.035, olive);
+                    ring_at(g, 0.36, 0.56, 0.043, 0.043, olive);
+                    ring_at(g, 0.56, 0.62, 0.043, 0.062, olive);
+                    // Hombrera de lona, guardamonte grande y monopié
+                    part(g, m::PLAIN, X, &[(-0.42, Y - 0.075), (-0.30, Y - 0.040), (-0.30, Y + 0.036), (-0.42, Y + 0.050)], 0.036, 0.012, [0.66, 0.57, 0.38, 1.0]);
+                    for (a, b) in [((0.03, -0.035), (0.03, -0.150)), ((0.03, -0.150), (-0.09, -0.150)), ((-0.09, -0.150), (-0.09, -0.035)), ((-0.03, -0.035), (-0.045, -0.13))] {
+                        g.set(m::GUN).cylinder(at(X, Y + a.1, a.0), at(X, Y + b.1, b.0), 0.0075, 0.0075, 7, STEEL, true);
+                    }
+                    g.cylinder(at(X, Y - 0.03, 0.26), at(X, Y - 0.20, 0.27), 0.007, 0.007, 7, STEEL, true);
+                    g.obox(at(X, Y - 0.20, 0.27), ax, [0.028, 0.004, 0.022], STEEL);
+                    sights(g, 0.0, 0.34);
+                    z_tip = 0.64;
+                }
+                "Panzerfaust" => {
+                    let sand = [0.60, 0.54, 0.34, 1.0];
+                    ring_at(g, -0.36, 0.34, 0.023, 0.023, sand);
+                    ring_at(g, 0.34, 0.42, 0.026, 0.070, sand);
+                    ring_at(g, 0.42, 0.50, 0.071, 0.071, sand);
+                    ring_at(g, 0.50, 0.60, 0.070, 0.018, sand);
+                    ring_at(g, 0.45, 0.465, 0.072, 0.072, [0.55, 0.20, 0.14, 1.0]);
+                    g.set(m::GUN).obox(at(X, Y + 0.030, 0.06), ax, [0.010, 0.008, 0.050], STEEL);
+                    sights(g, 0.0, 0.30);
+                    z_tip = 0.62;
+                }
+                _ => {
+                    // Panzerschreck, con su escudo y la ventanilla
+                    let grey = [0.45, 0.45, 0.37, 1.0];
+                    ring_at(g, -0.62, 0.68, 0.043, 0.043, grey);
+                    for z in [-0.60f32, -0.25, 0.30, 0.66] {
+                        ring_at(g, z - 0.010, z + 0.010, 0.048, 0.048, shade(grey, 0.8));
+                    }
+                    g.set(m::METAL);
+                    g.next_id();
+                    g.auto = false;
+                    for (x0, x1, y0, y1) in [(-0.125f32, -0.065f32, -0.17f32, 0.095f32), (0.050, 0.19, -0.17, 0.095), (-0.065, 0.050, 0.058, 0.095), (-0.065, 0.050, -0.17, -0.040)] {
+                        g.obox(at((x0 + x1) * 0.5, (y0 + y1) * 0.5, 0.20), ax, [(x1 - x0) * 0.5, (y1 - y0) * 0.5, 0.0025], grey);
+                    }
+                    g.auto = true;
+                    hold(g, -0.045);
+                    hold(g, 0.12);
+                    sights(g, 0.0, 0.40);
+                    z_tip = 0.70;
+                }
+            }
+            tip = at(X, Y, z_tip);
+            right = (at(X, Y - 0.085, if name == "Panzerfaust" { -0.10 } else { -0.055 }), u);
+            left = at(X, Y - if name == "Panzerfaust" || name == "PIAT" { 0.040 } else { 0.085 }, 0.12);
+            left_axis = u;
+        }
         K::Pistol | K::Melee => {
             let luger = name.starts_with("Luger");
             let revolver = name == "Webley" || name == "Nagant M1895";
@@ -823,11 +962,8 @@ pub fn viewmodel(g: &mut Geo, eye: V3, fwd: V3, right: V3, up: V3, v: &ViewParam
         _ => (v3(0.125, -0.118, 0.29), v3(0.0, 0.0, 0.25)),
     };
     let mut off = hip.lerp(aim, ads);
-    // Culatazo: el arma sale hacia delante y a la izquierda
     let mk = (v.melee * PI).sin();
-    off.z += mk * 0.25;
-    off.x -= mk * 0.12;
-    off.y += mk * 0.04;
+    off = off.lerp(v3(-0.12, -0.16, 0.56), mk);
     let loose = 1.0 - ads * 0.88;
     off.x += v.bob.sin() * 0.012 * v.moving * loose;
     off.y -= v.bob.cos().abs() * 0.011 * v.moving * loose;
@@ -843,6 +979,9 @@ pub fn viewmodel(g: &mut Geo, eye: V3, fwd: V3, right: V3, up: V3, v: &ViewParam
         yaw -= 0.75;
         pitch -= 0.25;
     }
+    // Culatazo: el cañón se va a la izquierda y la culata cruza por delante
+    yaw -= mk * 1.75;
+    pitch -= mk * 0.45;
     let f = (fwd * (yaw.cos() * pitch.cos()) + right * (yaw.sin() * pitch.cos()) + up * pitch.sin()).norm();
     let r0 = f.cross(up).norm();
     let u0 = r0.cross(f).norm();
@@ -867,6 +1006,19 @@ pub fn viewmodel(g: &mut Geo, eye: V3, fwd: V3, right: V3, up: V3, v: &ViewParam
         limb(g, nat, ARM, w + d * ((0.25 + ELBOW) * s), ax, ax, ELBOW, 1.0, s, false);
     }
     held.tip
+}
+
+/// Cohete en vuelo: cuerpo, ojiva y aletas.
+pub fn rocket(g: &mut Geo, p: V3, dir: V3) {
+    let r = dir.cross(V3::UP).norm();
+    let u = r.cross(dir).norm();
+    g.set(m::METAL);
+    g.cylinder(p - dir * 0.24, p + dir * 0.06, 0.018, 0.026, 10, [0.44, 0.43, 0.26, 1.0], true);
+    g.cylinder(p + dir * 0.06, p + dir * 0.22, 0.034, 0.008, 12, [0.36, 0.36, 0.22, 1.0], true);
+    for a in [r, u] {
+        g.obox(p - dir * 0.22, [a, a.cross(dir).norm(), dir], [0.055, 0.003, 0.035], [0.30, 0.30, 0.20, 1.0]);
+    }
+    g.set(m::PLAIN);
 }
 
 /// Arma caída en el suelo, tumbada de lado.
@@ -903,7 +1055,7 @@ mod tests {
         for idx in 0..crate::sim::GUNS.len() as u8 {
             for nation in [na::US, na::UK, na::RU, na::DE, na::ZOMBIE] {
                 g.clear();
-                let look = SoldierLook { nation, gun: idx, crouch: 0.5, pitch: 0.3, has_flag: None, aim: 0.5, variant: idx, shout: idx % 2 == 0 };
+                let look = SoldierLook { nation, gun: idx, crouch: 0.5, pitch: 0.3, has_flag: None, aim: 0.5, variant: idx, shout: idx % 2 == 0, melee: idx as f32 / 50.0 };
                 soldier(&mut g, V3::ZERO, 0.4, None, 1.0, 1.0, &look);
                 for v in &g.v {
                     assert!(v.p.len().is_finite() && v.p.len() < 3.0, "arma {idx}: vértice en {:?}", v.p);
@@ -920,7 +1072,7 @@ mod tests {
         for _ in 0..50 {
             g.clear();
             for k in 0..20u8 {
-                let look = SoldierLook { nation: k % 4, gun: k % 8, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 0.0, variant: k, shout: false };
+                let look = SoldierLook { nation: k % 4, gun: k % 8, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 0.0, variant: k, shout: false, melee: 0.0 };
                 soldier(&mut g, V3::ZERO, 0.4, None, 1.0, 1.0, &look);
             }
         }

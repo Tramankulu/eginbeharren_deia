@@ -391,6 +391,15 @@ pub fn sniper() -> Vec<f32> {
     gunshot(Shot { seed: 15, crack: 1.3, boom_hz: 64.0, boom_decay: 0.07, body_cut: 4800.0, body_decay: 0.055, drive: 3.6, mech: 0.0, mech_at: 0.0, room: 0.85, tail: 2.2, far: 0.1 })
 }
 
+/// Escopeta: golpe grave y ancho, y la corredera después.
+pub fn shotgun() -> Vec<f32> {
+    gunshot(Shot { seed: 16, crack: 0.5, boom_hz: 58.0, boom_decay: 0.08, body_cut: 3000.0, body_decay: 0.07, drive: 3.8, mech: 1.0, mech_at: 0.42, room: 0.6, tail: 1.2, far: 0.0 })
+}
+/// Lanzacohetes: un soplido fuerte y grave.
+pub fn rocket() -> Vec<f32> {
+    gunshot(Shot { seed: 17, crack: 0.1, boom_hz: 48.0, boom_decay: 0.12, body_cut: 1800.0, body_decay: 0.22, drive: 2.2, mech: 0.0, mech_at: 0.0, room: 0.7, tail: 1.5, far: 0.0 })
+}
+
 /// Latido (cuando la salud está muy baja).
 pub fn heartbeat() -> Vec<f32> {
     normalize(

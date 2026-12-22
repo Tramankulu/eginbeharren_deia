@@ -3,7 +3,7 @@
 use crate::math::*;
 use crate::sim::{Ammo, Cmd, PState};
 
-pub const PROTOCOL: u16 = 7;
+pub const PROTOCOL: u16 = 8;
 pub const DEFAULT_PORT: u16 = 28960;
 pub const MAGIC: [u8; 2] = *b"ED";
 /// Una instantánea cada 3 ticks = 20 por segundo.
@@ -688,6 +688,7 @@ pub struct GrenadeInfo {
     pub side: u8,
     pub nation: u8,
     pub smoke: bool,
+    pub rocket: bool,
 }
 
 /// Instantánea del servidor tal y como la recibe un cliente concreto.
@@ -802,6 +803,7 @@ impl Snapshot {
             w.u8(g.side);
             w.u8(g.nation);
             w.bool(g.smoke);
+            w.bool(g.rocket);
         }
         w.u8(self.smokes.len().min(16) as u8);
         for (p, t) in self.smokes.iter().take(16) {
@@ -872,7 +874,7 @@ impl Snapshot {
         let ng = r.u8()? as usize;
         let mut grenades = Vec::with_capacity(ng);
         for _ in 0..ng {
-            grenades.push(GrenadeInfo { id: r.u16()?, pos: r.v3()?, side: r.u8()?, nation: r.u8()?, smoke: r.bool()? });
+            grenades.push(GrenadeInfo { id: r.u16()?, pos: r.v3()?, side: r.u8()?, nation: r.u8()?, smoke: r.bool()?, rocket: r.bool()? });
         }
         let ns = r.u8()? as usize;
         let mut smokes = Vec::with_capacity(ns);

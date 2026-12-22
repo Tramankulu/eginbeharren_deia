@@ -140,7 +140,7 @@ fn serializacion_ida_y_vuelta() {
             score: 7,
             ping: 35,
         }],
-        grenades: vec![GrenadeInfo { id: 9, pos: v3(1.0, 1.0, 1.0), side: 0, nation: 2, smoke: true }],
+        grenades: vec![GrenadeInfo { id: 9, pos: v3(1.0, 1.0, 1.0), side: 0, nation: 2, smoke: true, rocket: true }],
         smokes: vec![(v3(4.0, 0.0, 4.0), 3.5)],
         drops: vec![DropInfo { id: 3, pos: v3(1.0, 0.1, 2.0), yaw: 0.5, gun: 8 }],
         events: vec![
@@ -293,7 +293,7 @@ fn bandera_cae_al_morir() {
     s.slots[id].as_mut().unwrap().ps.pos = v3(0.0, 0.0, 20.0);
     // Granada a sus pies
     let gid = 999;
-    s.grenades.push(Grenade { id: gid, pos: v3(0.0, 0.2, 20.0), vel: V3::ZERO, fuse: 0.05, owner: id as u8, side: 0, bounce_cd: 0.0, nation: 0, smoke: false });
+    s.grenades.push(Grenade { id: gid, pos: v3(0.0, 0.2, 20.0), vel: V3::ZERO, fuse: 0.05, owner: id as u8, side: 0, bounce_cd: 0.0, nation: 0, smoke: false, rocket: false });
     run(&mut s, &mut cs, &world, 10, idle);
     assert!(!s.slots[id].as_ref().unwrap().alive);
     assert_eq!(s.flags[enemy].state, flag_state::DROPPED);

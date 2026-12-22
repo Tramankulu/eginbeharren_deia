@@ -707,13 +707,22 @@ impl Server {
         }
         if let Some((eye, dir)) = out.shot {
             self.recent_shots.push((id as u8, eye, self.tick));
-            self.fire(id, eye, dir, cmd.view_tick, gun_id);
+            if crate::sim::gun(gun_id).kind == GunKind::Rocket {
+                let pos = eye + dir * 0.7;
+                self.push(Ev::Shot { shooter: id as u8, from: pos, to: pos + dir, gun: gun_id });
+                let gid = self.next_grenade;
+                self.next_grenade = self.next_grenade.wrapping_add(1).max(1);
+                // Sale del ojo: pegado a una pared, estalla en la pared y no detrás
+                self.grenades.push(Grenade { id: gid, pos: eye, vel: dir * crate::sim::ROCKET_SPEED, fuse: 4.0, owner: id as u8, side, bounce_cd: 0.0, nation: nat, smoke: false, rocket: true });
+            } else {
+                self.fire(id, eye, dir, cmd.view_tick, gun_id);
+            }
         }
         if let Some((p, v)) = out.throw {
             let gid = self.next_grenade;
             self.next_grenade = self.next_grenade.wrapping_add(1).max(1);
             let fuse = if out.smoke { 1.6 } else { 3.0 };
-            self.grenades.push(Grenade { id: gid, pos: p, vel: v, fuse, owner: id as u8, side, bounce_cd: 0.0, nation: nat, smoke: out.smoke });
+            self.grenades.push(Grenade { id: gid, pos: p, vel: v, fuse, owner: id as u8, side, bounce_cd: 0.0, nation: nat, smoke: out.smoke, rocket: false });
             self.push(Ev::Throw { who: id as u8, pos: p });
         }
         if let Some((eye, dir)) = out.melee {
@@ -769,7 +778,7 @@ impl Server {
         }
         let (pos, eye, f, side, vel) = (s.ps.pos, s.ps.eye(), s.ps.forward(), s.ps.side, s.ps.vel);
         let right = s.ps.right();
-        let Some(g) = self.grenades.iter_mut().filter(|g| !g.smoke && g.fuse > 0.25 && g.pos.dist_flat(pos) < 1.7 && (g.pos.y - pos.y).abs() < 1.6).min_by(|a, b| {
+        let Some(g) = self.grenades.iter_mut().filter(|g| !g.smoke && !g.rocket && g.fuse > 0.25 && g.pos.dist_flat(pos) < 1.7 && (g.pos.y - pos.y).abs() < 1.6).min_by(|a, b| {
             a.pos.dist(pos).partial_cmp(&b.pos.dist(pos)).unwrap_or(std::cmp::Ordering::Equal)
         }) else {
             return false;
@@ -804,39 +813,63 @@ impl Server {
         let rewind = view_tick.clamp(self.tick.saturating_sub(TICK_HZ), self.tick);
         let my_team = self.slots[shooter].as_ref().unwrap().team;
         let teams = self.mode.teams();
-        let wh = self.world.raycast(eye, dir, 250.0);
-        let mut max_t = wh.as_ref().map(|h| h.t).unwrap_or(250.0);
-        let mut hit: Option<(usize, bool)> = None;
-        for (i, s) in self.slots.iter().enumerate() {
-            let Some(s) = s else { continue };
-            if i == shooter || !s.alive || (teams && s.team == my_team) {
-                continue;
-            }
-            let (pos, crouch) = Self::history_at(s, rewind);
-            let (body, head) = hitboxes(pos, crouch);
-            if let Some((t, _)) = head.ray(eye, dir, max_t) {
-                if t < max_t {
-                    max_t = t;
-                    hit = Some((i, true));
+        // Hasta dónde llega una bala en esa dirección y a quién da
+        let trace = |dir: V3| {
+            let mut max_t = self.world.raycast(eye, dir, 250.0).map_or(250.0, |h| h.t);
+            let mut hit: Option<(usize, bool)> = None;
+            for (i, s) in self.slots.iter().enumerate() {
+                let Some(s) = s else { continue };
+                if i == shooter || !s.alive || (teams && s.team == my_team) {
+                    continue;
+                }
+                let (pos, crouch) = Self::history_at(s, rewind);
+                let (body, head) = hitboxes(pos, crouch);
+                for (b, is_head) in [(head, true), (body, false)] {
+                    if let Some((t, _)) = b.ray(eye, dir, max_t) {
+                        if t < max_t {
+                            max_t = t;
+                            hit = Some((i, is_head));
+                        }
+                    }
                 }
             }
-            if let Some((t, _)) = body.ray(eye, dir, max_t) {
-                if t < max_t {
-                    max_t = t;
-                    hit = Some((i, false));
-                }
-            }
-        }
+            (max_t, hit)
+        };
         let right = V3::right_of_yaw(dir.yaw());
         let from = eye + dir * 0.6 + right * 0.12 - V3::UP * 0.12;
-        let to = eye + dir * max_t;
-        self.push(Ev::Shot { shooter: shooter as u8, from, to, gun });
-        if let Some((victim, head)) = hit {
-            let mut dmg = def.damage * if head { def.head_mult } else { 1.0 };
-            if max_t > 35.0 {
-                dmg *= def.falloff;
+        let mut hits: Vec<(usize, bool, f32)> = Vec::new();
+        let reach;
+        if def.kind == GunKind::Shotgun {
+            // Cada perdigón va por su lado; el daño se junta por víctima
+            let up = right.cross(dir).norm();
+            let mut rng = Rng::new(self.tick as u64 * 97 + shooter as u64);
+            for _ in 0..PELLETS {
+                let (a, r) = (rng.range(0.0, std::f32::consts::TAU), PELLET_CONE * rng.f().sqrt());
+                let (t, hit) = trace((dir + right * (r * a.cos()) + up * (r * a.sin())).norm());
+                if let Some((victim, head)) = hit {
+                    let dmg = def.damage * if head { def.head_mult } else { 1.0 } * lerp(1.0, def.falloff, ((t - 8.0) / 20.0).clamp(0.0, 1.0));
+                    match hits.iter_mut().find(|h| h.0 == victim) {
+                        Some(h) => {
+                            h.1 |= head;
+                            h.2 += dmg;
+                        }
+                        None => hits.push((victim, head, dmg)),
+                    }
+                }
             }
+            reach = trace(dir).0;
+        } else {
+            let (t, hit) = trace(dir);
+            if let Some((victim, head)) = hit {
+                hits.push((victim, head, def.damage * if head { def.head_mult } else { 1.0 } * if t > 35.0 { def.falloff } else { 1.0 }));
+            }
+            reach = t;
+        }
+        self.push(Ev::Shot { shooter: shooter as u8, from, to: eye + dir * reach, gun });
+        if !hits.is_empty() {
             self.push(Ev::Hit { shooter: shooter as u8 });
+        }
+        for (victim, head, dmg) in hits {
             self.damage(victim, dmg, Some(shooter), gun, head, eye);
         }
     }
@@ -1574,7 +1607,7 @@ impl Server {
             if self.bomb_timer <= 0.0 {
                 self.bomb_state = bomb_state::EXPLODED;
                 let p = self.world.bomb_sites[self.bomb_site as usize] + V3::UP * 0.5;
-                self.explode(p, None, att, true);
+                self.explode(p, None, att, true, BOMB_W);
                 self.end_round(att, "El objetivo ha sido destruido");
                 return;
             }
@@ -1602,7 +1635,21 @@ impl Server {
         let mut booms = Vec::new();
         let mut bounces = Vec::new();
         for g in self.grenades.iter_mut() {
-            if grenade_step(&self.world, g, dt) {
+            if g.rocket {
+                // Impacto directo en alguien que esté en el camino
+                let (dir, d) = (g.vel.norm(), g.vel.len() * dt);
+                let wall = self.world.raycast(g.pos, dir, d).map_or(d, |h| h.t);
+                let direct = self.slots.iter().enumerate().filter_map(|(i, s)| {
+                    let s = s.as_ref().filter(|s| s.alive && i != g.owner as usize)?;
+                    let (body, head) = hitboxes(s.ps.pos, s.ps.crouch);
+                    [body, head].iter().filter_map(|b| b.ray(g.pos, dir, wall)).map(|h| h.0).reduce(f32::min)
+                }).reduce(f32::min);
+                if let Some(t) = direct {
+                    g.pos += dir * (t - 0.1).max(0.0);
+                    g.fuse = 0.0;
+                }
+            }
+            if g.fuse > 0.0 && grenade_step(&self.world, g, dt) {
                 bounces.push(g.pos);
             }
             if g.fuse <= 0.0 {
@@ -1611,7 +1658,8 @@ impl Server {
                     self.events.push_back((self.next_event, Ev::Smoke { pos: g.pos }));
                     self.next_event += 1;
                 } else {
-                    booms.push((g.pos, g.owner, g.side));
+                    let w = if g.rocket { crate::sim::nation_gun(g.nation, GunKind::Rocket) } else { weapon::GRENADE };
+                    booms.push((g.pos, g.owner, g.side, w));
                 }
             }
         }
@@ -1623,14 +1671,14 @@ impl Server {
         for p in bounces {
             self.push(Ev::Bounce { pos: p });
         }
-        for (p, owner, side) in booms {
+        for (p, owner, side, w) in booms {
             let owner = owner as usize;
             let o = if self.slots[owner].is_some() { Some(owner) } else { None };
-            self.explode(p, o, side, false);
+            self.explode(p, o, side, false, w);
         }
     }
 
-    fn explode(&mut self, pos: V3, owner: Option<usize>, side: u8, big: bool) {
+    fn explode(&mut self, pos: V3, owner: Option<usize>, side: u8, big: bool, w: u8) {
         self.push(Ev::Explosion { pos, big });
         let (radius, max_dmg) = if big { (14.0, 500.0) } else { (7.5, 230.0) };
         let teams = self.mode.teams();
@@ -1648,7 +1696,6 @@ impl Server {
             let d = c.dist(pos);
             if d < radius && (big || self.world.los(origin, c)) {
                 let dmg = max_dmg * (1.0 - d / radius).powf(1.3) + 10.0;
-                let w = if big { BOMB_W } else { weapon::GRENADE };
                 self.damage(i, dmg, owner, w, false, pos);
             }
         }
@@ -1778,7 +1825,7 @@ impl Server {
 
     fn send_snapshots(&mut self) {
         let players = self.player_infos();
-        let grenades: Vec<GrenadeInfo> = self.grenades.iter().map(|g| GrenadeInfo { id: g.id, pos: g.pos, side: g.side, nation: g.nation, smoke: g.smoke }).collect();
+        let grenades: Vec<GrenadeInfo> = self.grenades.iter().map(|g| GrenadeInfo { id: g.id, pos: g.pos, side: g.side, nation: g.nation, smoke: g.smoke, rocket: g.rocket }).collect();
         for s in self.slots.iter().flatten().filter(|s| !s.is_bot()) {
             let events: Vec<(u32, Ev)> = self.events.iter().filter(|(id, _)| *id > s.event_ack).cloned().collect();
             let snap = Snapshot {
@@ -1883,7 +1930,9 @@ impl Server {
         // Pocos francotiradores: cambian a fusilero la mitad de las veces
         let class = if class == 3 && self.rng.chance(0.5) { 0 } else { class };
         let perk_id = self.rng.index(perk::COUNT as usize) as u8;
-        let opts = Loadout::options(class, nat);
+        let mut opts = Loadout::options(class, nat);
+        // Los bots no llevan lanzacohetes: se volarían a sí mismos
+        opts.retain(|&g| crate::sim::gun(g).kind != GunKind::Rocket);
         let primary = if opts.is_empty() { 255 } else { opts[self.rng.index(opts.len())] };
         let brain = Brain::new(skill, zombie, (self.rng.f() * 4.0e9) as u64 + id as u64);
         self.slots[id] = Some(Slot {
@@ -2269,4 +2318,57 @@ pub fn spawn_listen_server(cfg: ServerConfig) -> std::io::Result<(u16, Arc<Atomi
     let s2 = stop.clone();
     let h = std::thread::Builder::new().name("servidor".into()).spawn(move || server.run(s2))?;
     Ok((port, stop, h))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Un aliado con `arma` y un enemigo a `d` metros, en plena calle.
+    fn duel(arma: &str, d: f32) -> Server {
+        let mut s = Server::bind(ServerConfig { port: 0, modes: vec![Mode::Tdm], ..Default::default() }).unwrap();
+        let g = GUNS.iter().position(|g| g.name == arma).unwrap() as u8;
+        for (team, z) in [(ALLIES, -46.0), (AXIS, -46.0 + d)] {
+            let id = s.add_bot(team, false).unwrap();
+            let slot = s.slots[id].as_mut().unwrap();
+            let nat = if team == ALLIES { nation::US } else { nation::DE };
+            slot.ps = PState::equip(v3(-2.8, 0.0, z), std::f32::consts::FRAC_PI_2, team, nat, &Loadout { class: 0, primary: g, perk: 0, secondary: 255 });
+            slot.alive = true;
+            slot.health = MAX_HEALTH;
+        }
+        s.phase = Phase::Playing;
+        s
+    }
+
+    fn shoot(s: &mut Server) {
+        let ps = &mut s.slots[0].as_mut().unwrap().ps;
+        ps.ads = 1.0;
+        let cmd = Cmd { yaw: ps.yaw, pitch: ps.pitch, buttons: btn::FIRE | btn::FIRE_PRESSED | btn::ADS, ..Default::default() };
+        s.apply_cmd(0, &cmd);
+    }
+
+    #[test]
+    fn la_escopeta_mata_de_cerca_y_apenas_hiere_de_lejos() {
+        let mut near = duel("Winchester M1897", 5.0);
+        shoot(&mut near);
+        assert!(!near.slots[1].as_ref().unwrap().alive, "a 5 m debe matar de un tiro");
+        let mut far = duel("Winchester M1897", 32.0);
+        shoot(&mut far);
+        let foe = far.slots[1].as_ref().unwrap();
+        assert!(foe.alive && foe.health > 50.0, "a 32 m no debe matar: {}", foe.health);
+    }
+
+    #[test]
+    fn el_cohete_vuela_y_estalla_al_chocar() {
+        let mut s = duel("Bazooka M1", 20.0);
+        shoot(&mut s);
+        assert_eq!(s.grenades.len(), 1);
+        assert!(s.slots[1].as_ref().unwrap().alive, "el cohete tarda en llegar");
+        for _ in 0..TICK_HZ {
+            s.update_grenades(DT);
+        }
+        assert!(s.grenades.is_empty(), "no ha estallado");
+        assert!(!s.slots[1].as_ref().unwrap().alive, "el impacto directo debe matar");
+        assert!(s.slots[0].as_ref().unwrap().alive, "a 20 m quien dispara está a salvo");
+    }
 }

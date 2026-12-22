@@ -76,7 +76,8 @@ async fn spatial(samples: Vec<f32>) -> Spatial {
 }
 
 /// Familia de sonido de cada arma: 0 Garand y semiautomáticos, 1 subfusil
-/// americano, 2 fusil de cerrojo, 3 subfusil alemán, 4 pistola, 5 ametralladora, 6 francotirador.
+/// americano, 2 fusil de cerrojo, 3 subfusil alemán, 4 pistola, 5 ametralladora, 6 francotirador,
+/// 7 escopeta, 8 lanzacohetes.
 fn gun_sound(g: u8) -> usize {
     let d = gun(g);
     match d.kind {
@@ -88,12 +89,14 @@ fn gun_sound(g: u8) -> usize {
         GunKind::Pistol | GunKind::Melee => 4,
         GunKind::Support | GunKind::Mounted => 5,
         GunKind::Sniper => 6,
+        GunKind::Shotgun => 7,
+        GunKind::Rocket => 8,
     }
 }
 
 struct Sounds {
-    guns: [Option<Sound>; 7],
-    guns_at: [Spatial; 7],
+    guns: [Option<Sound>; 9],
+    guns_at: [Spatial; 9],
     far_rifle: Spatial,
     far_smg: Spatial,
     explosion: Spatial,
@@ -145,6 +148,8 @@ impl Sounds {
                 snd(sfx::pistol()).await,
                 snd(sfx::lmg()).await,
                 snd(sfx::sniper()).await,
+                snd(sfx::shotgun()).await,
+                snd(sfx::rocket()).await,
             ],
             guns_at: [
                 spatial(sfx::rifle()).await,
@@ -154,6 +159,8 @@ impl Sounds {
                 spatial(sfx::pistol()).await,
                 spatial(sfx::lmg()).await,
                 spatial(sfx::sniper()).await,
+                spatial(sfx::shotgun()).await,
+                spatial(sfx::rocket()).await,
             ],
             far_rifle: spatial(sfx::enemy_rifle()).await,
             far_smg: spatial(sfx::enemy_smg()).await,
@@ -977,6 +984,11 @@ struct App {
     flash: HashMap<u8, f32>,
     /// Cuánto tiene encarada el arma cada soldado (0..1)
     aim: HashMap<u8, f32>,
+    /// Tiempo desde el último culatazo de cada uno
+    bash: HashMap<u8, f32>,
+    /// Última posición y rumbo de cada cohete
+    rocket_dir: HashMap<u16, V3>,
+    rocket_at: HashMap<u16, V3>,
     my_death: Option<(V3, f32, f32)>,
     killed_by: Option<String>,
     killer_id: Option<u8>,
@@ -1046,6 +1058,9 @@ impl App {
             fired: HashMap::new(),
             flash: HashMap::new(),
             aim: HashMap::new(),
+            bash: HashMap::new(),
+            rocket_dir: HashMap::new(),
+            rocket_at: HashMap::new(),
             my_death: None,
             killed_by: None,
             killer_id: None,
@@ -1683,8 +1698,23 @@ impl App {
         for e in &c.events {
             match e {
                 Ev::Shot { shooter, from, to, gun } => {
-                    self.tracers.push((*from, *to, 0.05));
-                    if *shooter != me {
+                    let kind = deia::sim::gun(*gun).kind;
+                    let rocket = kind == GunKind::Rocket;
+                    if !rocket {
+                        self.tracers.push((*from, *to, 0.05));
+                    }
+                    if kind == GunKind::Shotgun {
+                        // Los demás perdigones, abiertos en torno al primero
+                        let d = *to - *from;
+                        let side = d.cross(V3::UP).norm();
+                        for _ in 0..6 {
+                            let r = d.len() * deia::sim::PELLET_CONE;
+                            let q = *to + side * self.rng.range(-r, r) + V3::UP * self.rng.range(-r, r);
+                            self.tracers.push((*from, q, 0.05));
+                            spray(&mut self.fx, &mut self.rng, q, 2, [0.55, 0.5, 0.42], 1.8, 1.2, 0.05, 0.4, 9.0, 0.0, 1.0);
+                        }
+                    }
+                    if *shooter != me && !rocket {
                         // La bala pasa silbando cerca
                         let seg = *to - *from;
                         let len = seg.len().max(0.01);
@@ -1694,7 +1724,7 @@ impl App {
                             self.sounds.play(&self.sounds.whiz, 0.7 * (1.0 - close / 2.5));
                         }
                     }
-                    if to.dist(ear) < 25.0 {
+                    if to.dist(ear) < 25.0 && !rocket {
                         self.sounds.play_at(&self.sounds.impact, 0.35 * near(*to, 25.0), *to, ear, yaw);
                     }
                     spray(&mut self.fx, &mut self.rng, *to, 5, [0.55, 0.5, 0.42], 2.2, 1.4, 0.07, 0.5, 9.0, 0.0, 1.0);
@@ -1810,6 +1840,7 @@ impl App {
                 }
                 Ev::Xp { .. } => {}
                 Ev::Melee { who, pos, hit } => {
+                    self.bash.insert(*who, 0.0);
                     if *hit {
                         self.sounds.play_at(&self.sounds.bash, 0.8 * near(*pos, 25.0), *pos, ear, yaw);
                     } else if *who != me {
@@ -1928,6 +1959,18 @@ impl App {
         }
         for v in self.flash.values_mut() {
             *v -= dt;
+        }
+        for v in self.bash.values_mut() {
+            *v += dt;
+        }
+        let rockets: Vec<_> = c.grenades().into_iter().filter(|g| g.rocket).collect();
+        self.rocket_at.retain(|id, _| rockets.iter().any(|g| g.id == *id));
+        self.rocket_dir.retain(|id, _| rockets.iter().any(|g| g.id == *id));
+        for g in rockets {
+            let old = self.rocket_at.insert(g.id, g.pos).unwrap_or(g.pos);
+            if old.dist(g.pos) > 0.05 {
+                self.rocket_dir.insert(g.id, (g.pos - old).norm());
+            }
         }
         self.hitmarker = (self.hitmarker - dt).max(0.0);
         self.shake = (self.shake - dt * 1.8).max(0.0);
@@ -2077,6 +2120,7 @@ impl App {
                 aim: self.aim.get(&p.id).copied().unwrap_or(0.0),
                 variant: p.id,
                 shout: self.flash.get(&p.id).is_some_and(|t| *t > -0.35),
+                melee: self.bash.get(&p.id).map_or(0.0, |t| (t / 0.6).min(1.0)),
             };
             let walk = self.walk.get(&p.id).map(|w| w.1).unwrap_or(0.0);
             let sun = sun_vis(&self.world, p.pos + V3::UP * 1.2);
@@ -2103,7 +2147,7 @@ impl App {
             }
         }
         for k in &self.corpses {
-            let look = SoldierLook { nation: k.nation, gun: k.gun, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k.id, shout: false };
+            let look = SoldierLook { nation: k.nation, gun: k.gun, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k.id, shout: false, melee: 0.0 };
             let sun = sun_vis(&self.world, k.pos + V3::UP * 0.4);
             let pose = arte::SoldierPose { pos: k.pos, yaw: k.yaw, pitch: 0.0, moving: 0.0, sprint: false, crouch: 0.0, time: 0.0, dead: Some(k.t), sun };
             if k.nation == nation::ZOMBIE || !self.r.art.draw_soldier(k.side, false, &pose) {
@@ -2114,14 +2158,14 @@ impl App {
             // Fila de modelos para revisar el diseño: de frente, de espaldas, caras y posturas
             let view = self.demo_view;
             // …y todas las armas de perfil
-            for k in 0..if view >= 4 { 18u8 } else { 0 } {
+            for k in 0..if (4..7).contains(&view) { 18u8 } else { 0 } {
                 let id = k + 18 * (view as u8 - 4);
                 if (id as usize) < deia::sim::GUNS.len() {
                     let at = v3(1.45 - (k % 3) as f32 * 1.2, 2.2 - (k / 3) as f32 * 0.34, 29.0);
                     figura::gun_model(&mut dg, id, at, [-V3::Z, V3::UP, -V3::X]);
                 }
             }
-            for k in 0..if view < 4 { 5u8 } else { 0 } {
+            for k in 0..if !(4..7).contains(&view) { 5u8 } else { 0 } {
                 let pos = v3((k as f32 - 2.0) * if view == 2 { 0.55 } else { 0.9 }, 0.0, 30.0);
                 let nat = [nation::US, nation::UK, nation::DE, nation::RU, nation::ZOMBIE][k as usize];
                 let pose = if view == 3 { k } else { 0 };
@@ -2133,11 +2177,13 @@ impl App {
                     pitch: 0.0,
                     has_flag: None,
                     aim: (pose == 0 && view == 3 || pose >= 2) as u8 as f32,
-                    variant: if view < 3 { 1 + (view == 2) as u8 } else { 0 },
+                    variant: if view == 7 { 2 } else if view < 3 { 1 + (view == 2) as u8 } else { 0 },
+                    // La última vista: abrigos andando y culatazos
+                    melee: if view == 7 && k < 2 { 0.5 } else { 0.0 },
                     shout: view >= 2 && k % 2 == 0,
                 };
                 let yaw = if view == 1 { 1.9 } else { -1.15 } + if view == 3 { 0.8 } else { 0.0 };
-                figura::soldier(&mut dg, pos, yaw, None, 0.9, (pose == 1) as u8 as f32, &look);
+                figura::soldier(&mut dg, pos, yaw, None, 0.9, if view == 7 && k >= 2 { 1.0 } else { (pose == 1) as u8 as f32 }, &look);
                 pg.blob_shadow(pos, 0.55, 0.35);
             }
         }
@@ -2181,6 +2227,18 @@ impl App {
             }
         }
         for g in c.grenades() {
+            if g.rocket {
+                // Cohete con su llama y su estela
+                let dir = self.rocket_dir.get(&g.id).copied().unwrap_or(V3::X);
+                figura::rocket(&mut dg, g.pos, dir);
+                pg.set(geo::m::SOFT);
+                for k in 0..7 {
+                    let q = g.pos - dir * (0.5 + k as f32 * 0.55);
+                    pg.billboard(q, right, up, 0.10 + k as f32 * 0.045, [0.86, 0.85, 0.82, 0.55 - k as f32 * 0.07], 0.0);
+                }
+                muzzle_flash(&mut pg, g.pos - dir * 0.32, right, up, 0.16, self.clock);
+                continue;
+            }
             geo::grenade_of(&mut dg, g.pos, self.clock * 8.0 + g.id as f32, g.nation, g.smoke);
         }
         planes(&mut dg, self.clock);
@@ -2188,6 +2246,12 @@ impl App {
 
         // Arma en primera persona (encima de todo lo demás)
         let override_cam = self.demo_camera(self.demo_step).is_some();
+        if self.demo_step == 8 && self.demo_view == 7 {
+            dg.clear();
+            let vp = ViewParams { gun: 0, nation: nation::US, melee: 0.5, ads: 0.0, bob: 0.0, moving: 0.0, recoil: 0.0, lowered: 0.0, sprint: false };
+            figura::viewmodel(&mut dg, cam.eye, cam.fwd, right, up, &vp);
+            self.r.opaque(&dg);
+        }
         if let Some((g, ads)) = self.demo_gun {
             dg.clear();
             let vp = ViewParams { gun: g, nation: gun(g).nation, melee: 0.0, ads, bob: 0.0, moving: 0.0, recoil: 0.0, lowered: 0.0, sprint: false };
@@ -2929,6 +2993,8 @@ impl App {
             GunKind::Support => "ametralladora ligera",
             GunKind::Sniper => "con mira telescópica",
             GunKind::Pistol => "pistola",
+            GunKind::Shotgun => "escopeta",
+            GunKind::Rocket => "lanzacohetes",
             _ => "",
         };
         for (k, &g) in primaries.iter().enumerate() {
@@ -3316,7 +3382,7 @@ impl App {
             }
             6 => look(v3(-30.0, 13.0, -30.0), v3(2.0, 6.0, 20.0), 72.0),
             7 => look(v3(-14.0, 1.8, 26.0), v3(3.0, 9.0, 44.0), 75.0),
-            8 if self.demo_view >= 4 => look(v3(0.0, 1.3, 26.4), v3(0.0, 1.3, 30.0), 47.0),
+            8 if (4..7).contains(&self.demo_view) => look(v3(0.0, 1.3, 26.4), v3(0.0, 1.3, 30.0), 47.0),
             8 if self.demo_view == 2 => look(v3(0.0, 1.6, 27.4), v3(0.0, 1.55, 30.0), 24.0),
             8 => look(v3(0.0, 1.35, 27.0), v3(0.0, 0.95, 30.0), 47.0),
             9 => look(v3(-1.0, 1.7, 22.5), v3(5.6, 1.4, 29.5), 62.0),
@@ -3378,7 +3444,7 @@ impl App {
                     shot(&format!("modelos_{}", self.demo_view), &demo.dir);
                     self.demo_view += 1;
                     demo.t = 0.0;
-                    if self.demo_view == if std::env::var_os("DEIA_SOLDADOS").is_some() { 6 } else { 4 } {
+                    if self.demo_view == if std::env::var_os("DEIA_SOLDADOS").is_some() { 8 } else { 4 } {
                         // Con DEIA_SOLDADOS=n solo se revisan los soldados y las armas desde la n
                         demo.step = std::env::var("DEIA_SOLDADOS").map_or(9, |v| 13 + 2 * v.parse().unwrap_or(0));
                     }

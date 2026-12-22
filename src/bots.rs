@@ -225,6 +225,7 @@ impl Brain {
         let max_d = match def_now.kind {
             GunKind::Pistol => 25.0,
             GunKind::Smg => 38.0,
+            GunKind::Shotgun => 18.0,
             GunKind::Sniper => 100.0,
             GunKind::Support | GunKind::Mounted => 55.0,
             _ => 60.0,
@@ -442,7 +443,7 @@ impl Brain {
             // A distancia, no avanzar en campo abierto: disparar. Salvo si hay
             // un objetivo que tomar: entonces se sigue avanzando mientras se dispara
             let pushing = matches!(v.mode, Mode::Ctf | Mode::Sd | Mode::Hq) && self.goal.dist_flat(ps.pos) > 12.0;
-            if !pushing && (d < 45.0 && def.kind != GunKind::Smg || d < 12.0) {
+            if !pushing && (d < 45.0 && !matches!(def.kind, GunKind::Smg | GunKind::Shotgun) || d < if def.kind == GunKind::Shotgun { 6.0 } else { 12.0 }) {
                 move_dir = move_dir * 0.3;
             } else if pushing {
                 move_dir = move_dir * 0.85;

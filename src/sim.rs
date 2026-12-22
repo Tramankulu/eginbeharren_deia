@@ -86,6 +86,10 @@ pub enum GunKind {
     /// Fusil con mira telescópica
     Sniper,
     Pistol,
+    /// Escopeta: varios perdigones por disparo
+    Shotgun,
+    /// Lanzacohetes
+    Rocket,
     /// Garras (zombis)
     Melee,
     /// Ametralladora pesada montada en un nido
@@ -157,7 +161,7 @@ macro_rules! gun {
 use nation::{DE, RU, UK, US};
 
 /// Arsenal completo. Los cuatro primeros conservan su número de siempre.
-pub const GUNS: [GunDef; 35] = [
+pub const GUNS: [GunDef; 43] = [
     gun!("M1 Garand", Rifle, US, mag 8, res 48, int 0.2, auto false, dmg 105.0, head 2.0, hip 0.045, ads 0.0015, mov 0.03, bloom 0.0, kick 0.045, side 0.012, rel 2.3, rele 2.0, fall 1.0, fov 45.0, lvl 1),
     gun!("Thompson", Smg, US, mag 30, res 120, int 0.086, auto true, dmg 34.0, head 2.2, hip 0.04, ads 0.012, mov 0.025, bloom 0.004, kick 0.012, side 0.010, rel 2.6, rele 3.0, fall 0.7, fov 55.0, lvl 1),
     gun!("Kar98k", Rifle, DE, mag 5, res 30, int 1.15, auto false, dmg 125.0, head 2.0, hip 0.06, ads 0.0008, mov 0.035, bloom 0.0, kick 0.07, side 0.014, rel 2.4, rele 2.8, fall 1.0, fov 40.0, lvl 1),
@@ -193,6 +197,14 @@ pub const GUNS: [GunDef; 35] = [
     gun!("Vickers", Mounted, UK, mag 999, res 0, int 0.12, auto true, dmg 48.0, head 2.0, hip 0.012, ads 0.007, mov 0.0, bloom 0.002, kick 0.005, side 0.006, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
     gun!("Maxim", Mounted, RU, mag 999, res 0, int 0.1, auto true, dmg 48.0, head 2.0, hip 0.012, ads 0.007, mov 0.0, bloom 0.002, kick 0.005, side 0.006, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
     gun!("Nagant M1895", Pistol, RU, mag 7, res 28, int 0.27, auto false, dmg 50.0, head 2.0, hip 0.033, ads 0.010, mov 0.02, bloom 0.006, kick 0.034, side 0.012, rel 2.8, rele 3.0, fall 0.6, fov 62.0, lvl 1),
+    gun!("Winchester M1897", Shotgun, US, mag 6, res 24, int 0.85, auto false, dmg 21.0, head 1.5, hip 0.012, ads 0.004, mov 0.012, bloom 0.0, kick 0.085, side 0.016, rel 2.8, rele 3.4, fall 0.35, fov 58.0, lvl 1),
+    gun!("Winchester M1897", Shotgun, UK, mag 6, res 24, int 0.85, auto false, dmg 21.0, head 1.5, hip 0.012, ads 0.004, mov 0.012, bloom 0.0, kick 0.085, side 0.016, rel 2.8, rele 3.4, fall 0.35, fov 58.0, lvl 1),
+    gun!("Winchester M1897", Shotgun, RU, mag 6, res 24, int 0.85, auto false, dmg 21.0, head 1.5, hip 0.012, ads 0.004, mov 0.012, bloom 0.0, kick 0.085, side 0.016, rel 2.8, rele 3.4, fall 0.35, fov 58.0, lvl 1),
+    gun!("Winchester M1897", Shotgun, DE, mag 6, res 24, int 0.85, auto false, dmg 21.0, head 1.5, hip 0.012, ads 0.004, mov 0.012, bloom 0.0, kick 0.085, side 0.016, rel 2.8, rele 3.4, fall 0.35, fov 58.0, lvl 1),
+    gun!("Bazooka M1", Rocket, US, mag 1, res 2, int 1.0, auto false, dmg 260.0, head 1.0, hip 0.05, ads 0.004, mov 0.04, bloom 0.0, kick 0.05, side 0.02, rel 3.4, rele 3.4, fall 1.0, fov 52.0, lvl 1),
+    gun!("PIAT", Rocket, UK, mag 1, res 2, int 1.0, auto false, dmg 260.0, head 1.0, hip 0.05, ads 0.004, mov 0.04, bloom 0.0, kick 0.05, side 0.02, rel 3.4, rele 3.4, fall 1.0, fov 52.0, lvl 1),
+    gun!("Panzerfaust", Rocket, RU, mag 1, res 2, int 1.0, auto false, dmg 260.0, head 1.0, hip 0.05, ads 0.004, mov 0.04, bloom 0.0, kick 0.05, side 0.02, rel 3.4, rele 3.4, fall 1.0, fov 52.0, lvl 1),
+    gun!("Panzerschreck", Rocket, DE, mag 1, res 2, int 1.0, auto false, dmg 260.0, head 1.0, hip 0.05, ads 0.004, mov 0.04, bloom 0.0, kick 0.05, side 0.02, rel 3.4, rele 3.4, fall 1.0, fov 52.0, lvl 1),
 ];
 
 /// Ametralladora montada de cada nación.
@@ -244,8 +256,8 @@ pub struct ClassDef {
 
 pub const CLASSES: [ClassDef; 4] = [
     ClassDef { name: "Fusilero", desc: "Fusil de cerrojo o semiautomático: preciso a media y larga distancia", kinds: &[GunKind::Rifle, GunKind::Semi], grenades: 2 },
-    ClassDef { name: "Asalto", desc: "Subfusil: domina el cuerpo a cuerpo y los interiores", kinds: &[GunKind::Smg], grenades: 2 },
-    ClassDef { name: "Apoyo", desc: "Ametralladora ligera: fuego de supresión, lenta de recargar", kinds: &[GunKind::Support], grenades: 1 },
+    ClassDef { name: "Asalto", desc: "Subfusil: domina el cuerpo a cuerpo y los interiores", kinds: &[GunKind::Smg, GunKind::Shotgun], grenades: 2 },
+    ClassDef { name: "Apoyo", desc: "Ametralladora ligera: fuego de supresión, lenta de recargar", kinds: &[GunKind::Support, GunKind::Rocket], grenades: 1 },
     ClassDef { name: "Francotirador", desc: "Fusil con mira telescópica: un disparo, una baja", kinds: &[GunKind::Sniper], grenades: 1 },
 ];
 
@@ -728,7 +740,11 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
     } else {
         4.4
     } * (1.0 - 0.45 * p.ads)
-        * if p.gun().kind == GunKind::Sniper && p.ads > 0.5 { 0.7 } else { 1.0 };
+        * match p.gun().kind {
+            GunKind::Sniper if p.ads > 0.5 => 0.7,
+            GunKind::Rocket => 0.85,
+            _ => 1.0,
+        };
     let target = wish * speed;
     let k = ((if p.grounded { 14.0 } else { 2.5 }) * dt).min(1.0);
     p.vel.x += (target.x - p.vel.x) * k;
@@ -871,12 +887,33 @@ pub struct Grenade {
     /// Nación de quien la lanzó (decide el modelo) y si es de humo
     pub nation: u8,
     pub smoke: bool,
+    /// Cohete: vuela casi recto y estalla al chocar
+    pub rocket: bool,
 }
+
+/// Perdigones por disparo de escopeta y cuánto se abren (radianes)
+pub const PELLETS: usize = 9;
+pub const PELLET_CONE: f32 = 0.05;
+pub const ROCKET_SPEED: f32 = 42.0;
 
 /// Física de una granada. Devuelve true si ha rebotado con fuerza.
 pub fn grenade_step(world: &World, g: &mut Grenade, dt: f32) -> bool {
     let mut bounced = false;
     g.fuse -= dt;
+    if g.rocket {
+        g.vel.y -= 2.0 * dt;
+        let (dir, d) = (g.vel.norm(), g.vel.len() * dt);
+        let floor = g.pos.y + g.vel.y * dt < world.floor_at(g.pos);
+        if let Some(h) = world.raycast(g.pos, dir, d) {
+            g.pos += dir * (h.t - 0.05).max(0.0);
+            g.fuse = 0.0;
+        } else if floor {
+            g.fuse = 0.0;
+        } else {
+            g.pos += dir * d;
+        }
+        return false;
+    }
     g.bounce_cd -= dt;
     g.vel.y -= GRAVITY * dt;
     for axis in 0..3 {
