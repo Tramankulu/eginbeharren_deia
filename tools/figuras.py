@@ -840,7 +840,9 @@ def mano(nac):
     """Mano cerrada: palma arriba (+Y hacia la muñeca), agarra a lo largo de Z."""
     def palma(p):
         d = elipse(p, (0.012, -0.045, 0), (0.021, 0.046, 0.043))
-        return une(d, capsula(p, (0, 0.030, 0), (0.006, -0.02, 0), 0.029, 0.027), 0.02)
+        d = une(d, capsula(p, (0, 0.030, 0), (0.006, -0.02, 0), 0.029, 0.027), 0.02)
+        # Relleno del puño: sin él se ve un hueco negro entre los dedos y el pulgar
+        return une(d, capsula(p, (-0.018, -0.062, -0.030), (-0.018, -0.062, 0.030), 0.019), 0.006)
     def dedo(k):
         z = -0.032 + k * 0.0208
         r = 0.0116 - 0.0008 * abs(k - 1.5)
@@ -851,7 +853,7 @@ def mano(nac):
             return d
         return f
     pulgar = lambda p: une(capsula(p, (0.0, -0.02, 0.034), (-0.030, -0.040, 0.050), 0.0145, 0.0125), capsula(p, (-0.030, -0.040, 0.050), (-0.042, -0.058, 0.022), 0.0125, 0.0105), 0.006)
-    P = [Parte(palma, "piel", tinta=0.15)] + [Parte(dedo(k), "piel", tinta=0.55) for k in range(4)] + [Parte(pulgar, "piel", tinta=0.7)]
+    P = [Parte(palma, "piel", tinta=0.35)] + [Parte(dedo(k), "piel", tinta=0.8) for k in range(4)] + [Parte(pulgar, "piel", tinta=0.8)]
 
     def pinta(L, p, n, reg, pal):
         x, y, z = p.T
@@ -861,8 +863,45 @@ def mano(nac):
         m = (x < -0.045) * (z > 0.012)
         L.pinta(dentro(d - 0.0062) * m, pal["piel"] * 1.08)
         L.linea(trazo(d - 0.0066, 0.0006) * m * 0.7)
-        L.tono(paso(0.74, 0.76, ruido(p, 60)), 0.86)
-    return P, pinta, (-0.08, -0.13, -0.08), (0.07, 0.08, 0.09), 720, 1.7
+    return P, pinta, (-0.08, -0.13, -0.08), (0.07, 0.08, 0.09), 1100, 2.0
+
+
+def apoyo(nac):
+    """Mano izquierda que sostiene el arma desde abajo, con la palma hacia arriba.
+
+    El origen es el centro del guardamanos; X derecha, Y arriba, Z la boca.
+    """
+    def palma(p):
+        d = elipse(p, (-0.002, -0.0405, -0.006), (0.034, 0.0165, 0.044))
+        d = une(d, elipse(p, (-0.020, -0.040, -0.028), (0.020, 0.020, 0.030)), 0.018)  # base del pulgar
+        return une(d, capsula(p, (-0.012, -0.045, -0.035), (-0.036, -0.068, -0.110), 0.0265, 0.0275), 0.022)
+    def dedo(k):
+        # Índice delante, meñique detrás
+        z = 0.031 - k * 0.0205
+        r = [0.0104, 0.0108, 0.0102, 0.0090][k]
+        alto = [0.010, 0.016, 0.012, 0.002][k]
+        pts = [(0.012, -0.042, z), (0.034, -0.032, z), (0.0365, -0.008, z + 0.002), (0.030, alto, z + 0.003)]
+        def f(p):
+            d = capsula(p, pts[0], pts[1], r + 0.001, r)
+            for a, b in zip(pts[1:], pts[2:]):
+                d = une(d, capsula(p, a, b, r, r - 0.0008), 0.004)
+            return d
+        return f
+    pulgar = lambda p: une(capsula(p, (-0.024, -0.034, -0.018), (-0.0365, -0.012, 0.004), 0.0145, 0.0122), capsula(p, (-0.0365, -0.012, 0.004), (-0.0345, 0.004, 0.030), 0.0120, 0.0098), 0.008)
+    P = [Parte(palma, "piel", tinta=0.35)] + [Parte(dedo(k), "piel") for k in range(4)] + [Parte(pulgar, "piel", tinta=0.8)]
+
+    def pinta(L, p, n, reg, pal):
+        x, y, z = p.T
+        # Uña y nudillo del pulgar
+        m = (x < -0.036) * 1.0
+        d = np.hypot((y - 0.002) * 1.25, (z - 0.030) * 0.85) - 0.0062
+        L.pinta(dentro(d) * m, pal["piel"] * 1.10)
+        L.linea(trazo(d, 0.0006) * m * 0.8)
+        for k in (0.003, 0.0065):
+            L.linea(trazo((z - k) + 0.5 * (y + 0.012), 0.0006) * m * dentro(np.abs(y + 0.010) - 0.007) * 0.7)
+        # Pliegue de la muñeca
+        L.linea(trazo(z + 0.068 + 0.3 * x, 0.0007) * (x < -0.02) * 0.6)
+    return P, pinta, (-0.075, -0.105, -0.145), (0.055, 0.035, 0.055), 1300, 2.0
 
 
 def parche(nac):
@@ -937,7 +976,8 @@ def colorea(P, pinta, p, nl, pal, tx):
     # Sombra plana en los rincones y en lo que mira hacia abajo
     occ = sum(np.clip(np.min([q(p + n * h) for q in P], 0) / h, 0, 1) for h in (0.008, 0.02, 0.04)) / 3
     L.tono(1 - paso(0.60, 0.66, occ), 0.72)
-    L.tono(1 - paso(0.38, 0.44, occ), 0.72)
+    # En la piel basta un tono: con dos, los huecos entre dedos salen negros
+    L.tono((1 - paso(0.38, 0.44, occ)) * (reg != "piel"), 0.72)
     L.tono(paso(0.45, 0.5, -n[:, 1]), 0.84)
     # Tinta donde una parte toca con otra
     if len(P) > 1:
@@ -953,7 +993,7 @@ def colorea(P, pinta, p, nl, pal, tx):
 def ejercito(nac):
     pal = PAL[nac]
     piezas = [torso(nac), equipo(nac), cabeza(nac), casco(nac), pierna(nac), bota(nac), brazo(nac), mano(nac)]
-    piezas.append(cabeza(nac, True))
+    piezas += [cabeza(nac, True), apoyo(nac)]
     piezas += {"ru": lambda: [casco(nac, "ushanka"), casco(nac, "pilotka"), torso(nac, True)], "de": lambda: [torso(nac, True)], "us": lambda: [parche(nac)]}.get(nac, list)()
     at = xatlas.Atlas()
     mallas = []

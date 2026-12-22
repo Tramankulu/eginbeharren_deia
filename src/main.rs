@@ -237,7 +237,8 @@ impl Sounds {
             bash: spatial(sfx::bash()).await,
             hiss: spatial(sfx::smoke_hiss()).await,
             ambience: snd(sfx::ambience()).await,
-            music: snd(sfx::menu_music()).await,
+            // Himno original, compuesto y grabado por `tools/musica.py`
+            music: load_sound_from_bytes(include_bytes!("../assets/sonidos/himno.ogg")).await.ok(),
             bg: 0,
             bg_volume: -1.0,
             ping: snd(sfx::ping()).await,
@@ -3236,7 +3237,7 @@ impl App {
                 }
             }
             Screen::Game => {
-                if is_mouse_button_pressed(MouseButton::Left) && !self.pause && !self.team_menu {
+                if is_mouse_button_pressed(MouseButton::Left) && !self.pause && !self.team_menu && !self.loadout_menu {
                     self.grab(true);
                 }
                 self.game_frame(dt);

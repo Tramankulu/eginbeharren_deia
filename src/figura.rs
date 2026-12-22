@@ -58,16 +58,18 @@ const ARM: usize = 6;
 const HAND: usize = 7;
 /// Cabeza gritando
 const SHOUT: usize = 8;
+/// Mano izquierda que sostiene el arma desde abajo
+const PALM: usize = 9;
 /// Gorro de piel (URSS) o parches del brazo (EE. UU.)
-const EXTRA: usize = 9;
+const EXTRA: usize = 10;
 /// Gorra pilotka (URSS)
-const PILOTKA: usize = 10;
+const PILOTKA: usize = 11;
 
 /// Torso con abrigo largo, en los ejércitos que lo llevan.
 fn coat(nat: u8) -> Option<usize> {
     match nat {
-        na::RU => Some(11),
-        na::DE | na::ZOMBIE => Some(9),
+        na::RU => Some(12),
+        na::DE | na::ZOMBIE => Some(10),
         _ => None,
     }
 }
@@ -82,7 +84,7 @@ fn put(g: &mut Geo, nat: u8, piece: usize, left: bool, f: impl Fn(V3, V3) -> (V3
     let Some(p) = pieces()[if zombie { na::DE } else { nat.min(3) } as usize].get(piece) else { return };
     let base = g.v.len() as u32;
     // Donde cambia el número hay contorno de tinta; la manga nace del hombro sin él
-    const ID: [f32; 12] = [0.15, 0.45, 0.70, 0.95, 0.60, 0.85, 0.38, 0.68, 0.70, 0.95, 0.95, 0.15];
+    const ID: [f32; 13] = [0.15, 0.45, 0.70, 0.95, 0.60, 0.85, 0.38, 0.68, 0.70, 0.68, 0.95, 0.95, 0.15];
     let id = if coat(nat) == Some(piece) { ID[TORSO] } else { ID[piece] } + if left { 0.13 } else { 0.0 };
     for &(q, n, uv) in &p.v {
         let (p, n) = f(q, n);
@@ -127,11 +129,18 @@ fn swing(from: [V3; 3], down: V3) -> [V3; 3] {
 fn hand(g: &mut Geo, nat: u8, grip: V3, axis: V3, wrist: V3, left: bool) -> V3 {
     let z = axis.norm();
     let y = (wrist - z * wrist.dot(z)).norm();
-    let x = y.cross(z).norm();
-    let x = if left { -x } else { x };
+    // La pieza es una mano izquierda; la derecha es su espejo
+    let x = y.cross(z).norm() * if left { 1.0 } else { -1.0 };
     let o = grip + x * 0.013 + y * 0.075;
     place(g, nat, HAND, o, [x, y, z], 1.0);
     o + y * 0.03
+}
+
+/// Mano que apoya el arma: la palma mira hacia arriba, bajo el guardamanos
+/// `grip`. Devuelve la muñeca.
+fn palm(g: &mut Geo, nat: u8, grip: V3, ax: [V3; 3]) -> V3 {
+    place(g, nat, PALM, grip, ax, 1.0);
+    grip - ax[0] * 0.034 - ax[1] * 0.066 - ax[2] * 0.102
 }
 
 pub struct SoldierLook {
@@ -272,7 +281,7 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
             held.left += -pf * 0.02;
         }
         hand_r = hand(g, nat, held.right, held.right_axis, sh_r - u * 0.27 + tr * 0.14 - held.right, false);
-        hand_l = hand(g, nat, held.left, held.left_axis, sh_l - u * 0.27 - tr * 0.14 - held.left, true);
+        hand_l = if held.cradle { palm(g, nat, held.left, gax) } else { hand(g, nat, held.left, held.left_axis, sh_l - u * 0.27 - tr * 0.14 - held.left, true) };
     } else {
         let sw = (walk * 0.5).sin() * 0.07;
         let (a, b) = if zombie && !dead { (at(0.17, 1.40 + sw, 0.52), at(-0.21, 1.34 - sw, 0.46)) } else { (on(0.42, 0.1, 0.12), on(-0.45, 0.28, 0.05)) };
@@ -306,6 +315,8 @@ pub struct Held {
     pub right_axis: V3,
     pub left: V3,
     pub left_axis: V3,
+    /// La izquierda sostiene desde abajo (si no, empuña `left_axis`)
+    pub cradle: bool,
 }
 
 const WOODS: Col = [0.80, 0.62, 0.43, 1.0];
@@ -314,6 +325,22 @@ const STEEL: Col = [0.34, 0.35, 0.36, 1.0];
 const BLUED: Col = [0.23, 0.24, 0.26, 1.0];
 const LEATHER: Col = [0.47, 0.32, 0.20, 1.0];
 const BRASS: Col = [0.70, 0.54, 0.26, 1.0];
+
+/// A qué distancia del origen del arma está el alza (hacia la boca).
+fn rear_sight(idx: u8) -> f32 {
+    let def = gun(idx);
+    match def.name {
+        "M1 Garand" => -0.028,
+        "Thompson" => -0.055,
+        "Sten" | "Sten Mk V" | "M3 Grease Gun" | "PPS-43" => -0.10,
+        "BAR" | "Bren" => -0.07,
+        "DP-28" => -0.05,
+        "PPSh-41" | "StG 44" | "FG 42" => 0.03,
+        "MP40" => 0.05,
+        _ if def.kind == K::Shotgun => 0.05,
+        _ => 0.10,
+    }
+}
 
 /// Dibuja un arma. El origen está bajo el alza y la línea de mira es y = 0;
 /// `ax` = derecha, arriba y adelante.
@@ -520,11 +547,11 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
             strap(g, (-0.34, -0.165), (0.44 * l, -0.072), 0.085);
             tip = at(0.0, -0.026, end);
             right = rifle_grip;
-            left = at(0.0, -0.058, 0.25 * l + 0.04);
+            left = at(0.0, -0.046, 0.25 * l + 0.04);
             left_axis = f;
         }
         K::Smg | K::Support | K::Mounted => {
-            let mut ly = -0.06;
+            let ly;
             let lz;
             let mut la = f;
             let mut rg = pistol_grip(-0.10, -0.045);
@@ -574,9 +601,8 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
                     notch(g, -0.014, 0.05);
                     front(g, -0.022, 0.41, true);
                     guard(g, 0.018, -0.062);
-                    ly = -0.140;
-                    lz = 0.183;
-                    la = u;
+                    ly = -0.040;
+                    lz = 0.112;
                     muzzle = 0.44;
                 }
                 "Sten" | "Sten Mk V" | "M3 Grease Gun" | "PPS-43" => {
@@ -591,7 +617,7 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
                         g.set(m::GUN).obox(at(-0.120, -0.030, 0.13), ax, [0.095, 0.011, 0.018], BLUED);
                         g.obox(at(-0.034, -0.030, 0.13), ax, [0.020, 0.016, 0.026], STEEL);
                         holes(g, -0.030, rad * 0.98, 0.175, 0.020, 3);
-                        ly = -0.055;
+                        ly = -0.026;
                         lz = 0.24;
                     } else if pps {
                         // Camisa con ranuras y cargador curvo
@@ -602,14 +628,12 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
                             }
                         }
                         part(g, m::GUN, 0.0, &[(0.075, -0.045), (0.085, -0.14), (0.108, -0.225), (0.145, -0.215), (0.122, -0.135), (0.116, -0.045)], 0.012, 0.002, BLUED);
-                        ly = -0.125;
-                        lz = 0.105;
-                        la = u;
+                        ly = -0.029;
+                        lz = 0.185;
                     } else {
                         part(g, m::GUN, 0.0, &rect(0.075, 0.112, -0.235, -0.045), 0.012, 0.002, BLUED);
-                        ly = -0.130;
-                        lz = 0.094;
-                        la = u;
+                        ly = -0.030;
+                        lz = 0.180;
                     }
                     part(g, m::GUN, 0.0, &[(-0.055, -0.045), (0.05, -0.045), (0.05, -0.062), (-0.055, -0.066)], 0.012, 0.002, STEEL);
                     if mk5 {
@@ -653,9 +677,9 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
                     front(g, -0.012, 0.42, true);
                     guard(g, -0.02, -0.088);
                     rg = (at(0.0, -0.085, -0.11), rifle_grip.1);
-                    ly = -0.125;
-                    lz = 0.13;
-                    la = r;
+                    // Por delante del tambor, bajo la camisa
+                    ly = -0.030;
+                    lz = 0.238;
                 }
                 "StG 44" | "FG 42" => {
                     let stg = name == "StG 44";
@@ -676,6 +700,7 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
                     notch(g, -0.016, 0.03);
                     front(g, -0.020, 0.46, true);
                     guard(g, 0.018, -0.068);
+                    ly = -0.040;
                     lz = 0.29;
                     muzzle = 0.53;
                 }
@@ -718,7 +743,7 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
                     front(g, -0.018, 0.63, true);
                     guard(g, 0.018, -0.066);
                     lz = 0.30;
-                    ly = -0.070;
+                    ly = if name == "BAR" { -0.048 } else { -0.036 };
                     muzzle = 0.73;
                 }
                 _ => {
@@ -762,7 +787,7 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
                     front(g, -0.035, 0.66, false);
                     rg = (at(0.038, -0.090, -0.19), u);
                     let tip = at(0.0, -0.073, 0.82);
-                    return Held { tip, right: rg.0, right_axis: rg.1, left: at(-0.038, -0.090, -0.19), left_axis: u };
+                    return Held { tip, right: rg.0, right_axis: rg.1, left: at(-0.038, -0.090, -0.19), left_axis: u, cradle: false };
                 }
             }
             tip = at(0.0, -0.030, muzzle);
@@ -793,7 +818,7 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
             strap(g, (-0.34, -0.165), (0.53, -0.066), 0.085);
             tip = at(0.0, -0.024, 0.625);
             right = rifle_grip;
-            left = at(0.0, -0.062, 0.26);
+            left = at(0.0, -0.052, 0.26);
             left_axis = f;
         }
         K::Rocket => {
@@ -872,8 +897,11 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
             }
             tip = at(X, Y, z_tip);
             right = (at(X, Y - 0.085, if name == "Panzerfaust" { -0.10 } else { -0.055 }), u);
-            left = at(X, Y - if name == "Panzerfaust" || name == "PIAT" { 0.040 } else { 0.085 }, 0.12);
-            left_axis = u;
+            (left, left_axis) = match name {
+                "Panzerfaust" => (at(X, Y, 0.12), f),
+                "PIAT" => (at(X, Y - 0.013, 0.12), f),
+                _ => (at(X, Y - 0.085, 0.12), u),
+            };
         }
         K::Pistol | K::Melee => {
             let luger = name.starts_with("Luger");
@@ -934,7 +962,7 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held {
         }
     }
     g.set(m::PLAIN);
-    Held { tip, right: right.0, right_axis: right.1, left, left_axis }
+    Held { tip, right: right.0, right_axis: right.1, left, left_axis, cradle: left_axis.dot(f) > 0.99 }
 }
 
 pub struct ViewParams {
@@ -958,8 +986,11 @@ pub fn viewmodel(g: &mut Geo, eye: V3, fwd: V3, right: V3, up: V3, v: &ViewParam
     let kind = gun(v.gun).kind;
     let (hip, aim) = match kind {
         K::Mounted => (v3(0.0, -0.10, 0.40), v3(0.0, 0.0, 0.34)),
-        K::Pistol | K::Melee => (v3(0.12, -0.115, 0.46), v3(0.0, 0.0, 0.50)),
-        _ => (v3(0.125, -0.118, 0.29), v3(0.0, 0.0, 0.25)),
+        K::Pistol | K::Melee => (v3(0.12, -0.115, 0.46), v3(0.0, 0.0, 0.42)),
+        // Al apuntar, el alza queda pegada al ojo (la mira telescópica, a su distancia)
+        K::Sniper => (v3(0.125, -0.118, 0.29), v3(0.0, 0.0, 0.25)),
+        K::Rocket => (v3(0.125, -0.118, 0.29), v3(0.0, 0.0, 0.17)),
+        _ => (v3(0.125, -0.118, 0.29), v3(0.0, 0.0, 0.15 - rear_sight(v.gun))),
     };
     let mut off = hip.lerp(aim, ads);
     let mk = (v.melee * PI).sin();
@@ -991,15 +1022,23 @@ pub fn viewmodel(g: &mut Geo, eye: V3, fwd: V3, right: V3, up: V3, v: &ViewParam
     let held = gun_model(g, v.gun, base, [r, u, f]);
     let nat = v.nation;
     let two = kind == K::Mounted;
-    // Con pistola, los brazos bajan más para no tapar la vista
+    // La pistola, con una mano; el brazo baja más para no tapar la vista
     let pistol = matches!(kind, K::Pistol | K::Melee);
-    let low = if pistol { 0.20 } else { 0.0 };
+    let low = if pistol { 0.10 } else { 0.0 };
     let to_r = eye + right * 0.27 - up * (0.42 + low) - fwd * (0.12 - low);
     let to_l = eye - right * 0.24 - up * (0.42 + low) + fwd * (0.05 + low);
-    let wr = hand(g, nat, held.right, held.right_axis, if pistol { -f + r * 0.30 } else { -f * 0.75 - u * 0.55 + r * 0.45 }, false);
-    let wl = hand(g, nat, held.left, held.left_axis, if pistol { -f - r * 0.55 } else if two { -f * 0.75 - u * 0.55 - r * 0.45 } else { -f * 0.55 - u * 0.75 - r * 0.55 }, true);
+    // Con un arma larga, la mano del gatillo queda pegada a la cara: no se ve
+    let near = (pistol || two || v.melee > 0.0).then(|| hand(g, nat, held.right, held.right_axis, if pistol { -f + r * 0.30 } else { -f * 0.75 - u * 0.55 + r * 0.45 }, false));
+    // Con el alza en el ojo, el arma tapa también la de apoyo
+    let far = (two || !pistol && ads < 0.5).then(|| {
+        if held.cradle {
+            palm(g, nat, held.left, [r, u, f])
+        } else {
+            hand(g, nat, held.left, held.left_axis, if two { -f * 0.75 - u * 0.55 - r * 0.45 } else { -f * 0.35 - u * 0.55 - r * 0.80 }, true)
+        }
+    });
     // Antebrazos hasta fuera del encuadre
-    for (w, to) in [(wr, to_r), (wl, to_l)] {
+    for (w, to) in near.map(|w| (w, to_r)).into_iter().chain(far.map(|w| (w, to_l))) {
         let d = (to - w).norm();
         let ax = swing([right, up, fwd], -d);
         let s = if pistol { 0.78 } else { 1.1 };
@@ -1049,7 +1088,7 @@ mod tests {
 
     #[test]
     fn todas_las_armas_y_naciones() {
-        assert!(pieces().iter().all(|p| p.len() > SHOUT));
+        assert!(pieces().iter().all(|p| p.len() > PALM));
         assert!(pieces()[na::US as usize].len() > EXTRA && pieces()[na::RU as usize].len() > PILOTKA);
         let mut g = Geo::new();
         for idx in 0..crate::sim::GUNS.len() as u8 {

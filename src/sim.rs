@@ -368,13 +368,16 @@ impl Loadout {
         if nat == nation::ZOMBIE {
             return ([CLAWS, CLAWS], 0);
         }
-        let all = Loadout::carryable(nat);
-        let primary = if all.contains(&self.primary) && gun(self.primary).kind != GunKind::Pistol {
-            self.primary
-        } else {
-            Loadout::options(self.class, nat).first().copied().unwrap_or(nation_gun(nat, GunKind::Rifle))
+        // Si el arma es de otro ejército (al cambiar de bando), la equivalente de este
+        let own = |g: u8| {
+            let d = GUNS.get(g as usize)?;
+            let all = Loadout::carryable(nat);
+            if all.contains(&g) { Some(g) } else { all.into_iter().find(|&o| gun(o).kind == d.kind) }
         };
-        let secondary = if all.contains(&self.secondary) && self.secondary != primary { self.secondary } else { nation_gun(nat, GunKind::Pistol) };
+        let primary = own(self.primary)
+            .filter(|&g| gun(g).kind != GunKind::Pistol)
+            .unwrap_or_else(|| Loadout::options(self.class, nat).first().copied().unwrap_or(nation_gun(nat, GunKind::Rifle)));
+        let secondary = own(self.secondary).filter(|&g| g != primary).unwrap_or(nation_gun(nat, GunKind::Pistol));
         let mut g = if matches!(gun(primary).kind, GunKind::Support | GunKind::Sniper) { 1 } else { 2 };
         if self.perk == perk::GRENADIER {
             g += 1;
@@ -939,4 +942,22 @@ pub fn grenade_step(world: &World, g: &mut Grenade, dt: f32) -> bool {
     }
     g.pos.y = g.pos.y.max(world.floor_at(g.pos) + 0.08);
     bounced
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn al_cambiar_de_bando_se_conserva_el_tipo_de_arma() {
+        let id = |n: &str| GUNS.iter().position(|g| g.name == n).unwrap() as u8;
+        let lo = Loadout { class: 2, primary: id("Bazooka M1"), perk: 0, secondary: id("Thompson") };
+        for (nat, first, second) in [(nation::US, "Bazooka M1", "Thompson"), (nation::DE, "Panzerschreck", "MP40"), (nation::UK, "PIAT", "Sten"), (nation::RU, "Panzerfaust", "PPSh-41")] {
+            let (g, _) = lo.resolve(nat);
+            assert_eq!((gun(g[0]).name, gun(g[1]).name), (first, second));
+        }
+        // Sin nada elegido (255), la de la clase y la pistola
+        let (g, _) = Loadout { class: 1, primary: 255, perk: 0, secondary: 255 }.resolve(nation::DE);
+        assert_eq!((gun(g[0]).name, gun(g[1]).name), ("MP40", "Luger P08"));
+    }
 }
