@@ -33,9 +33,66 @@ const GOLD: Color = Color::new(1.0, 0.82, 0.45, 1.0);
 const ALLIED_C: Color = Color::new(0.55, 0.78, 0.45, 1.0);
 const AXIS_C: Color = Color::new(0.95, 0.45, 0.4, 1.0);
 
+const TITLE: &str = "Eginbeharraren deia";
+
+/// Si el juego ya está abierto, enseña su ventana y termina: un doble clic de
+/// más no abre dos. El sistema suelta el cerrojo solo, aunque el juego falle.
+fn only_one() {
+    let Some(dir) = deia::config::config_dir() else { return };
+    let _ = std::fs::create_dir_all(&dir);
+    // Sin permiso para escribir ahí, mejor jugar que no poder abrirlo
+    let Ok(file) = std::fs::File::create(dir.join("abierto.lock")) else { return };
+    if matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock)) {
+        #[cfg(windows)]
+        show_window();
+        std::process::exit(0);
+    }
+    // El cerrojo dura lo que dure el programa
+    std::mem::forget(file);
+}
+
+/// Trae al frente la ventana del juego que ya está abierto.
+#[cfg(windows)]
+fn show_window() {
+    use std::ffi::c_void;
+    #[link(name = "user32")]
+    extern "system" {
+        fn FindWindowW(class: *const u16, title: *const u16) -> *mut c_void;
+        fn IsIconic(w: *mut c_void) -> i32;
+        fn ShowWindow(w: *mut c_void, cmd: i32) -> i32;
+        fn SetForegroundWindow(w: *mut c_void) -> i32;
+    }
+    const SW_RESTORE: i32 = 9;
+    let title: Vec<u16> = TITLE.encode_utf16().chain([0]).collect();
+    // SAFETY: el título acaba en cero y la ventana se comprueba antes de usarla
+    unsafe {
+        let w = FindWindowW(std::ptr::null(), title.as_ptr());
+        if !w.is_null() {
+            if IsIconic(w) != 0 {
+                ShowWindow(w, SW_RESTORE);
+            }
+            SetForegroundWindow(w);
+        }
+    }
+}
+
+/// Icono de la ventana y de la barra de tareas.
+fn window_icon() -> Option<macroquad::miniquad::conf::Icon> {
+    let im = image::load_from_memory(include_bytes!("../assets/icon-256.png")).ok()?;
+    let at = |s: u32| im.resize_exact(s, s, image::imageops::FilterType::Lanczos3).to_rgba8().into_raw();
+    Some(macroquad::miniquad::conf::Icon { small: at(16).try_into().ok()?, medium: at(32).try_into().ok()?, big: at(64).try_into().ok()? })
+}
+
 fn window_conf() -> Conf {
+    // Las capturas de revisión sí pueden ir a la vez que una partida
+    if std::env::var_os("DEIA_CAPTURA").is_none() {
+        only_one();
+    }
     Conf {
-        window_title: "Eginbeharraren deia".to_owned(),
+        window_title: TITLE.to_owned(),
+        icon: window_icon(),
+        // El mismo nombre que el .desktop: así el dock de Ubuntu le pone su icono
+        platform: macroquad::miniquad::conf::Platform { linux_wm_class: "eginbeharraren-deia", ..Default::default() },
         window_width: 1280,
         window_height: 720,
         window_resizable: true,

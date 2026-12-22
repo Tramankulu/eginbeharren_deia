@@ -6,3 +6,5 @@ Exec=eginbeharraren-deia
 Icon=eginbeharraren-deia
 Categories=Game;ActionGame;
 Terminal=false
+StartupWMClass=eginbeharraren-deia
+SingleMainWindow=true

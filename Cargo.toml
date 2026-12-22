@@ -1,6 +1,6 @@
 [package]
 name = "eginbeharraren-deia"
-version = "0.12.0"
+version = "0.12.1"
 edition = "2021"
 description = "Shooter multijugador en línea de la Segunda Guerra Mundial"
 license = "MIT"
@@ -24,6 +24,10 @@ path = "src/bin/eginbeharraren-deia-server.rs"
 macroquad = { version = "0.4.14", features = ["audio"] }
 # Texturas de los modelos: PNG (ya incluido en macroquad) y JPEG
 image = { version = "0.24", default-features = false, features = ["png", "jpeg"] }
+
+# Icono del .exe
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
 
 [profile.dev]
 opt-level = 1

@@ -272,6 +272,6 @@ acierta 8 de 8 disparos con compensación, frente a 2 de 8 sin ella.
 | `src/config.rs` | Ajustes guardados |
 | `src/update.rs` | Aviso de versión nueva y actualización desde el menú |
 | `src/lang.rs` | Traducción de la interfaz (tabla en `assets/idiomas/textos.txt`) |
-| `tools/` | Programas (Python) que generan `assets/texturas/` y `assets/figuras/` |
+| `tools/` | Programas (Python) que generan `assets/texturas/`, `assets/figuras/` y el icono |
 | `assets/fonts/` | Tipografías Lora y Outfit (licencia SIL OFL) y DejaVu Sans para el cirílico (licencia incluida) |
 | `packaging/` | Instaladores de cada sistema |
