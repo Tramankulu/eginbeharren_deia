@@ -2,6 +2,7 @@
 //! árboles y suelo. Se construye una vez al arrancar y va a la tarjeta gráfica.
 
 use crate::geo::*;
+use crate::brecourt;
 use crate::estacion;
 use crate::granja;
 use crate::sainte_mere;
@@ -156,6 +157,7 @@ pub fn build(w: &World, skip: &[&str]) -> Vec<(Aabb, Geo)> {
                 }
                 g.set(m::ROOF).cylinder(*c + V3::UP * 10.35, *c + V3::UP * 11.7, 2.75, 0.1, 18, WHITE, true);
             }
+            Prop::Howitzer(c) => howitzer(&mut g, *c),
             Prop::Pump(p) => {
                 let iron = [0.20, 0.30, 0.27, 1.0];
                 g.set(m::METAL).cylinder(*p, *p + V3::UP * 1.25, 0.15, 0.12, 12, iron, true);
@@ -215,6 +217,16 @@ fn ground_mix(w: &World, x: f32, z: f32) -> (f32, f32) {
     if w.map_id == FARM {
         return farm_mix(w, x, z);
     }
+    if w.map_id == BRECOURT {
+        // Prado, con la tierra removida al borde de las trincheras
+        let n = noise2(x * 0.3 + 5.0, z * 0.3) - 0.5;
+        let dug = w.pits.iter().map(|p| (p.min.x - x).max(x - p.max.x).max(p.min.z - z).max(z - p.max.z)).fold(f32::MAX, f32::min);
+        let lane = granja::lane_dist(&brecourt::LANES, x, z);
+        let crop = w.crops.iter().map(|c| (x - c.min.x).min(c.max.x - x).min(z - c.min.z).min(c.max.z - z) * 0.5 + 0.5).fold(0.0, f32::max);
+        let yard = (x + 17.0).min(9.0 - x).min(z - 26.0).min(46.0 - z) * 0.4 + 0.3 + n;
+        let bare = (1.5 + n * 2.2 - dug).max((1.7 + n * 1.6 - lane) * 0.9).max(crop).max(yard).clamp(0.0, 1.0);
+        return (if yard > 0.0 { (yard * noise2(x * 0.12 + 20.0, z * 0.12) * 1.5).min(1.0) } else { 0.0 }, 1.0 - bare);
+    }
     if w.map_id == STATION {
         // Nieve pisada: asoma la tierra junto a las vías, en las puertas y bajo techo
         let n = noise2(x * 0.2 + 5.0, z * 0.2) - 0.5;
@@ -265,7 +277,7 @@ fn farm_mix(w: &World, x: f32, z: f32) -> (f32, f32) {
     let [x0, x1, z0, z1] = granja::YARD;
     let yard = (x - x0).min(x1 - x).min(z - z0).min(z1 - z) * 0.4 + 0.3 + n;
     // Entre las dos rodadas crece hierba
-    let lane = granja::lane_dist(x, z);
+    let lane = granja::lane_dist(&granja::LANES, x, z);
     let ruts = ((1.9 + n * 1.6 - lane) * 0.9).clamp(0.0, 1.0) * if lane < 0.45 { 0.35 } else { 1.0 };
     let crop = w.crops.iter().map(|c| (x - c.min.x).min(c.max.x - x).min(z - c.min.z).min(c.max.z - z) * 0.5 + 0.5).fold(0.0, f32::max);
     let bare = yard.max(ruts).max(crop).clamp(0.0, 1.0);
@@ -359,7 +371,7 @@ fn ground(g: &mut Geo, w: &World) {
     g.set(m::GROUND);
     let id = 0.42;
     let half = 76i32;
-    if matches!(w.map_id, TUNIS | STATION) {
+    if matches!(w.map_id, TUNIS | STATION | BRECOURT) {
         dug_ground(g, w, half);
         return;
     }
@@ -413,6 +425,51 @@ fn dug_ground(g: &mut Geo, w: &World, half: i32) {
     sheet(-half, half, -half, half, 0.0);
     for p in &w.pits {
         sheet(p.min.x as i32, p.max.x as i32, p.min.z as i32, p.max.z as i32, p.min.y);
+    }
+}
+
+/// Obús de 105 en su pozo: ruedas, escudo, tubo con freno de boca y mástiles abiertos.
+fn howitzer(g: &mut Geo, c: V3) {
+    let (grey, dark, steel) = ([0.40, 0.41, 0.33, 1.0], [0.19, 0.19, 0.19, 1.0], [0.27, 0.28, 0.27, 1.0]);
+    let at = |x: f32, y: f32, z: f32| c + v3(x, y, z);
+    g.set(m::METAL);
+    for s in [-1.0f32, 1.0] {
+        let (a, b) = (at(s * 0.78, 0.66, 0.0), at(s * 0.98, 0.66, 0.0));
+        g.cylinder(a, b, 0.66, 0.66, 24, dark, true);
+        g.cylinder(b, b + V3::X * (s * 0.03), 0.52, 0.5, 24, grey, true);
+        g.cylinder(b + V3::X * (s * 0.02), b + V3::X * (s * 0.09), 0.16, 0.11, 12, steel, true);
+        for k in 0..8 {
+            let a = k as f32 * TAU / 8.0;
+            let q = b + v3(s * 0.03, a.sin() * 0.33, a.cos() * 0.33);
+            g.cylinder(q, q + V3::X * (s * 0.02), 0.075, 0.075, 10, dark, true);
+        }
+        // Mástiles hacia atrás, con su reja clavada
+        let (p, q) = (at(s * 0.3, 0.5, 0.25), at(s * 1.35, 0.1, 3.1));
+        g.cylinder(p, q, 0.10, 0.075, 10, grey, true);
+        g.obox(q + V3::UP * 0.05, IDENT, [0.22, 0.17, 0.05], steel);
+    }
+    g.cylinder(at(-0.8, 0.62, 0.0), at(0.8, 0.62, 0.0), 0.08, 0.08, 10, steel, false);
+    g.obox(at(0.0, 0.82, 0.15), IDENT, [0.28, 0.22, 0.5], grey);
+    // Escudo en dos hojas inclinadas, con el hueco del tubo
+    let up = v3(0.0, 0.96, 0.28).norm();
+    for s in [-1.0f32, 1.0] {
+        g.obox(at(s * 0.62, 1.0, -0.24), [V3::X, up, V3::X.cross(up)], [0.42, 0.52, 0.025], grey);
+        g.obox(at(s * 0.62, 1.55, -0.07), [V3::X, up, V3::X.cross(up)], [0.36, 0.10, 0.025], grey);
+    }
+    // Tubo, recuperadores y cierre
+    let dir = v3(0.0, 0.13, -1.0).norm();
+    let o = at(0.0, 1.02, 0.35);
+    g.cylinder(o, o + dir * 1.3, 0.125, 0.115, 16, steel, true);
+    g.cylinder(o + dir * 1.3, o + dir * 2.95, 0.10, 0.082, 16, steel, true);
+    g.cylinder(o + dir * 2.85, o + dir * 3.2, 0.135, 0.135, 16, dark, true);
+    for d in [-0.17f32, 0.17] {
+        g.cylinder(o + V3::UP * d - dir * 0.1, o + V3::UP * d + dir * 1.55, 0.075, 0.075, 12, grey, true);
+    }
+    g.obox(o - dir * 0.12, [V3::X, V3::UP, V3::Z], [0.17, 0.17, 0.2], dark);
+    // Vainas en el suelo
+    for (x, z, a) in [(1.5f32, 1.4f32, 0.3f32), (1.3, 1.9, 1.2), (1.9, 2.1, 2.2), (-1.7, 1.2, 0.8)] {
+        let p = at(x, 0.07, z);
+        g.cylinder(p, p + v3(a.cos(), 0.0, a.sin()) * 0.4, 0.06, 0.055, 10, [0.80, 0.62, 0.30, 1.0], true);
     }
 }
 
@@ -1220,7 +1277,7 @@ fn weeds(g: &mut Geo, w: &World, rng: &mut Rng) {
     if matches!(w.map_id, TUNIS | STATION) {
         return;
     }
-    let grassy = matches!(w.map_id, FARM | MERE);
+    let grassy = matches!(w.map_id, FARM | MERE | BRECOURT);
     let mut n = 0;
     for _ in 0..9000 {
         let p = v3(rng.range(-62.0, 62.0), 0.0, rng.range(-62.0, 62.0));
@@ -1291,7 +1348,7 @@ fn distance(g: &mut Geo, w: &World, rng: &mut Rng) {
         desert(g, rng);
         return;
     }
-    let farm = matches!(w.map_id, FARM | MERE);
+    let farm = matches!(w.map_id, FARM | MERE | BRECOURT);
     g.set(m::GROUND);
     g.id = 0.42;
     // En la granja se ve el horizonte desde el pajar

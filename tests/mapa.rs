@@ -26,7 +26,7 @@ fn walk(w: &World, a: V3, b: V3, secs: f32) -> V3 {
 
 #[test]
 fn se_sube_al_primer_piso_sin_saltar() {
-    for (w, floors) in [(World::village(), 6), (World::farm(), 4), (World::tunis(), 20), (World::sainte_mere(), 8), (World::station(), 14)] {
+    for (w, floors) in [(World::village(), 6), (World::farm(), 4), (World::tunis(), 20), (World::sainte_mere(), 8), (World::station(), 14), (World::brecourt(), 6)] {
         let up: Vec<V3> = w.waypoints.iter().copied().filter(|p| p.y > 2.5).collect();
         assert!(up.len() >= floors, "faltan puntos en los primeros pisos: {}", up.len());
         let start = w.allied_spawns[6];
@@ -52,7 +52,7 @@ fn se_sale_del_canal_andando() {
 
 #[test]
 fn todas_las_salidas_llegan_a_los_objetivos() {
-    for w in [World::village(), World::farm(), World::tunis(), World::sainte_mere(), World::station()] {
+    for w in [World::village(), World::farm(), World::tunis(), World::sainte_mere(), World::station(), World::brecourt()] {
         for s in w.allied_spawns.iter().chain(&w.axis_spawns) {
             assert!(w.body_free(*s, 0.4, 1.8), "salida tapada: {s:?}");
             for goal in w.bomb_sites.into_iter().chain(w.flag_bases) {
@@ -155,6 +155,23 @@ fn se_cruzan_las_vias() {
     }
     let s = Server::bind(ServerConfig { port: 0, maps: vec![STATION], allied_nation: nation::US, ..Default::default() }).unwrap();
     assert_eq!(s.nation_of(ALLIES), nation::RU);
+}
+
+/// Se recorre toda la trinchera, se entra en los cuatro pozos y se sale a los dos
+/// prados; y dentro, agachado, no se ve a nadie de fuera.
+#[test]
+fn la_trinchera_se_recorre_y_cubre() {
+    let w = World::brecourt();
+    let t = deia::brecourt::TRENCH;
+    let (west, east) = (v3(-48.0, t, 3.5), v3(48.0, t, 3.5));
+    let mut goals = vec![(west, east), (east, west), (west, v3(2.0, 0.0, -26.0)), (east, v3(-10.0, 0.0, 24.0))];
+    goals.extend([-45.5f32, -13.5, 15.5, 45.5].map(|x| (west, v3(x, -0.7, 0.2))));
+    for (a, b) in goals {
+        let end = walk(&w, a, b, 90.0);
+        assert!(end.dist(b) < 1.0, "de {a:?} a {b:?} se queda en {end:?}");
+    }
+    let (inside, field) = (v3(-28.0, t, -2.5), v3(-24.0, STAND_EYE, 14.0));
+    assert!(w.los(inside + V3::UP * STAND_EYE, field) && !w.los(inside + V3::UP * CROUCH_EYE, field));
 }
 
 /// De la calle se baja al patio excavado y se sale por el otro túnel.

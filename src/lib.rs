@@ -3,6 +3,7 @@
 
 pub mod armas;
 pub mod bots;
+pub mod brecourt;
 pub mod client;
 pub mod config;
 pub mod estacion;

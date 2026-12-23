@@ -10,7 +10,7 @@ Qué hace el juego y qué hay en cada archivo: [README.md](README.md). Lo que fa
 ```
 sudo apt install pkg-config libx11-dev libxi-dev libgl1-mesa-dev libasound2-dev   # Ubuntu
 cargo build --release
-cargo test --release            # unos 4 min; tiene que pasar entero
+cargo test --release            # unos 8 min; tiene que pasar entero
 pip install -r tools/requirements.txt   # solo para tocar dibujos, armas o sonidos
 ```
 
@@ -62,7 +62,7 @@ Son **archivos generados**: no edites a mano `assets/figuras/*.bin`, `soldados.j
 | Cabezas, cascos, botas | `tools/figuras.py` | `python3 tools/figuras.py` |
 | Cuerpos y ropa | `tools/laminas.py` y `tools/laminas/` | `python3 tools/figuras.py` |
 | Calles, cielo y suelos | `tools/texturas.py`, `src/pueblo.rs` | `python3 tools/texturas.py` |
-| Un mapa | `village()` en `src/world.rs`, `src/granja.rs`, `src/tunez.rs`, `src/sainte_mere.rs` o `src/estacion.rs`; uno nuevo se añade a `MAPS` | compilar; `DEIA_MAPA=1` en las capturas |
+| Un mapa | `village()` en `src/world.rs`, `src/granja.rs`, `src/tunez.rs`, `src/sainte_mere.rs`, `src/estacion.rs` o `src/brecourt.rs`; uno nuevo se añade a `MAPS` | compilar; `DEIA_MAPA=1` en las capturas |
 | Sonidos grabados | `tools/sonidos.py` (hacen falta las grabaciones originales); lo fuerte que suena cada uno, en `FUERZA` | `python3 tools/sonidos.py CARPETA` |
 | Movimiento de cerrojo y recarga | `motion()` en `src/armas.rs` | compilar |
 | Dónde se ve el arma | `viewmodel()` en `src/figura.rs` | compilar |

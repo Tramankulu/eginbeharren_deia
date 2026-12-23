@@ -56,6 +56,7 @@ La granja | Baserria | The farm | La ferme | Der Bauernhof | Ферма | La gra
 Todos, por turnos | Denak, txandaka | All, in turn | Toutes, à tour de rôle | Alle im Wechsel | Все по очереди | Tots, per torns | Todos, por quendas | Tots, per torns | An holl, tro-ha-tro
 Sainte-Mère-Église | Sainte-Mère-Église | Sainte-Mère-Église | Sainte-Mère-Église | Sainte-Mère-Église | Сент-Мер-Эглиз | Sainte-Mère-Église | Sainte-Mère-Église | Sainte-Mère-Église | Sainte-Mère-Église
 Estación de Stalingrado | Stalingradoko geltokia | Stalingrad station | Gare de Stalingrad | Bahnhof Stalingrad | Вокзал Сталинграда | Estació de Stalingrad | Estación de Stalingrado | Estació de Stalingrad | Ti-gar Stalingrad
+Batería de Brécourt | Brécourteko bateria | Brécourt battery | Batterie de Brécourt | Batterie Brécourt | Батарея Брекур | Bateria de Brécourt | Batería de Brécourt | Bateria de Brécourt | Batiri Brécourt
 Túnez | Tunisia | Tunisia | Tunisie | Tunesien | Тунис | Tunísia | Tunisia | Tunísia | Tunizia
 Eje | Ardatza | Axis | Axe | Achse | Ось | Eix | Eixo | | Ahel
 Estados Unidos | Estatu Batuak | United States | États-Unis | Vereinigte Staaten | США | Estats Units | Estados Unidos | | Stadoù-Unanet

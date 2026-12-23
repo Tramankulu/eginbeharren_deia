@@ -4,7 +4,7 @@
 use deia::geo::{sun_dir, Geo};
 use deia::math::*;
 use deia::shader;
-use deia::world::{Aabb, MERE, STATION, TUNIS};
+use deia::world::{Aabb, BRECOURT, MERE, STATION, TUNIS};
 use macroquad::miniquad::*;
 use macroquad::prelude::{get_internal_gl, Mat4, Texture2D, Vec3};
 
@@ -184,7 +184,8 @@ impl Town {
         let gl = unsafe { get_internal_gl() };
         let ctx = gl.quad_context;
         let on = |m: u32| (map_id == m) as u8 as f32;
-        self.mood = Vec3::new(on(MERE), on(STATION), on(STATION));
+        // En Brécourt, mañana cubierta: medio invierno sin nieve
+        self.mood = Vec3::new(on(MERE), on(STATION) + 0.72 * on(BRECOURT), on(STATION));
         for t in self.tiles.drain(..) {
             ctx.delete_buffer(t.bind.vertex_buffers[0]);
             ctx.delete_buffer(t.bind.index_buffer);

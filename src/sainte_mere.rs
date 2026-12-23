@@ -14,7 +14,7 @@ pub const YARD: [f32; 4] = [-14.0, 14.0, -13.0, 13.5];
 
 impl World {
     /// Planeador roto: el morro hacia `dir` en X.
-    fn glider(&mut self, c: V3, dir: f32) {
+    pub(crate) fn glider(&mut self, c: V3, dir: f32) {
         for (x0, x1, y0, y1, hz) in [(-6.0f32, -2.0f32, 0.5f32, 1.5f32, 0.45f32), (-2.0, 1.0, 0.0, 2.0, 0.8), (1.0, 5.2, 0.0, 2.1, 0.95)] {
             self.add_hidden(c + v3(x0 * dir, y0, -hz), c + v3(x1 * dir, y1, hz), Mat::Wood);
         }
@@ -23,7 +23,7 @@ impl World {
         self.props.push(Prop::Glider { c, dir });
     }
 
-    fn chute(&mut self, c: V3, out: V3, r: f32, green: bool) {
+    pub(crate) fn chute(&mut self, c: V3, out: V3, r: f32, green: bool) {
         self.props.push(Prop::Chute { c, out, r, green });
     }
 

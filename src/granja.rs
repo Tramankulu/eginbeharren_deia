@@ -60,7 +60,7 @@ impl World {
         }
     }
 
-    fn stack(&mut self, x: f32, z: f32, r: f32) {
+    pub(crate) fn stack(&mut self, x: f32, z: f32, r: f32) {
         let h = r * 1.7;
         for (q, y0, y1) in [(0.78, 0.0, 0.55), (0.55, 0.55, 0.9)] {
             self.add_hidden(v3(x - r * q, h * y0, z - r * q), v3(x + r * q, h * y1, z + r * q), Mat::Hay);
@@ -76,7 +76,7 @@ impl World {
     }
 
     /// Granero: nave de piedra de lado a lado, con altillo al fondo.
-    fn barn(&mut self, x0: f32, x1: f32, z0: f32, z1: f32) {
+    pub(crate) fn barn(&mut self, x0: f32, x1: f32, z0: f32, z1: f32) {
         let (t, h, loft) = (0.5, 4.8, 2.7);
         let w = x1 - x0;
         let gate = |q: f32| (q, 3.0, 0.0, 3.2);
@@ -257,8 +257,8 @@ impl World {
 }
 
 /// Distancia al camino más cercano.
-pub fn lane_dist(x: f32, z: f32) -> f32 {
-    LANES
+pub fn lane_dist(lanes: &[[f32; 4]], x: f32, z: f32) -> f32 {
+    lanes
         .iter()
         .map(|&[x0, z0, x1, z1]| {
             let (p, a, d) = (v3(x, 0.0, z), v3(x0, 0.0, z0), v3(x1 - x0, 0.0, z1 - z0));

@@ -1487,6 +1487,11 @@ impl App {
             let eye = v3(-3.5 + 0.8 * t.sin(), 3.0 + 0.25 * (t * 0.7).cos(), -36.0 + 1.5 * (t * 0.5).sin());
             return Cam { eye, fwd: (v3(0.5 + 1.5 * (t * 0.6).sin(), 4.6, 4.0) - eye).norm(), up: V3::UP, fov: 62.0 };
         }
+        if self.world.map_id == deia::world::BRECOURT {
+            // Detrás de un obús, con el prado delante
+            let eye = v3(-10.6 + 0.3 * t.sin(), 1.6 + 0.12 * (t * 0.7).cos(), 3.6 + 0.4 * (t * 0.5).sin());
+            return Cam { eye, fwd: (v3(-14.5 + 0.8 * (t * 0.6).sin(), 0.7, -6.0) - eye).norm(), up: V3::UP, fov: 66.0 };
+        }
         if self.world.map_id == deia::world::STATION {
             // Desde la pasarela, sobre los trenes
             let eye = v3(-26.6 + 0.3 * t.sin(), 6.6 + 0.2 * (t * 0.7).cos(), 8.0 + 1.5 * (t * 0.5).sin());
@@ -3540,6 +3545,14 @@ impl App {
         unsafe {
             get_internal_gl().quad_gl.scissor(Some(((x0 * dpi) as i32, (y0 * dpi) as i32, (size * dpi) as i32, (size * dpi) as i32)));
         }
+        // Trincheras, patios excavados y canal, en oscuro
+        for q in &self.world.pits {
+            let (lo, hi) = (q.min - center, q.max - center);
+            let p = [raw(v3(lo.x, 0.0, lo.z)), raw(v3(hi.x, 0.0, lo.z)), raw(v3(hi.x, 0.0, hi.z)), raw(v3(lo.x, 0.0, hi.z))];
+            let col = Color::new(0.10, 0.09, 0.07, 0.75);
+            draw_triangle(p[0], p[1], p[2], col);
+            draw_triangle(p[0], p[2], p[3], col);
+        }
         for b in &self.world.blocks {
             if b.b.max.y < 1.0 || b.b.center().dist_flat(center) > 70.0 {
                 continue;
@@ -4177,6 +4190,17 @@ impl App {
                     ([-37.0, 5.0, -50.0], [-15.0, 3.6, -38.0], 70.0),
                     ([-4.5, -1.35, -5.6], [4.0, -1.0, 6.0], 78.0),
                     ([-1.5, 1.75, -25.0], [-14.0, 3.6, 6.0], 72.0),
+                ]
+            } else if self.world.map_id == deia::world::BRECOURT {
+                [
+                    ([-24.0, 0.28, -2.5], [-37.0, -0.9, -2.4], 74.0),
+                    ([-9.0, 1.75, -9.5], [-15.0, 0.1, -1.0], 72.0),
+                    ([-40.0, 20.0, -34.0], [4.0, 0.0, 8.0], 74.0),
+                    ([3.0, 1.75, 23.0], [-6.0, 3.6, 40.0], 74.0),
+                    ([-18.5, 0.25, 3.5], [-4.0, -0.4, 3.0], 76.0),
+                    ([30.0, 1.75, -30.0], [30.0, 0.8, 0.0], 70.0),
+                    ([-43.4, 1.05, 0.9], [-46.2, 0.2, -4.0], 74.0),
+                    ([-24.0, 0.28, -2.5], [-37.0, -0.9, -2.4], 74.0),
                 ]
             } else if self.world.map_id == deia::world::STATION {
                 [
