@@ -6,7 +6,7 @@ los clásicos de 2005. Aliados contra Eje en Carentan, Normandía, junio de 1944
 - **Windows y Ubuntu**, con instaladores de doble clic.
 - **Cuatro modos**: Todos contra todos, Por equipos, Buscar y destruir y Captura la bandera.
 - **Como en los viejos tiempos**: cualquiera crea partida desde el menú o lanza un servidor
-  dedicado; los demás entran por IP o la ven aparecer sola en la red local.
+  dedicado; los demás entran con un código o la ven aparecer sola en la red local.
 
 ## Aspecto
 
@@ -65,10 +65,11 @@ pulsa *Más información › Ejecutar de todas formas*.
 **En la misma red (casa, LAN party):** uno pulsa *Crear partida* y los demás entran en
 *Unirse a una partida*, donde aparece automáticamente.
 
-**Por internet:** quien aloja tiene que abrir (redirigir) el puerto **UDP 28960** de su router
-hacia su ordenador y pasar su **IP pública** a los demás, que la escriben en *Unirse a una
-partida › Dirección del servidor*. Puedes elegir otro puerto al crear la partida; entonces
-los demás escriben `IP:puerto`.
+**Por internet:** quien aloja (en Windows o en Ubuntu) pulsa *Crear partida* y ve un **código**, como
+`mendi-itsaso-haize-42`. Los demás lo escriben en *Unirse a una partida*. No hay que saber qué es
+una IP ni tocar el router. La conexión va cifrada de extremo a extremo; quien tenga el código puede
+entrar mientras la partida siga abierta, así que dáselo solo a tus amigos. También se puede entrar
+con `IP:puerto` si se abre el puerto UDP 28960.
 
 **Servidor dedicado** (un PC o VPS siempre encendido, sin ventana):
 
@@ -161,7 +162,15 @@ cerca aparecen señaladas y se pueden **devolver con F**. Al morir, la cámara s
 cuerpo y se vuelve hacia quien te ha abatido. Los disparos y explosiones suenan a izquierda o
 derecha según de dónde vengan.
 
+### Entrenamiento
+
+*Entrenamiento*, en el menú principal, abre una partida a solas contra bots novatos en el modo que
+elijas. No puedes morir, la munición no se acaba y puedes llevar cualquier arma de cualquier
+ejército: con **N** se pasa a la siguiente y con **L** se eligen de la lista.
+
 ### Controles
+
+Son las de serie; se cambian en *Ajustes → Teclas*.
 
 | Tecla | Acción |
 |---|---|

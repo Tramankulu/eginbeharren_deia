@@ -34,6 +34,8 @@ pub struct Settings {
     pub secondary: u8,
     /// Idioma de la interfaz (ver `lang::LANGS`); por defecto, euskera
     pub lang: String,
+    /// Teclas cambiadas: acción y tecla (ver `teclas.rs`)
+    pub keys: Vec<(String, String)>,
 }
 
 impl Default for Settings {
@@ -60,6 +62,7 @@ impl Default for Settings {
             perk: 0,
             secondary: 255,
             lang: crate::lang::DEFAULT.into(),
+            keys: Vec::new(),
         }
     }
 }
@@ -117,7 +120,11 @@ impl Settings {
                 "ventaja" => s.perk = v.parse().unwrap_or(0),
                 "pistola" => s.secondary = v.parse().unwrap_or(255),
                 "idioma" if crate::lang::LANGS.iter().any(|l| l.0 == v) => s.lang = v.to_string(),
-                _ => {}
+                k => {
+                    if let Some(a) = k.strip_prefix("tecla_") {
+                        s.keys.push((a.to_string(), v.to_string()));
+                    }
+                }
             }
         }
         s.host_bots = s.host_bots.min(crate::net::MAX_PLAYERS as u8 - 1);
@@ -146,6 +153,9 @@ impl Settings {
             self.secondary,
             self.lang
         ));
+        for (a, k) in &self.keys {
+            t.push_str(&format!("tecla_{a}={k}\n"));
+        }
         t
     }
 

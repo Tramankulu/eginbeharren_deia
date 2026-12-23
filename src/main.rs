@@ -6,6 +6,7 @@
 
 mod arte;
 mod render;
+mod teclas;
 
 use deia::client::{resolve, FrameInput, LanScanner, LocalFx, NetClient, Status};
 use deia::config::Settings;
@@ -18,7 +19,8 @@ use deia::server::{spawn_listen_server, ServerConfig, SITE_RADIUS};
 use deia::sfx;
 use deia::shader;
 use deia::tunel::{State as TunnelState, Tunnel};
-use deia::sim::{gun, level_of, mounted_gun, MOUNT_RANGE, NO_TURRET, nation, nation_name, perk, perk_info, team_name, GunKind, Loadout, CLASSES, GUNS, MAX_HEALTH, RANKS, STAND_EYE};
+use teclas::{Action, Keys, ACTIONS};
+use deia::sim::{gun, TRAINING_GUNS, level_of, mounted_gun, MOUNT_RANGE, NO_TURRET, nation, nation_name, perk, perk_info, team_name, GunKind, Loadout, CLASSES, GUNS, MAX_HEALTH, RANKS, STAND_EYE};
 use deia::world::{Aabb, World};
 use macroquad::audio::{load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
 use macroquad::miniquad::{BlendState, BlendValue, Equation};
@@ -996,6 +998,8 @@ enum Screen {
     Join,
     Host,
     Options,
+    Keys,
+    Training,
     /// Buscando por internet la partida de un código
     Calling,
     Connecting,
@@ -1006,10 +1010,16 @@ enum Screen {
 struct Host {
     stop: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
+    training: bool,
 }
 
 struct App {
     settings: Settings,
+    keys: Keys,
+    /// Acción que espera su nueva tecla
+    binding: Option<Action>,
+    /// Entrenamiento: ejército cuyas armas enseña el menú
+    kit_nation: u8,
     screen: Screen,
     world: World,
     r: Renderer,
@@ -1091,6 +1101,9 @@ impl App {
         let port_text = settings.host_port.to_string();
         App {
             updater: if std::env::var_os("DEIA_CAPTURA").is_some() { None } else { Some(deia::update::Updater::start()) },
+            keys: Keys::new(&settings.keys),
+            binding: None,
+            kit_nation: nation::US,
             settings,
             screen: Screen::Main,
             world,
@@ -1215,9 +1228,20 @@ impl App {
         };
     }
 
-    fn start_host(&mut self) {
+    fn training(&self) -> bool {
+        self.host.as_ref().is_some_and(|h| h.training)
+    }
+
+    /// Número (desde 1) del arma principal que se lleva en el entrenamiento.
+    fn training_gun(&self) -> usize {
+        let g = self.client.as_ref().and_then(|c| c.pred.as_ref()).map(|p| p.guns[0]);
+        TRAINING_GUNS.iter().position(|&x| Some(x) == g).map_or(0, |k| k + 1)
+    }
+
+    /// Abre una partida en este equipo; con un modo, es un entrenamiento a solas.
+    fn start_host(&mut self, training: Option<Mode>) {
         let modes: Vec<Mode> = self.settings.host_modes.iter().filter_map(|m| Mode::parse(m)).collect();
-        let cfg = ServerConfig {
+        let mut cfg = ServerConfig {
             name: clean_name(&self.settings.host_name, 32),
             port: self.settings.host_port,
             max_players: self.settings.host_max as usize,
@@ -1229,10 +1253,14 @@ impl App {
             min_players: if self.settings.host_bots > 0 { 1 } else { 2 },
             ..Default::default()
         };
+        if let Some(m) = training {
+            cfg = ServerConfig { training: true, port: 0, modes: vec![m], bots: 7, bot_skill: deia::server::bot_skill_of(0), min_players: 1, ..cfg };
+            self.kit_nation = self.settings.host_nation;
+        }
         match spawn_listen_server(cfg) {
             Ok((port, stop, thread)) => {
-                self.host = Some(Host { stop, thread: Some(thread) });
-                self.tunnel = Some(Tunnel::host(port, deia::tunel::new_code()));
+                self.host = Some(Host { stop, thread: Some(thread), training: training.is_some() });
+                self.tunnel = training.is_none().then(|| Tunnel::host(port, deia::tunel::new_code()));
                 let addr = format!("127.0.0.1:{port}").parse().unwrap();
                 self.connect_to(addr);
             }
@@ -1291,7 +1319,7 @@ impl App {
         let size = (screen_width() / 14.0).min(78.0);
         title_c("Eginbeharraren deia", cx, 112.0, size, Color::new(1.0, 0.98, 0.92, 1.0));
         // El panel de ajustes llega hasta aquí arriba
-        if self.screen != Screen::Options {
+        if !matches!(self.screen, Screen::Options | Screen::Keys) {
             txt_c("Multijugador · Carentan, Normandía, 1944", cx, 150.0, 24.0, Color::new(1.0, 0.97, 0.9, 0.95));
         }
     }
@@ -1301,7 +1329,7 @@ impl App {
         self.title();
         let cx = screen_width() / 2.0;
         let w = 360.0;
-        let mut y = 220.0;
+        let mut y = 204.0;
         let mut b = |label: &str| {
             let r = Rect::new(cx - w / 2.0, y, w, 52.0);
             y += 66.0;
@@ -1309,6 +1337,7 @@ impl App {
         };
         let join = b("Unirse a una partida");
         let host = b("Crear partida");
+        let training = b("Entrenamiento");
         let opts = b("Ajustes");
         let quit = b("Salir");
         txt_c(&format!("Jugador: {}", self.settings.name), cx, y + 30.0, 22.0, DIM);
@@ -1323,6 +1352,9 @@ impl App {
             self.port_text = self.settings.host_port.to_string();
             self.focus = 0;
             self.screen = Screen::Host;
+        }
+        if training {
+            self.screen = Screen::Training;
         }
         if opts {
             self.focus = 0;
@@ -1450,10 +1482,7 @@ impl App {
         let levels = ["Novatos", "Regulares", "Veteranos", "Élite"];
         let d = stepper(x2, 272.0, col, "Nivel de los bots", levels[self.settings.host_bot_skill.min(3) as usize]);
         self.settings.host_bot_skill = (self.settings.host_bot_skill as i32 + d).clamp(0, 3) as u8;
-        let nats = [nation::US, nation::UK, nation::RU];
-        let cur = nats.iter().position(|&n| n == self.settings.host_nation).unwrap_or(0);
-        let d = stepper(x2, 314.0, col, "Aliados", nation_name(nats[cur]));
-        self.settings.host_nation = nats[(cur as i32 + d).rem_euclid(3) as usize];
+        self.nation_stepper(x2, 314.0, col);
 
         let line = |s: &str, y: f32, size: f32, c: Color| txt(s, x, y, fit(FontKind::Ui, s, size, w), c);
         line("Modos (se juegan en rotación, en este orden):", 374.0, 22.0, CREAM);
@@ -1482,13 +1511,81 @@ impl App {
                 Some(p) => {
                     self.settings.host_port = p;
                     self.settings.save();
-                    self.start_host();
+                    self.start_host(None);
                 }
                 None => self.screen = Screen::Error("El puerto debe ser un número entre 1 y 65535".into()),
             }
         } else if back {
             self.settings.save();
             self.screen = Screen::Main;
+        }
+    }
+
+    fn nation_stepper(&mut self, x: f32, y: f32, w: f32) {
+        let nats = [nation::US, nation::UK, nation::RU];
+        let cur = nats.iter().position(|&n| n == self.settings.host_nation).unwrap_or(0);
+        let d = stepper(x, y, w, "Aliados", nation_name(nats[cur]));
+        self.settings.host_nation = nats[(cur as i32 + d).rem_euclid(3) as usize];
+    }
+
+    fn screen_training(&mut self) {
+        self.menu_background();
+        self.title();
+        let cx = screen_width() / 2.0;
+        let x = cx - 330.0;
+        panel(Rect::new(x - 20.0, 180.0, 700.0, 440.0), 0.8);
+        title_c("Entrenamiento", cx, 224.0, 32.0, CREAM);
+        for (k, l) in ["No puedes morir y la munición no se acaba. Los bots son novatos.", "Puedes llevar cualquier arma de cualquier ejército."].iter().enumerate() {
+            txt_c(l, cx, 258.0 + k as f32 * 24.0, fit(FontKind::Ui, l, 19.0, 660.0), DIM);
+        }
+        self.nation_stepper(x, 306.0, 660.0);
+        txt_c("Elige un modo para empezar:", cx, 376.0, 22.0, CREAM);
+        for (k, m) in Mode::ALL.iter().enumerate() {
+            if button(Rect::new(x + (k % 2) as f32 * 335.0, 392.0 + (k / 2) as f32 * 54.0, 325.0, 44.0), m.name()) {
+                self.settings.save();
+                self.start_host(Some(*m));
+            }
+        }
+        if small_button(Rect::new(cx - 80.0, 566.0, 160.0, 38.0), "Volver") || is_key_pressed(KeyCode::Escape) {
+            self.screen = Screen::Main;
+        }
+    }
+
+    fn screen_keys(&mut self) {
+        self.menu_background();
+        self.title();
+        let cx = screen_width() / 2.0;
+        let x = cx - 470.0;
+        panel(Rect::new(x - 20.0, 130.0, 980.0, 570.0), 0.8);
+        let help = "Pulsa una acción y después la tecla o el botón del ratón que quieras. Esc: cancelar";
+        txt_c(help, cx, 162.0, fit(FontKind::Ui, help, 18.0, 930.0), CREAM);
+        // La pulsación que asigna la tecla no cuenta además como clic en un botón
+        let waiting = self.binding;
+        let escape = is_key_pressed(KeyCode::Escape);
+        if let Some(a) = waiting {
+            if escape {
+                self.binding = None;
+            } else if let Some(i) = teclas::just_pressed() {
+                self.keys.set(a, i);
+                self.binding = None;
+            }
+        }
+        for (k, a) in ACTIONS.iter().enumerate() {
+            let (px, py) = (x + (k / 12) as f32 * 490.0, 178.0 + (k % 12) as f32 * 37.0);
+            txt(a.2, px, py + 22.0, fit(FontKind::Ui, a.2, 20.0, 260.0), DIM);
+            let label = if self.binding == Some(a.0) { "Pulsa una tecla…" } else { self.keys.label(a.0) };
+            if small_button(Rect::new(px + 270.0, py, 180.0, 32.0), label) && waiting.is_none() {
+                self.binding = Some(a.0);
+            }
+        }
+        let reset = small_button(Rect::new(x + 290.0, 640.0, 260.0, 42.0), "Teclas de serie") && waiting.is_none();
+        if reset {
+            self.keys = Keys::new(&[]);
+        }
+        if (small_button(Rect::new(x, 640.0, 260.0, 42.0), "Guardar y volver") || escape) && waiting.is_none() {
+            self.settings.keys = self.keys.save();
+            self.settings.save();
+            self.screen = Screen::Options;
         }
     }
 
@@ -1532,6 +1629,10 @@ impl App {
         }
         self.r.ink_on = s.paint;
         self.sounds.volume = self.settings.volume;
+        if button(Rect::new(x + 294.0, 600.0, 226.0, 52.0), "Teclas") {
+            self.settings.save();
+            self.screen = Screen::Keys;
+        }
         if button(Rect::new(x, 600.0, 260.0, 52.0), "Guardar y volver") || is_key_pressed(KeyCode::Escape) {
             self.settings.name = clean_name(&self.settings.name, 20);
             self.settings.save();
@@ -1588,38 +1689,39 @@ impl App {
         let s = self.settings.sensitivity * 0.001 * lerp(1.0, fov_k, ads);
         i.look_yaw = md.x * s;
         i.look_pitch = -md.y * s * if self.settings.invert { -1.0 } else { 1.0 };
-        let k = |a: KeyCode, b: KeyCode| is_key_down(a) || is_key_down(b);
-        i.fwd = k(KeyCode::W, KeyCode::Up) as i32 as f32 - k(KeyCode::S, KeyCode::Down) as i32 as f32;
-        i.strafe = k(KeyCode::D, KeyCode::Right) as i32 as f32 - k(KeyCode::A, KeyCode::Left) as i32 as f32;
-        if is_key_pressed(KeyCode::C) || is_key_pressed(KeyCode::LeftControl) {
+        use Action::*;
+        let k = &self.keys;
+        i.fwd = k.down(Forward) as i32 as f32 - k.down(Back) as i32 as f32;
+        i.strafe = k.down(Right) as i32 as f32 - k.down(Left) as i32 as f32;
+        if k.pressed(Crouch) {
             self.crouch = !self.crouch;
         }
-        i.jump = is_key_pressed(KeyCode::Space);
+        i.jump = k.pressed(Jump);
         if i.jump {
             self.crouch = false;
         }
-        i.sprint = is_key_down(KeyCode::LeftShift);
+        i.sprint = k.down(Sprint);
         if i.sprint && i.fwd > 0.5 {
             self.crouch = false;
         }
         i.crouch = self.crouch;
-        i.fire = is_mouse_button_down(MouseButton::Left);
-        i.fire_pressed = is_mouse_button_pressed(MouseButton::Left);
-        i.ads = is_mouse_button_down(MouseButton::Right);
-        i.reload = is_key_pressed(KeyCode::R);
-        i.grenade = is_key_pressed(KeyCode::G);
-        i.smoke = is_key_pressed(KeyCode::H) || is_key_pressed(KeyCode::Key4);
-        i.melee = is_key_pressed(KeyCode::V) || is_key_pressed(KeyCode::E) || is_mouse_button_pressed(MouseButton::Middle);
-        i.use_key = is_key_down(KeyCode::F);
-        i.mount = is_key_pressed(KeyCode::F);
-        if is_key_pressed(KeyCode::Key1) {
+        i.fire = k.down(Fire);
+        i.fire_pressed = k.pressed(Fire);
+        i.ads = k.down(Aim);
+        i.reload = k.pressed(Reload);
+        i.grenade = k.pressed(Grenade);
+        i.smoke = k.pressed(Smoke);
+        i.melee = k.pressed(Melee);
+        i.use_key = k.down(Use);
+        i.mount = k.pressed(Use);
+        if k.pressed(Gun1) {
             i.slot = Some(0);
         }
-        if is_key_pressed(KeyCode::Key2) {
+        if k.pressed(Gun2) {
             i.slot = Some(1);
         }
         let (_, wy) = mouse_wheel();
-        i.next_slot = wy.abs() > 0.1 || is_key_pressed(KeyCode::Q);
+        i.next_slot = wy.abs() > 0.1 || k.pressed(Swap);
         i
     }
 
@@ -1644,18 +1746,20 @@ impl App {
                 self.chat = Some((text, team));
             }
         } else if !self.pause && !self.team_menu && !self.loadout_menu {
-            if is_key_pressed(KeyCode::T) {
+            if self.keys.pressed(Action::Chat) {
                 while get_char_pressed().is_some() {}
                 self.chat = Some((String::new(), false));
-            } else if is_key_pressed(KeyCode::Y) {
+            } else if self.keys.pressed(Action::TeamChat) {
                 while get_char_pressed().is_some() {}
                 self.chat = Some((String::new(), true));
-            } else if is_key_pressed(KeyCode::M) {
+            } else if self.keys.pressed(Action::Team) {
                 self.team_menu = true;
                 self.grab(false);
-            } else if is_key_pressed(KeyCode::L) || is_key_pressed(KeyCode::B) {
+            } else if self.keys.pressed(Action::Kit) {
                 self.loadout_menu = true;
                 self.grab(false);
+            } else if self.training() && self.keys.pressed(Action::NextGun) {
+                self.set_primary(TRAINING_GUNS[self.training_gun() % TRAINING_GUNS.len()]);
             } else if is_key_pressed(KeyCode::Escape) {
                 self.pause = true;
                 self.grab(false);
@@ -1675,7 +1779,7 @@ impl App {
             // No se abre solo (en algunos equipos dejaba el ratón atrapado):
             // se avisa de que con L se eligen las armas
             self.loadout_shown = true;
-            self.announces.push(("Pulsa L para cambiar de armas".to_string(), tone::NEUTRAL, 6.0));
+            self.announces.push((format!("Pulsa {} para cambiar de armas", self.keys.label(Action::Kit)), tone::NEUTRAL, 6.0));
         }
 
         let ads = self.client.as_ref().and_then(|c| c.pred.as_ref().map(|p| p.ads)).unwrap_or(0.0);
@@ -1683,7 +1787,7 @@ impl App {
         // Balanceo de la mira telescópica (menos agachado, con pulso firme o
         // aguantando la respiración con Mayúsculas)
         let scoped = self.client.as_ref().and_then(|c| c.pred.as_ref()).map(|p| (p.gun().scoped() && p.ads > 0.3, p.crouch, p.perk)).unwrap_or((false, 0.0, 0));
-        let hold = scoped.0 && is_key_down(KeyCode::LeftShift) && self.breath > 0.0;
+        let hold = scoped.0 && self.keys.down(Action::Sprint) && self.breath > 0.0;
         self.breath = if hold { self.breath - dt } else { (self.breath + dt * 0.5).min(4.0) };
         let amp = if scoped.0 { 0.012 * lerp(1.0, 0.5, scoped.1) * if scoped.2 == perk::STEADY { 0.5 } else { 1.0 } * if hold { 0.15 } else { 1.0 } } else { 0.0 };
         let t = self.clock;
@@ -2420,6 +2524,7 @@ impl App {
     // ------------------------------------------------------------------
 
     fn hud(&mut self, cam: &Cam) {
+        let use_k = self.keys.label(Action::Use);
         let c = self.client.as_ref().unwrap();
         let Some(s) = c.snap.as_ref() else {
             txt_c("Recibiendo datos del servidor…", screen_width() / 2.0, screen_height() / 2.0, 28.0, CREAM);
@@ -2589,11 +2694,11 @@ impl App {
                 if p.overheated {
                     txt_c("¡Cañón recalentado!", cx, cy + 70.0, 22.0, col);
                 }
-                txt_c("F o salto: soltar la ametralladora", cx, sh - 40.0, 16.0, DIM);
+                txt_c(&format!("{use_k} o salto: soltar la ametralladora"), cx, sh - 40.0, 16.0, DIM);
             } else {
                 hud_ammo(sw, sh, a.mag, a.reserve, def.mag, p.grenades, matches!(def.kind, GunKind::Smg | GunKind::Pistol), def.name);
                 if p.smokes > 0 {
-                    txt_r(&format!("Humo ×{} (H)", p.smokes), sw - 24.0, sh - 112.0, 15.0, DIM);
+                    txt_r(&format!("Humo ×{} ({})", p.smokes, self.keys.label(Action::Smoke)), sw - 24.0, sh - 112.0, 15.0, DIM);
                 }
                 // Nido de ametralladora libre cerca
                 let near_turret = self.world.turrets.iter().enumerate().find(|(k, t)| {
@@ -2602,27 +2707,27 @@ impl App {
                 // Arma en el suelo
                 if near_turret.is_none() {
                     if let Some(d) = s.drops.iter().filter(|d| d.pos.dist_flat(p.pos) < 1.4 && d.gun != deia::sim::AMMO_BOX && !p.guns.contains(&d.gun)).min_by(|a, b| a.pos.dist_flat(p.pos).partial_cmp(&b.pos.dist_flat(p.pos)).unwrap()) {
-                        txt_c(&format!("Pulsa F para cambiar tu {} por el {}", p.gun().name, gun(d.gun).name), cx, cy + 150.0, 22.0, GOLD);
+                        txt_c(&format!("Pulsa {use_k} para cambiar tu {} por el {}", p.gun().name, gun(d.gun).name), cx, cy + 150.0, 22.0, GOLD);
                     }
                 }
                 if let Some((_, t)) = near_turret {
                     let nat = if t.side == 1 { nation::DE } else { s.allied_nation };
-                    txt_c(&format!("Pulsa F para usar la {}", gun(mounted_gun(nat)).name), cx, cy + 150.0, 22.0, GOLD);
+                    txt_c(&format!("Pulsa {use_k} para usar la {}", gun(mounted_gun(nat)).name), cx, cy + 150.0, 22.0, GOLD);
                 }
             }
             let other = p.ammo[1 - (p.slot as usize).min(1)];
             if a.mag == 0 && a.reserve == 0 && other.mag == 0 && other.reserve == 0 {
-                txt_c("Sin munición: coge un arma del suelo (F)", cx, cy + 90.0, 20.0, Color::new(1.0, 0.6, 0.4, 1.0));
+                txt_c(&format!("Sin munición: coge un arma del suelo ({use_k})"), cx, cy + 90.0, 20.0, Color::new(1.0, 0.6, 0.4, 1.0));
             }
             // Pista de objetivo
             let mut hint: Option<String> = None;
             if s.mode == Mode::Sd && s.phase == Phase::Playing {
                 let at_site = |k: usize| self.world.bomb_sites[k].dist_flat(p.pos) < SITE_RADIUS;
                 if s.bomb_state == bomb_state::NONE && s.my_team == s.attackers && (at_site(0) || at_site(1)) {
-                    hint = Some("Mantén F para colocar la bomba".into());
+                    hint = Some(format!("Mantén {use_k} para colocar la bomba"));
                 }
                 if s.bomb_state == bomb_state::PLANTED && s.my_team != s.attackers && at_site(s.bomb_site as usize % 2) {
-                    hint = Some("Mantén F para desactivar la bomba".into());
+                    hint = Some(format!("Mantén {use_k} para desactivar la bomba"));
                 }
             }
             if s.mode == Mode::Ctf && s.flags.iter().any(|f| f.state == flag_state::CARRIED && f.carrier == me) {
@@ -2638,7 +2743,7 @@ impl App {
             }
             // Granada a los pies: se puede devolver
             if c.grenades().iter().any(|g| g.pos.dist_flat(p.pos) < 1.7 && (g.pos.y - p.pos.y).abs() < 1.6) {
-                txt_c("¡Pulsa F para devolver la granada!", cx, cy + 120.0, 26.0, GOLD);
+                txt_c(&format!("¡Pulsa {use_k} para devolver la granada!"), cx, cy + 120.0, 26.0, GOLD);
             }
             // Mira telescópica
             if p.gun().scoped() && p.ads > 0.85 {
@@ -2753,15 +2858,27 @@ impl App {
         }
 
         // Marcador
-        if s.phase == Phase::Intermission || (is_key_down(KeyCode::Tab) && !typing) {
+        if s.phase == Phase::Intermission || (self.keys.down(Action::Scores) && !typing) {
             self.scoreboard(s, me);
         }
 
         let ping = c.me_info().map(|p| p.ping).unwrap_or(0);
         txt_r(&format!("{} fps · {} ms", get_fps(), ping), sw - 10.0, 22.0, 16.0, Color::new(1.0, 1.0, 1.0, 0.45));
         if !typing && !self.pause && !self.team_menu && s.phase != Phase::Intermission {
-            let help = if teams { "Tab: marcador · T/Y: chat · M: equipo · L: equipamiento · V: culatazo · H: humo · F: usar · Esc: menú" } else { "Tab: marcador · T: chat · L: equipamiento · Esc: menú" };
-            txt_c(help, cx, sh - 14.0, 14.0, Color::new(1.0, 1.0, 1.0, 0.35));
+            let help = {
+                use Action::*;
+                let k = |a| self.keys.label(a);
+                if teams {
+                    format!("{}: marcador · {}/{}: chat · {}: equipo · {}: equipamiento · {}: culatazo · {}: humo · {}: usar · Esc: menú", k(Scores), k(Chat), k(TeamChat), k(Team), k(Kit), k(Melee), k(Smoke), k(Use))
+                } else {
+                    format!("{}: marcador · {}: chat · {}: equipamiento · Esc: menú", k(Scores), k(Chat), k(Kit))
+                }
+            };
+            txt_c(&help, cx, sh - 14.0, 14.0, Color::new(1.0, 1.0, 1.0, 0.35));
+            if self.training() {
+                let n = self.training_gun();
+                txt_c(&format!("Entrenamiento · {}: siguiente arma ({} de {})", self.keys.label(Action::NextGun), n, TRAINING_GUNS.len()), cx, sh - 34.0, 17.0, GOLD);
+            }
         }
     }
 
@@ -3029,19 +3146,36 @@ impl App {
     }
 
     /// Clase, arma principal y ventaja; las bloqueadas muestran el nivel necesario.
+    fn set_primary(&mut self, g: u8) {
+        self.settings.primary = g;
+        // La clase sigue al arma (decide las granadas)
+        self.settings.class = CLASSES.iter().position(|c| c.kinds.contains(&gun(g).kind)).unwrap_or(0) as u8;
+        if self.settings.secondary == g {
+            self.settings.secondary = 255;
+        }
+    }
+
     fn draw_loadout_menu(&mut self) {
         let (sw, sh) = (screen_width(), screen_height());
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.0, 0.0, 0.0, 0.45));
         let w = 1000.0f32.min(sw - 30.0);
         let x = sw / 2.0 - w / 2.0;
         let snap = self.client.as_ref().and_then(|c| c.snap.as_ref());
-        let my_nation = self.client.as_ref().and_then(|c| c.me_info()).map(|p| p.nation).filter(|&n| n != nation::ZOMBIE).unwrap_or_else(|| {
+        let training = self.training();
+        let my_nation = if training { self.kit_nation } else { self.client.as_ref().and_then(|c| c.me_info()).map(|p| p.nation).filter(|&n| n != nation::ZOMBIE).unwrap_or_else(|| {
             snap.map(|s| if s.my_team == 1 && s.mode.teams() && s.mode != Mode::Zombies { nation::DE } else { s.allied_nation }).unwrap_or(nation::US)
-        });
+        }) };
         let all = Loadout::carryable(my_nation);
         let primaries: Vec<u8> = all.iter().copied().filter(|&g| gun(g).kind != GunKind::Pistol).collect();
         // Lo que lleva ahora (o lo que llevaría)
-        let (cur, _) = Loadout { class: self.settings.class, primary: self.settings.primary, perk: self.settings.perk, secondary: self.settings.secondary }.resolve(my_nation);
+        let (mut cur, _) = Loadout { class: self.settings.class, primary: self.settings.primary, perk: self.settings.perk, secondary: self.settings.secondary }.resolve(my_nation);
+        if training {
+            for (k, g) in [self.settings.primary, self.settings.secondary].into_iter().enumerate() {
+                if TRAINING_GUNS.contains(&g) {
+                    cur[k] = g;
+                }
+            }
+        }
         let mut secondaries: Vec<u8> = all.iter().copied().filter(|&g| gun(g).kind == GunKind::Pistol).collect();
         secondaries.extend(all.iter().copied().filter(|&g| gun(g).kind != GunKind::Pistol && g != cur[0]));
         // Filas que quepan en la ventana
@@ -3051,7 +3185,12 @@ impl App {
         let y = ((sh - h) / 2.0).max(8.0);
         panel(Rect::new(x - 8.0, y - 8.0, w + 16.0, h + 16.0), 0.94);
         title_c("Equipamiento", sw / 2.0, y + 30.0, 32.0, CREAM);
-        txt_r(nation_name(my_nation), x + w - 10.0, y + 30.0, 18.0, DIM);
+        if training {
+            // Todas las armas: se pasa de un ejército a otro
+            self.kit_nation = (my_nation as i32 + stepper(x + w - 330.0, y + 2.0, 320.0, "Armas", nation_name(my_nation))).rem_euclid(4) as u8;
+        } else {
+            txt_r(nation_name(my_nation), x + w - 10.0, y + 30.0, 18.0, DIM);
+        }
         let col_w = (w - 40.0) / 3.0;
         let cols = [x, x + col_w + 20.0, x + 2.0 * (col_w + 20.0)];
         let top = y + 66.0;
@@ -3093,12 +3232,7 @@ impl App {
             let d = gun(g);
             let r = Rect::new(cols[0], top + 10.0 + k as f32 * row, col_w, row - 6.0);
             if item(r, g == cur[0], d.name, &format!("{} · cargador {}", kind_name(d), d.mag)) {
-                self.settings.primary = g;
-                // La clase sigue al arma (decide las granadas)
-                self.settings.class = CLASSES.iter().position(|c| c.kinds.contains(&d.kind)).unwrap_or(0) as u8;
-                if self.settings.secondary == g {
-                    self.settings.secondary = 255;
-                }
+                self.set_primary(g);
             }
         }
         for (k, &g) in secondaries.iter().enumerate() {
@@ -3122,11 +3256,7 @@ impl App {
         for (k, key) in keys.iter().enumerate() {
             if is_key_pressed(*key) {
                 if let Some(&g) = primaries.get(k) {
-                    self.settings.primary = g;
-                    self.settings.class = CLASSES.iter().position(|c| c.kinds.contains(&gun(g).kind)).unwrap_or(0) as u8;
-                    if self.settings.secondary == g {
-                        self.settings.secondary = 255;
-                    }
+                    self.set_primary(g);
                 }
             }
         }
@@ -3242,6 +3372,8 @@ impl App {
             Screen::Join => self.screen_join(),
             Screen::Host => self.screen_host(),
             Screen::Options => self.screen_options(),
+            Screen::Keys => self.screen_keys(),
+            Screen::Training => self.screen_training(),
             Screen::Calling => {
                 let (code, state) = self.tunnel.as_ref().map(|t| (t.code.clone(), t.state())).unwrap_or((String::new(), TunnelState::Failed));
                 match state {
@@ -3510,13 +3642,13 @@ impl App {
         if std::env::var_os("DEIA_PANTALLAS").is_some() {
             let k = demo.step;
             if k % 2 == 1 {
-                shot(&format!("{}_{}", lang::current(), ["crear", "ajustes", "unirse"][k / 2 % 3]), &demo.dir);
+                shot(&format!("{}_{}", lang::current(), ["crear", "ajustes", "unirse", "teclas", "entreno"][k / 2 % 5]), &demo.dir);
             } else {
-                let Some(l) = lang::LANGS.get(k / 6) else { return false };
+                let Some(l) = lang::LANGS.get(k / 10) else { return false };
                 lang::set(l.0);
                 self.settings.lang = l.0.into();
                 self.settings.host_bots = 12;
-                self.screen = [Screen::Host, Screen::Options, Screen::Join][k / 2 % 3].clone();
+                self.screen = [Screen::Host, Screen::Options, Screen::Join, Screen::Keys, Screen::Training][k / 2 % 5].clone();
             }
             demo.step += 1;
             return true;
@@ -3527,7 +3659,7 @@ impl App {
                     shot("menu", &demo.dir);
                     self.settings.host_port = 28977;
                     self.settings.host_modes = vec!["tdm".into()];
-                    self.start_host();
+                    self.start_host(None);
                     if self.host.is_some() {
                         let addr: std::net::SocketAddr = ([127, 0, 0, 1], self.settings.host_port).into();
                         for k in 0..5 {

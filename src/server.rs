@@ -33,6 +33,9 @@ pub struct ServerConfig {
     pub bot_skill: f32,
     /// Nación del bando aliado: estadounidenses, británicos o soviéticos
     pub allied_nation: u8,
+    /// Entrenamiento: las personas no mueren, tienen munición sin fin y pueden
+    /// llevar cualquier arma. Solo para jugar en este mismo equipo
+    pub training: bool,
 }
 
 impl Default for ServerConfig {
@@ -49,6 +52,7 @@ impl Default for ServerConfig {
             bots: 0,
             bot_skill: 0.5,
             allied_nation: nation::US,
+            training: false,
         }
     }
 }
@@ -375,6 +379,9 @@ impl Server {
     }
 
     fn handle(&mut self, data: &[u8], addr: SocketAddr) {
+        if self.cfg.training && !addr.ip().is_loopback() {
+            return;
+        }
         let Some((kind, mut r)) = R::open(data) else { return };
         match kind {
             c2s::DISCOVER => {
@@ -554,11 +561,15 @@ impl Server {
             let nat = self.slots[id].as_ref().map(|s| s.ps.nation).unwrap_or(0);
             let s = self.slots[id].as_mut().unwrap();
             let new = Loadout { class: class.min(CLASSES.len() as u8 - 1), primary, perk: perk_id.min(perk::COUNT - 1), secondary };
-            if new != s.loadout && s.alive && s.fresh > 0.0 && !s.ps.is_mounted() {
+            let training = self.cfg.training;
+            if new != s.loadout && s.alive && (s.fresh > 0.0 || training) && !s.ps.is_mounted() {
                 // Aún no ha entrado en combate: cambiar de armas ya
                 let (pos, yaw, pitch) = (s.ps.pos, s.ps.yaw, s.ps.pitch);
                 s.ps = PState::equip(pos, yaw, s.ps.side, nat, &new);
                 s.ps.pitch = pitch;
+                if training {
+                    s.ps.any_guns(&new);
+                }
             }
             s.loadout = new;
             s.level = level.clamp(1, 20);
@@ -884,6 +895,10 @@ impl Server {
         }
         let dmg = if v.ps.perk == perk::TOUGH && (weapon as usize) < GUNS.len() { dmg * 0.8 } else { dmg };
         v.health -= dmg;
+        if self.cfg.training && !v.is_bot() {
+            // Se nota el golpe, pero no se muere
+            v.health = v.health.max(45.0);
+        }
         v.since_hit = 0.0;
         v.fresh = 0.0;
         self.push(Ev::Hurt { victim: victim as u8, from });
@@ -1107,6 +1122,9 @@ impl Server {
         let zhealth = 60.0 + 15.0 * self.wave as f32;
         let s = self.slots[id].as_mut().unwrap();
         s.ps = PState::equip(pos, yaw, side, if s.zombie { nation::ZOMBIE } else { nat }, &s.loadout);
+        if self.cfg.training && !s.is_bot() {
+            s.ps.any_guns(&s.loadout);
+        }
         s.alive = true;
         s.fresh = 12.0;
         s.health = if s.zombie { zhealth } else { MAX_HEALTH };
@@ -1766,6 +1784,11 @@ impl Server {
         self.run_bots();
         self.recent_shots.retain(|s| tick_age(s.2, self.tick) < TICK_HZ);
 
+        if self.cfg.training {
+            for s in self.slots.iter_mut().flatten().filter(|s| s.alive && !s.is_bot()) {
+                s.ps.refill();
+            }
+        }
         self.update_grenades(dt);
         self.update_drops(dt);
         self.update_mode(dt);
@@ -2370,5 +2393,72 @@ mod tests {
         assert!(s.grenades.is_empty(), "no ha estallado");
         assert!(!s.slots[1].as_ref().unwrap().alive, "el impacto directo debe matar");
         assert!(s.slots[0].as_ref().unwrap().alive, "a 20 m quien dispara está a salvo");
+    }
+
+    /// Nadie puede tumbar la partida con paquetes estropeados o malintencionados.
+    #[test]
+    fn aguanta_paquetes_malintencionados() {
+        let mut s = Server::bind(ServerConfig { port: 0, bots: 6, min_players: 1, ..Default::default() }).unwrap();
+        let addr: SocketAddr = "127.0.0.1:9".parse().unwrap();
+        let mut w = W::new(c2s::CONNECT);
+        w.u16(PROTOCOL);
+        w.str("Malo");
+        w.u32(s.world.map_id);
+        let mut rng = Rng::new(99);
+        let mut entered = 0;
+        let odd = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e30, -1e30, -0.0];
+        for round in 0..6000 {
+            s.handle(&w.0, addr);
+            // Cabecera buena y contenido al azar, con números imposibles de vez en cuando
+            let mut p = W::new((round % 7) as u8);
+            for _ in 0..rng.index(120) {
+                match rng.index(4) {
+                    0 => p.f32(odd[rng.index(odd.len())]),
+                    1 => p.u8(1),
+                    _ => p.u8(rng.index(256) as u8),
+                }
+            }
+            s.handle(&p.0, addr);
+            let cmd = Cmd { seq: round, yaw: odd[rng.index(6)], pitch: odd[rng.index(6)], fwd: 127, strafe: -127, buttons: rng.index(65536) as u16, slot: 255, view_tick: u32::MAX };
+            let mut c = W::new(c2s::CMDS);
+            c.u32(u32::MAX);
+            c.u32(u32::MAX);
+            for _ in 0..6 {
+                c.u8(255);
+            }
+            c.u8(1);
+            c.u16(0);
+            c.u8(1);
+            write_cmd(&mut c, &cmd);
+            s.handle(&c.0, addr);
+            if let Some(id) = s.slot_of(addr) {
+                let ps = &s.slots[id].as_ref().unwrap().ps;
+                assert!(ps.pos.len().is_finite() && ps.yaw.is_finite() && ps.pitch.is_finite());
+                entered += (s.slots[id].as_ref().unwrap().last_seq > 0) as u32;
+            }
+            s.update();
+        }
+        // Que los comandos llegan de verdad a la simulación
+        assert!(entered > 1000, "{entered}");
+    }
+
+    #[test]
+    fn en_el_entrenamiento_no_se_muere_y_valen_todas_las_armas() {
+        let mut s = duel("M1 Garand", 5.0);
+        s.cfg.training = true;
+        // El de la posición 0 pasa a ser una persona
+        s.slots[0].as_mut().unwrap().bot = None;
+        for _ in 0..30 {
+            s.damage(0, 500.0, Some(1), 0, true, V3::ZERO);
+        }
+        assert!(s.slots[0].as_ref().unwrap().alive);
+        s.damage(1, 500.0, Some(0), 0, true, V3::ZERO);
+        assert!(!s.slots[1].as_ref().unwrap().alive, "los bots sí caen");
+        for &g in TRAINING_GUNS.iter() {
+            s.slots[0].as_mut().unwrap().loadout.primary = g;
+            s.spawn(0);
+            assert_eq!(s.slots[0].as_ref().unwrap().ps.guns[0], g);
+        }
+        assert!(!TRAINING_GUNS.contains(&CLAWS) && TRAINING_GUNS.len() == GUNS.len() - 5);
     }
 }

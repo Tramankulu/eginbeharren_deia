@@ -555,7 +555,7 @@ pub fn read_pstate(r: &mut R) -> Option<PState> {
         crouch,
         stamina,
         ammo,
-        slot: r.u8()?,
+        slot: r.u8().filter(|s| *s < 2)?,
         cooldown: r.f32()?,
         reload_t: r.f32()?,
         reload_total: r.f32()?,

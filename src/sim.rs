@@ -224,6 +224,9 @@ pub const MOUNT_ARC: f32 = 1.05;
 
 pub const CLAWS: u8 = 23;
 
+/// Todas las armas que se llevan en la mano, por ejércitos.
+pub static TRAINING_GUNS: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| (0..4).flat_map(Loadout::carryable).collect());
+
 pub fn gun(id: u8) -> &'static GunDef {
     &GUNS[(id as usize).min(GUNS.len() - 1)]
 }
@@ -483,6 +486,25 @@ pub struct PState {
 }
 
 impl PState {
+    /// Entrenamiento: las armas elegidas, sean del ejército que sean.
+    pub fn any_guns(&mut self, lo: &Loadout) {
+        for (k, g) in [lo.primary, lo.secondary].into_iter().enumerate() {
+            if TRAINING_GUNS.contains(&g) {
+                self.guns[k] = g;
+                self.ammo[k] = Ammo { mag: gun(g).mag, reserve: gun(g).start_reserve };
+            }
+        }
+    }
+
+    /// Entrenamiento: reserva, granadas y humo siempre llenos (recargar, se recarga).
+    pub fn refill(&mut self) {
+        for k in 0..2 {
+            self.ammo[k].reserve = gun(self.guns[k]).start_reserve;
+        }
+        self.grenades = 3;
+        self.smokes = 1;
+    }
+
     /// Jugador con el arma de siempre de su bando (fusil y subfusil).
     pub fn new(pos: V3, yaw: f32, side: u8) -> PState {
         let n = if side == AXIS { nation::DE } else { nation::US };

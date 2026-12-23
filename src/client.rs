@@ -619,3 +619,62 @@ impl LanScanner {
         self.found.retain(|f| !has_lan_copy(f, &all));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::math::Rng;
+    use crate::server::{spawn_listen_server, ServerConfig};
+
+    /// Una partida malintencionada no puede cerrar el juego de quien se une:
+    /// se le dan paquetes de verdad con bytes cambiados o cortados.
+    #[test]
+    fn aguanta_partidas_malintencionadas() {
+        let world = World::load();
+        let mut rng = Rng::new(5);
+        for mode in Mode::ALL {
+            let cfg = ServerConfig { port: 0, bots: 8, min_players: 1, modes: vec![mode], ..Default::default() };
+            let (port, stop, thread) = spawn_listen_server(cfg).unwrap();
+            let mut c = NetClient::connect_map(format!("127.0.0.1:{port}").parse().unwrap(), "Uno", world.map_id).unwrap();
+            c.ready = true;
+            let mut good: Vec<Vec<u8>> = Vec::new();
+            let mut buf = [0u8; 2048];
+            let start = Instant::now();
+            while good.len() < 60 && start.elapsed().as_secs() < 10 {
+                while let Ok((n, _)) = c.sock.recv_from(&mut buf) {
+                    c.handle(&buf[..n], &world);
+                    good.push(buf[..n].to_vec());
+                }
+                c.update(&FrameInput::default(), DT, &world);
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            assert!(good.len() >= 60 && c.snap.is_some(), "{mode:?}: {} paquetes", good.len());
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            thread.join().unwrap();
+            let mut read = 0;
+            for _ in 0..4000 {
+                let mut p = good[rng.index(good.len())].clone();
+                for _ in 0..1 + rng.index(6) {
+                    let k = 3 + rng.index(p.len().max(4) - 3);
+                    if k < p.len() {
+                        p[k] = if rng.index(3) == 0 { 255 } else { rng.index(256) as u8 };
+                    }
+                }
+                if rng.index(4) == 0 {
+                    p.truncate(rng.index(p.len()));
+                }
+                // Sin memoria de los anteriores: un número de orden falso haría
+                // que se descartaran todos los siguientes
+                c.snap = None;
+                c.buf.clear();
+                c.handle(&p, &world);
+                read += c.snap.is_some() as u32;
+                c.last_recv = Instant::now();
+                c.status = Status::Connected;
+                c.update(&FrameInput { fwd: 1.0, fire: true, ..Default::default() }, DT, &world);
+                let _ = (c.remotes(), c.grenades(), c.eye(), c.me_info());
+            }
+            assert!(read > 1000, "solo se han leído {read}");
+        }
+    }
+}
