@@ -1,0 +1,33 @@
+# Comprueba las partidas por internet con código: tres máquinas en redes
+# distintas, una aloja y dos entran. Se lanza a mano desde «Actions».
+name: Partida por internet
+
+on:
+  workflow_dispatch:
+
+jobs:
+  jugar:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { papel: anfitrion, os: ubuntu-latest }
+          - { papel: invitado, os: windows-latest }
+          - { papel: invitado, os: ubuntu-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      DEIA_PAPEL: ${{ matrix.papel }}
+      DEIA_INVITADOS: 2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Dependencias del sistema
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libx11-dev libxi-dev libgl1-mesa-dev libasound2-dev
+      - run: cargo test --release --test internet --no-run
+      - name: Jugar
+        shell: bash
+        run: |
+          export DEIA_CODIGO=mendi-itsaso-haize-$(printf %02d $((GITHUB_RUN_NUMBER % 100)))
+          cargo test --release --test internet -- --ignored --nocapture

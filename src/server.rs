@@ -1248,7 +1248,7 @@ impl Server {
         let humans = || self.slots.iter().flatten().filter(|s| !s.is_bot());
         self.phase == Phase::Warmup
             && humans().next().is_some()
-            && (humans().any(|s| !s.ready && s.addr.ip().is_loopback()) || !humans().any(|s| s.ready))
+            && (humans().any(|s| !s.ready && s.addr.ip() == std::net::Ipv4Addr::LOCALHOST) || !humans().any(|s| s.ready))
     }
 
     fn enough_players(&self) -> bool {

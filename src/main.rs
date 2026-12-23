@@ -17,6 +17,7 @@ use deia::net::*;
 use deia::server::{spawn_listen_server, ServerConfig, SITE_RADIUS};
 use deia::sfx;
 use deia::shader;
+use deia::tunel::{State as TunnelState, Tunnel};
 use deia::sim::{gun, level_of, mounted_gun, MOUNT_RANGE, NO_TURRET, nation, nation_name, perk, perk_info, team_name, GunKind, Loadout, CLASSES, GUNS, MAX_HEALTH, RANKS, STAND_EYE};
 use deia::world::{Aabb, World};
 use macroquad::audio::{load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
@@ -961,7 +962,7 @@ fn any_char(_: char) -> bool {
     true
 }
 fn addr_char(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '.' || c == ':' || c == '-'
+    c.is_ascii_alphanumeric() || ".:- ".contains(c)
 }
 fn digit_char(c: char) -> bool {
     c.is_ascii_digit()
@@ -995,6 +996,8 @@ enum Screen {
     Join,
     Host,
     Options,
+    /// Buscando por internet la partida de un código
+    Calling,
     Connecting,
     Game,
     Error(String),
@@ -1003,7 +1006,6 @@ enum Screen {
 struct Host {
     stop: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
-    port: u16,
 }
 
 struct App {
@@ -1016,6 +1018,10 @@ struct App {
     sounds: Sounds,
     client: Option<NetClient>,
     host: Option<Host>,
+    /// Conexión por internet: la que se ofrece o por la que se ha entrado
+    tunnel: Option<Tunnel>,
+    /// Cuándo se copió el código por última vez
+    copied: f64,
     scanner: Option<LanScanner>,
     focus: u32,
     port_text: String,
@@ -1094,6 +1100,8 @@ impl App {
             sounds,
             client: None,
             host: None,
+            tunnel: None,
+            copied: -9.0,
             scanner: None,
             focus: 0,
             port_text,
@@ -1198,6 +1206,8 @@ impl App {
                 let _ = t.join();
             }
         }
+        // Al final, para que lleguen las despedidas
+        self.tunnel = None;
         self.grab(false);
         self.screen = match reason {
             Some(r) => Screen::Error(r),
@@ -1221,7 +1231,8 @@ impl App {
         };
         match spawn_listen_server(cfg) {
             Ok((port, stop, thread)) => {
-                self.host = Some(Host { stop, thread: Some(thread), port });
+                self.host = Some(Host { stop, thread: Some(thread) });
+                self.tunnel = Some(Tunnel::host(port, deia::tunel::new_code()));
                 let addr = format!("127.0.0.1:{port}").parse().unwrap();
                 self.connect_to(addr);
             }
@@ -1362,16 +1373,25 @@ impl App {
         panel(Rect::new(x - 20.0, 180.0, w + 40.0, 470.0), 0.8);
         text_field(Rect::new(x, 220.0, 300.0, 40.0), "Tu nombre", &mut self.settings.name, 1, &mut self.focus, 20, any_char);
 
-        txt("Partidas en tu red local", x, 300.0, 24.0, CREAM);
+        text_field(Rect::new(x, 304.0, 420.0, 40.0), "Código de la partida", &mut self.settings.last_address, 2, &mut self.focus, 60, addr_char);
+        if small_button(Rect::new(x + 432.0, 304.0, 130.0, 40.0), "Pegar") {
+            if let Some(t) = macroquad::miniquad::window::clipboard_get() {
+                self.settings.last_address = t.chars().filter(|c| addr_char(*c)).take(60).collect::<String>().trim().to_string();
+            }
+        }
+        let go = small_button(Rect::new(x + w - 146.0, 304.0, 146.0, 40.0), "Entrar") || (self.focus == 2 && is_key_pressed(KeyCode::Enter));
+        let s = "El código te lo pasa quien crea la partida. También vale una dirección IP.";
+        txt(s, x, 368.0, fit(FontKind::Ui, s, 18.0, w), DIM);
+
+        txt("Partidas en tu red local", x, 412.0, 24.0, CREAM);
         let found: Vec<(std::net::SocketAddr, ServerInfo)> =
             self.scanner.as_ref().map(|s| s.found.iter().map(|f| (f.0, f.1.clone())).collect()).unwrap_or_default();
         let mut chosen = None;
         if found.is_empty() {
-            let s = "Buscando… (las partidas de internet se añaden por dirección)";
-            txt(s, x, 334.0, fit(FontKind::Ui, s, 20.0, w), DIM);
+            txt("Buscando…", x, 444.0, 20.0, DIM);
         }
-        for (k, (addr, info)) in found.iter().take(5).enumerate() {
-            let r = Rect::new(x, 314.0 + k as f32 * 44.0, w, 38.0);
+        for (k, (addr, info)) in found.iter().take(3).enumerate() {
+            let r = Rect::new(x, 426.0 + k as f32 * 44.0, w, 38.0);
             let hover = r.contains(mouse_position().into());
             draw_rectangle(r.x, r.y, r.w, r.h, if hover { Color::new(0.5, 0.42, 0.25, 0.8) } else { Color::new(0.1, 0.1, 0.08, 0.8) });
             txt(&info.name, r.x + 10.0, r.y + 26.0, 22.0, CREAM);
@@ -1380,22 +1400,22 @@ impl App {
                 chosen = Some(*addr);
             }
         }
-        text_field(
-            Rect::new(x, 560.0, 420.0, 40.0),
-            "Dirección del servidor (IP o IP:puerto)",
-            &mut self.settings.last_address,
-            2,
-            &mut self.focus,
-            60,
-            addr_char,
-        );
-        let go = small_button(Rect::new(x + 440.0, 560.0, 130.0, 40.0), "Conectar")
-            || (self.focus == 2 && is_key_pressed(KeyCode::Enter));
-        let back = small_button(Rect::new(x + w - 120.0, 560.0, 120.0, 40.0), "Volver") || is_key_pressed(KeyCode::Escape);
+        let back = small_button(Rect::new(x + w - 120.0, 580.0, 120.0, 40.0), "Volver") || is_key_pressed(KeyCode::Escape);
         if go {
-            match resolve(&self.settings.last_address) {
+            let text = self.settings.last_address.trim().to_string();
+            if let Some(code) = deia::tunel::parse_code(&text) {
+                self.settings.name = clean_name(&self.settings.name, 20);
+                self.settings.last_address = code.clone();
+                self.settings.save();
+                self.scanner = None;
+                self.tunnel = Some(Tunnel::join(code));
+                self.screen = Screen::Calling;
+                return;
+            }
+            // Con puntos, una dirección; si no, un código mal copiado
+            match resolve(&text).filter(|_| text.contains(['.', ':'])) {
                 Some(a) => chosen = Some(a),
-                None => self.screen = Screen::Error(format!("No se reconoce la dirección «{}»", self.settings.last_address)),
+                None => self.screen = Screen::Error("Ese código no es válido: son tres palabras y un número, como mendi-itsaso-haize-42.".into()),
             }
         }
         if let Some(a) = chosen {
@@ -1453,11 +1473,7 @@ impl App {
             }
         }
         let port: Option<u16> = self.port_text.parse().ok().filter(|p| *p > 0);
-        let info = format!(
-            "Por internet: abre el puerto UDP {} en tu router hacia este PC y pasa tu IP pública a tus amigos.",
-            port.map(|p| p.to_string()).unwrap_or_else(|| "?".into())
-        );
-        line(&info, 500.0, 18.0, DIM);
+        line("Por internet: al entrar verás un código. Pásaselo a tus amigos y ya pueden unirse.", 500.0, 18.0, DIM);
         line("En la misma red local te verán automáticamente en «Unirse a una partida».", 522.0, 18.0, DIM);
         let go = button(Rect::new(x, 560.0, 300.0, 52.0), "Crear y entrar");
         let back = button(Rect::new(x + w - 200.0, 560.0, 200.0, 52.0), "Volver") || is_key_pressed(KeyCode::Escape);
@@ -1520,6 +1536,24 @@ impl App {
             self.settings.name = clean_name(&self.settings.name, 20);
             self.settings.save();
             self.screen = Screen::Main;
+        }
+    }
+
+    /// Código de la partida que se aloja y botón para copiarlo.
+    fn code_strip(&mut self, cx: f32, y: f32) {
+        let Some(t) = &self.tunnel else { return };
+        let line = match t.state() {
+            TunnelState::Ready(_) => format!("Código para tus amigos: {}", t.code),
+            TunnelState::Waiting => "Preparando el código para jugar por internet…".to_string(),
+            TunnelState::Failed => "Sin conexión a internet: solo se puede entrar desde tu red local.".to_string(),
+        };
+        panel(Rect::new(cx - 220.0, y, 440.0, 38.0), 0.94);
+        let ready = matches!(t.state(), TunnelState::Ready(_));
+        let room = if ready { 316.0 } else { 420.0 };
+        txt(&line, cx - 210.0, y + 25.0, fit(FontKind::Ui, &line, 18.0, room), if ready { GOLD } else { DIM });
+        if ready && small_button(Rect::new(cx + 112.0, y + 4.0, 102.0, 30.0), if get_time() - self.copied < 2.0 { "Copiado" } else { "Copiar" }) {
+            macroquad::miniquad::window::clipboard_set(&t.code);
+            self.copied = get_time();
         }
     }
 
@@ -3110,6 +3144,9 @@ impl App {
         if is_key_pressed(KeyCode::Up) {
             self.settings.perk = (self.settings.perk + perk::COUNT - 1) % perk::COUNT;
         }
+        if self.host.is_some() {
+            self.code_strip(sw / 2.0, (y + h + 12.0).min(sh - 46.0));
+        }
         let ok = button(Rect::new(sw / 2.0 - 120.0, by + 20.0, 240.0, 40.0), "Aceptar") || is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) || is_key_pressed(KeyCode::Space);
         if ok {
             if let Some(c) = self.client.as_mut() {
@@ -3159,12 +3196,11 @@ impl App {
         let (sw, sh) = (screen_width(), screen_height());
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.0, 0.0, 0.0, 0.45));
         let cx = sw / 2.0;
-        panel(Rect::new(cx - 220.0, sh * 0.25 - 50.0, 440.0, 400.0), 0.9);
+        panel(Rect::new(cx - 220.0, sh * 0.25 - 50.0, 440.0, 420.0), 0.9);
         txt_c("MENÚ", cx, sh * 0.25 - 10.0, 34.0, CREAM);
-        let hosting = self.host.as_ref().map(|h| h.port);
-        if let Some(p) = hosting {
-            let s = format!("Estás alojando la partida (puerto UDP {p})");
-            txt_c(&s, cx, sh * 0.25 + 18.0, fit(FontKind::Ui, &s, 18.0, 420.0), DIM);
+        let hosting = self.host.is_some();
+        if hosting {
+            self.code_strip(cx, sh * 0.25 + 308.0);
         }
         let back = button(Rect::new(cx - 180.0, sh * 0.25 + 40.0, 360.0, 48.0), "Volver a la partida");
         let team = button(Rect::new(cx - 180.0, sh * 0.25 + 100.0, 175.0, 48.0), "Equipo");
@@ -3178,7 +3214,7 @@ impl App {
             self.settings.sensitivity = (self.settings.sensitivity + d as f32 * 0.2).clamp(0.2, 10.0);
             self.settings.save();
         }
-        let label = if hosting.is_some() { "Cerrar la partida" } else { "Desconectar" };
+        let label = if hosting { "Cerrar la partida" } else { "Desconectar" };
         let quit = button(Rect::new(cx - 180.0, sh * 0.25 + 240.0, 360.0, 48.0), label);
         if back {
             self.pause = false;
@@ -3206,6 +3242,18 @@ impl App {
             Screen::Join => self.screen_join(),
             Screen::Host => self.screen_host(),
             Screen::Options => self.screen_options(),
+            Screen::Calling => {
+                let (code, state) = self.tunnel.as_ref().map(|t| (t.code.clone(), t.state())).unwrap_or((String::new(), TunnelState::Failed));
+                match state {
+                    TunnelState::Ready(addr) => self.connect_to(addr),
+                    TunnelState::Failed => self.leave(Some("No se encuentra la partida. Comprueba el código y que siga abierta.".into())),
+                    TunnelState::Waiting => {
+                        if self.screen_message("Conectando…", &format!("Buscando la partida {code}"), "Cancelar") {
+                            self.leave(None);
+                        }
+                    }
+                }
+            }
             Screen::Connecting => {
                 let mut c = self.client.take().unwrap();
                 c.update(&FrameInput::default(), dt, &self.world);
@@ -3480,8 +3528,8 @@ impl App {
                     self.settings.host_port = 28977;
                     self.settings.host_modes = vec!["tdm".into()];
                     self.start_host();
-                    if let Some(h) = &self.host {
-                        let addr: std::net::SocketAddr = format!("127.0.0.1:{}", h.port).parse().unwrap();
+                    if self.host.is_some() {
+                        let addr: std::net::SocketAddr = ([127, 0, 0, 1], self.settings.host_port).into();
                         for k in 0..5 {
                             let stop = demo.stop.clone();
                             std::thread::spawn(move || demo_bot(addr, format!("Bot{k}"), stop, k as u64 + 7));
@@ -3609,9 +3657,14 @@ async fn main() {
     prevent_quit();
     loop {
         if is_quit_requested() {
+            let online = app.tunnel.is_some();
             app.leave(None);
             if demo.is_none() {
                 app.settings.save();
+            }
+            if online {
+                // Que dé tiempo a avisar a los demás
+                std::thread::sleep(std::time::Duration::from_millis(300));
             }
             break;
         }

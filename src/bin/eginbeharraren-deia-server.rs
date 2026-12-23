@@ -2,7 +2,7 @@
 //!
 //! Uso: eginbeharraren-deia-server [--nombre "Mi servidor"] [--puerto 28960] [--max 12]
 //!                      [--modos tdm,dm,sd,ctf,hq,zombis] [--limite N] [--tiempo MINUTOS]
-//!                      [--bots N] [--nivel-bots 0-3] [--aliados eeuu|britanicos|rusos]
+//!                      [--bots N] [--nivel-bots 0-3] [--aliados eeuu|britanicos|rusos] [--codigo mendi-itsaso-haize-42]
 
 use deia::net::{Mode, DEFAULT_PORT, MAX_PLAYERS};
 use deia::server::{Server, ServerConfig};
@@ -21,8 +21,9 @@ fn usage() -> ! {
          --tiempo MIN       Límite de tiempo en minutos\n  \
          --bots N           Rellenar con bots hasta N jugadores (por defecto 0)\n  \
          --nivel-bots N     0 novatos, 1 regulares, 2 veteranos, 3 élite\n  \
-         --aliados NACIÓN   eeuu, britanicos o rusos (por defecto eeuu)\n\n\
-         Para jugar por internet, abre el puerto UDP en el router hacia este equipo."
+         --aliados NACIÓN   eeuu, britanicos o rusos (por defecto eeuu)\n  \
+         --codigo CÓDIGO    Usar siempre este código (tres palabras y un número) en vez de uno nuevo\n\n\
+         Para jugar por internet basta con pasar el código que sale al arrancar."
     );
     std::process::exit(0)
 }
@@ -30,6 +31,7 @@ fn usage() -> ! {
 fn main() {
     let mut cfg = ServerConfig { log: true, ..Default::default() };
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut code = deia::tunel::new_code();
     let mut i = 0;
     let val = |i: usize| -> String {
         args.get(i + 1).cloned().unwrap_or_else(|| {
@@ -59,6 +61,12 @@ fn main() {
                     std::process::exit(2)
                 })
             }
+            "--codigo" => {
+                code = deia::tunel::parse_code(&val(i)).unwrap_or_else(|| {
+                    eprintln!("Código no válido: tres palabras de la lista del juego y dos cifras, como mendi-itsaso-haize-42");
+                    std::process::exit(2)
+                })
+            }
             "-h" | "--help" | "--ayuda" => usage(),
             other => {
                 eprintln!("Opción desconocida: {other} (usa --ayuda)");
@@ -74,6 +82,8 @@ fn main() {
             std::process::exit(1);
         }
     };
+    let tunnel = deia::tunel::Tunnel::host(server.local_port(), code);
+    println!("Código para entrar por internet: {}", tunnel.code);
     println!("Pulsa Ctrl+C para cerrar el servidor.");
     server.run(Arc::new(AtomicBool::new(false)));
 }
