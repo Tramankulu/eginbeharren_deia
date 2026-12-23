@@ -1089,11 +1089,17 @@ struct App {
     fx: Vec<Fx>,
     indicators: Vec<(V3, f32)>,
     hitmarker: f32,
+    /// El último acierto lo ha abatido
+    hit_kill: bool,
+    /// Desde dónde se oye cuando no se está vivo: la última cámara
+    ear: V3,
     shake: f32,
     /// Balazo recibido: fuerza que queda (1 → 0) y de qué lado vino (-1 izquierda, 1 derecha)
     jolt: (f32, f32),
     /// Segundos desde el último balazo de cada uno
     flinch: HashMap<u8, f32>,
+    /// Quién está recargando, qué arma y por dónde va (0..1)
+    reloading: HashMap<u8, (u8, f32)>,
     corpses: Vec<Corpse>,
     alive_prev: HashMap<u8, bool>,
     walk: HashMap<u8, (V3, f32)>,
@@ -1180,9 +1186,12 @@ impl App {
             fx: Vec::new(),
             indicators: Vec::new(),
             hitmarker: 0.0,
+            hit_kill: false,
+            ear: V3::ZERO,
             shake: 0.0,
             jolt: (0.0, 0.0),
             flinch: HashMap::new(),
+            reloading: HashMap::new(),
             corpses: Vec::new(),
             alive_prev: HashMap::new(),
             walk: HashMap::new(),
@@ -1234,6 +1243,7 @@ impl App {
         self.fx.clear();
         self.indicators.clear();
         self.flinch.clear();
+        self.reloading.clear();
         self.jolt = (0.0, 0.0);
         self.corpses.clear();
         self.alive_prev.clear();
@@ -2024,6 +2034,7 @@ impl App {
             self.stair = (p.pos.y, (self.stair.1 - if hop { d } else { 0.0 }) * (-14.0 * dt).exp());
         }
         let cam = self.game_camera();
+        self.ear = cam.eye;
         self.r.ink_on = self.settings.paint;
         self.render_game(&cam);
         self.r.finish();
@@ -2087,7 +2098,9 @@ impl App {
         let snap = c.snap.as_ref();
         let my_team = snap.map(|s| s.my_team).unwrap_or(0);
         let teams = snap.map(|s| s.mode.teams()).unwrap_or(false);
-        let ear = c.eye().unwrap_or_else(|| self.my_death.map(|d| d.0 + V3::UP).unwrap_or(V3::ZERO));
+        let ear = c.eye().unwrap_or(self.ear);
+        // Voces y golpes: se apagan con la distancia hasta no oírse, y tras una pared llegan sordos
+        let voice = |w: &World, p: V3, range: f32| (1.0 - p.dist(ear) / range).clamp(0.0, 1.0).powi(2) * if w.los(ear, p) { 1.0 } else { 0.45 };
         let near = |p: V3, range: f32| (1.0 - p.dist(ear) / range).clamp(0.0, 1.0);
         let yaw = c.view_yaw;
         let team_of = |id: u8| snap.and_then(|s| s.players.iter().find(|p| p.id == id)).map(|p| p.team).unwrap_or(0);
@@ -2162,6 +2175,7 @@ impl App {
                     if *shooter != me {
                         self.flash.insert(*shooter, 0.05);
                         self.fired.insert(*shooter, 0.0);
+                        self.reloading.remove(shooter);
                         let d = from.dist(ear);
                         if let Some(wait) = armas::eject_delay(*gun).filter(|_| d < 18.0) {
                             let f = (*to - *from).norm();
@@ -2185,6 +2199,7 @@ impl App {
                         self.sounds.play(&self.sounds.hit, 0.8);
                     }
                     self.hitmarker = HIT_TIME;
+                    self.hit_kill = false;
                 }
                 Ev::Hit { .. } => {}
                 Ev::Hurt { victim, from } => {
@@ -2205,9 +2220,9 @@ impl App {
                         spray(&mut self.fx, &mut self.rng, at + toward * 0.25, 14, [0.55, 0.04, 0.03], 2.6, 1.2, 0.07, 0.55, 9.0, 0.0, 1.0);
                         // Una nube roja que se ve de lejos
                         spray(&mut self.fx, &mut self.rng, at + toward * 0.25, 5, [0.50, 0.06, 0.05], 0.7, 0.4, 0.16, 0.35, 0.0, 1.2, 0.7);
-                        self.sounds.play_at(&self.sounds.flesh[k % 3], 0.9 * near(at, 45.0), at, ear, yaw);
+                        self.sounds.play_at(&self.sounds.flesh[k % 3], 0.9 * voice(&self.world, at, 32.0), at, ear, yaw);
                         if p.nation != nation::ZOMBIE && self.flinch.get(victim).map_or(true, |t| *t > 0.8) {
-                            self.sounds.play_at(&self.sounds.ouch_at[k], 0.6 * near(at, 30.0), at, ear, yaw);
+                            self.sounds.play_at(&self.sounds.ouch_at[k], 0.8 * voice(&self.world, at, 26.0), at, ear, yaw);
                         }
                         self.flinch.insert(*victim, 0.0);
                     }
@@ -2230,6 +2245,7 @@ impl App {
                         self.killer_id = if killer != victim { Some(*killer) } else { None };
                     }
                     if *killer == me && *victim != me {
+                        (self.hitmarker, self.hit_kill) = (HIT_TIME * 1.4, true);
                         let t = if *head { format!("¡Disparo a la cabeza a {victim_name}!") } else { format!("Has abatido a {victim_name}") };
                         self.announces.push((t, 99, 2.5));
                     }
@@ -2247,6 +2263,7 @@ impl App {
                 Ev::Reload { who, pos } if *who != me => {
                     // De los demás se oye meter la munición
                     if let Some(p) = c.remotes().iter().find(|p| p.id == *who) {
+                        self.reloading.insert(*who, (p.gun, 0.0));
                         if let Some(&(_, part)) = armas::reload_noises(p.gun, false).get(1) {
                             self.sounds.part(part, 0.35 * near(*pos, 20.0));
                         }
@@ -2307,7 +2324,7 @@ impl App {
                     self.bash.insert(*who, 0.0);
                     if *hit {
                         let k = (self.rng.range(0.0, 3.0) as usize).min(2);
-                        self.sounds.play_at(&self.sounds.bash[k], 0.9 * near(*pos, 25.0), *pos, ear, yaw);
+                        self.sounds.play_at(&self.sounds.bash[k], 0.9 * voice(&self.world, *pos, 25.0), *pos, ear, yaw);
                     } else if *who != me {
                         self.sounds.play(&self.sounds.swing, 0.4 * near(*pos, 12.0));
                     }
@@ -2336,7 +2353,7 @@ impl App {
                     }
                     let set = if *attack { &self.sounds.zombie_attack } else { &self.sounds.zombie };
                     let k = (self.rng.range(0.0, 4.0) as usize).min(3);
-                    self.sounds.play_at(&set[k], 0.65 * near(*pos, 35.0), *pos, ear, yaw);
+                    self.sounds.play_at(&set[k], 0.8 * voice(&self.world, *pos + V3::UP, 35.0), *pos, ear, yaw);
                 }
             }
         }
@@ -2347,10 +2364,10 @@ impl App {
             let was = self.alive_prev.insert(p.id, p.alive).unwrap_or(p.alive);
             if was && !p.alive {
                 if p.nation == nation::ZOMBIE {
-                    self.sounds.play_at(&self.sounds.zombie_death[p.id as usize % 3], 0.6 * near(p.pos, 35.0), p.pos, ear, yaw);
+                    self.sounds.play_at(&self.sounds.zombie_death[p.id as usize % 3], 0.8 * voice(&self.world, p.pos + V3::UP, 35.0), p.pos, ear, yaw);
                 } else {
                     let k = self.rng.index(3);
-                    self.sounds.play_at(&self.sounds.death[k], 0.7 * near(p.pos, 35.0), p.pos, ear, yaw);
+                    self.sounds.play_at(&self.sounds.death[k], 0.9 * voice(&self.world, p.pos + V3::UP, 32.0), p.pos, ear, yaw);
                 }
                 self.corpses.push(Corpse { id: p.id, pos: p.pos, yaw: p.yaw, side: p.side, nation: p.nation, gun: p.gun, t: if p.crouch > 1.5 { 0.5 } else { 0.0 } });
             }
@@ -2476,6 +2493,9 @@ impl App {
         self.jolt.0 = (self.jolt.0 - dt * 2.6).max(0.0);
         for t in self.flinch.values_mut() {
             *t += dt;
+        }
+        for (g, t) in self.reloading.values_mut() {
+            *t += dt / gun(*g).reload;
         }
         for p in self.xp_pops.iter_mut() {
             p.1 -= dt;
@@ -2626,6 +2646,7 @@ impl App {
                 variant: p.id,
                 shout: self.flash.get(&p.id).is_some_and(|t| *t > -0.35) || self.flinch.get(&p.id).is_some_and(|t| *t < 0.5),
                 melee: self.bash.get(&p.id).map_or(0.0, |t| (t / 0.6).min(1.0)),
+                reload: self.reloading.get(&p.id).filter(|r| r.0 == p.gun && r.1 < 1.0).map(|r| r.1),
                 flinch: self.flinch.get(&p.id).map_or(0.0, |t| (t / 0.05).min(1.0) * (1.0 - t / 0.40).max(0.0)),
             };
             let walk = self.walk.get(&p.id).map(|w| w.1).unwrap_or(0.0);
@@ -2653,7 +2674,7 @@ impl App {
             }
         }
         for k in &self.corpses {
-            let look = SoldierLook { nation: k.nation, gun: k.gun, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k.id, shout: false, melee: 0.0, flinch: 0.0 };
+            let look = SoldierLook { nation: k.nation, gun: k.gun, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k.id, shout: false, melee: 0.0, flinch: 0.0, reload: None };
             let sun = sun_vis(&self.world, k.pos + V3::UP * 0.4);
             let pose = arte::SoldierPose { pos: k.pos, yaw: k.yaw, pitch: 0.0, moving: 0.0, sprint: false, crouch: 0.0, time: 0.0, dead: Some(k.t), sun };
             if k.nation == nation::ZOMBIE || !self.r.art.draw_soldier(k.side, false, &pose) {
@@ -2688,6 +2709,7 @@ impl App {
                     melee: if view == 7 && k < 2 { 0.5 } else { 0.0 },
                     shout: view >= 2 && k % 2 == 0,
                     flinch: if view == 7 && k == 2 { 1.0 } else { 0.0 },
+                    reload: (view == 7 && k >= 3).then_some(0.24 * k as f32 - 0.44),
                 };
                 let yaw = if view == 1 { 1.9 } else { -1.15 } + if view == 3 { 0.8 } else { 0.0 };
                 figura::soldier(&mut dg, pos, yaw, None, 0.9, if view == 7 && k >= 2 { 1.0 } else { matches!(pose, 1 | 4) as u8 as f32 }, &look);
@@ -2846,6 +2868,46 @@ impl App {
     // HUD
     // ------------------------------------------------------------------
 
+    /// El aspa de haber dado a alguien y los arcos hacia quien te da a ti.
+    fn draw_impacts(&self, cam: &Cam) {
+        let (sw, sh) = (screen_width(), screen_height());
+        let (cx, cy) = (sw / 2.0, sh / 2.0);
+        // Fogonazo rojo en el instante del balazo
+        let k = self.jolt.0 * self.jolt.0;
+        if k > 0.01 {
+            draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.65, 0.02, 0.02, 0.34 * k));
+        }
+        let f = cam.fwd.flat().norm();
+        let r = f.cross(V3::UP).norm();
+        for (from, ttl) in &self.indicators {
+            let d = (*from - cam.eye).flat();
+            let ang = d.dot(r).atan2(d.dot(f));
+            let a = (ttl / 0.9).min(1.0);
+            // Arco más grueso en el centro, con borde oscuro para que resalte
+            for (grow, col) in [(0.007, Color::new(0.0, 0.0, 0.0, 0.55 * a)), (0.0, Color::new(0.95, 0.06, 0.05, 0.95 * a))] {
+                let inner = sh * (0.225 - grow);
+                let at = |k: f32, r: f32| vec2(cx + (ang + k * (0.46 + grow * 2.0)).sin() * r, cy - (ang + k * (0.46 + grow * 2.0)).cos() * r);
+                let rim = |k: f32| sh * (0.225 + grow + 0.045 * (1.0 - k * k));
+                for i in -8..8 {
+                    let (a, b) = (i as f32 / 8.0, (i + 1) as f32 / 8.0);
+                    draw_triangle(at(a, inner), at(b, inner), at(a, rim(a)), col);
+                    draw_triangle(at(b, inner), at(a, rim(a)), at(b, rim(b)), col);
+                }
+            }
+        }
+        if self.hitmarker > 0.0 {
+            // Aspa con filo negro, para que se vea sobre cualquier fondo; roja si ha caído
+            let a = (self.hitmarker / HIT_TIME * 2.0).min(1.0);
+            let col = if self.hit_kill { Color::new(1.0, 0.18, 0.12, a) } else { Color::new(1.0, 1.0, 1.0, a) };
+            for (w, grow, col) in [(6.5, 1.8, Color::new(0.0, 0.0, 0.0, 0.7 * a)), (3.5, 0.0, col)] {
+                for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                    let (i, o) = (7.0 - grow, 22.0 + grow);
+                    draw_line(cx + sx * i, cy + sy * i, cx + sx * o, cy + sy * o, w, col);
+                }
+            }
+        }
+    }
+
     fn hud(&mut self, cam: &Cam) {
         let use_k = self.keys.label(Action::Use);
         let c = self.client.as_ref().unwrap();
@@ -2888,11 +2950,6 @@ impl App {
                         draw_circle(cx0 + ang.cos() * d, cy0 + ang.sin() * d, rad, Color::new(0.42, 0.02, 0.02, 0.55 * a * pulse));
                     }
                 }
-            }
-            // Fogonazo rojo en el instante del balazo
-            let k = self.jolt.0 * self.jolt.0;
-            if k > 0.01 {
-                draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.65, 0.02, 0.02, 0.34 * k));
             }
         } else {
             self.r.hurt = 0.0;
@@ -2966,35 +3023,12 @@ impl App {
                 draw_line(cx, cy - gap - len, cx, cy - gap, 2.0, col);
                 draw_line(cx, cy + gap, cx, cy + gap + len, 2.0, col);
             }
-            if self.hitmarker > 0.0 {
-                // Aspa blanca con filo negro, para que se vea sobre cualquier fondo
-                let a = (self.hitmarker / HIT_TIME * 2.0).min(1.0);
-                for (w, grow, col) in [(5.5, 1.5, Color::new(0.0, 0.0, 0.0, 0.6 * a)), (3.0, 0.0, Color::new(1.0, 1.0, 1.0, a))] {
-                    for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                        let (i, o) = (7.0 - grow, 19.0 + grow);
-                        draw_line(cx + sx * i, cy + sy * i, cx + sx * o, cy + sy * o, w, col);
-                    }
-                }
-            }
-            // Indicadores de daño
             let f = V3::from_yaw(c.view_yaw);
             let r = V3::right_of_yaw(c.view_yaw);
             let ang_to = |from: V3| {
                 let d = (from - p.pos).flat();
                 d.dot(r).atan2(d.dot(f))
             };
-            for (from, ttl) in &self.indicators {
-                let ang = ang_to(*from);
-                // Arco rojo hacia donde está quien dispara, más grueso en el centro
-                let col = Color::new(0.85, 0.05, 0.05, 0.85 * (ttl / 1.0).min(1.0));
-                let at = |k: f32, r: f32| vec2(cx + (ang + k * 0.42).sin() * r, cy - (ang + k * 0.42).cos() * r);
-                for i in -8..8 {
-                    let (a, b) = (i as f32 / 8.0, (i + 1) as f32 / 8.0);
-                    let (ra, rb) = (sh * (0.225 + 0.035 * (1.0 - a * a)), sh * (0.225 + 0.035 * (1.0 - b * b)));
-                    draw_triangle(at(a, sh * 0.225), at(b, sh * 0.225), at(a, ra), col);
-                    draw_triangle(at(b, sh * 0.225), at(a, ra), at(b, rb), col);
-                }
-            }
             // Granadas cercanas (también las propias: también hacen daño)
             let mut warn = false;
             for g in c.grenades() {
@@ -3112,6 +3146,9 @@ impl App {
                 txt_c(&format!("Te ha abatido {k}"), cx, sh * 0.72 + 32.0, 22.0, AXIS_C);
             }
         }
+
+        // Encima de todo (también de la mira telescópica) y aunque acabes de caer
+        self.draw_impacts(cam);
 
         // Experiencia ganada
         for (k, (t, ttl)) in self.xp_pops.iter().enumerate() {
@@ -4085,7 +4122,9 @@ impl App {
                     let at = |t: f32| armas::motion(g, 9.0, true, Some(t));
                     // Cadera, apuntando, cerrojo atrás y tres momentos de la recarga
                     let m = [Default::default(), Default::default(), armas::motion(g, armas::eject_delay(g).unwrap_or(9.0), false, None), at(0.27), at(0.52), at(0.80)][pose];
-                    self.demo_gun = Some((g, (pose == 1) as u8 as f32, m));
+                    // Con DEIA_RECARGA, seis momentos de la recarga
+                    let m = if std::env::var_os("DEIA_RECARGA").is_some() { at(0.10 + 0.15 * pose as f32) } else { m };
+                    self.demo_gun = Some((g, (pose == 1 && std::env::var_os("DEIA_RECARGA").is_none()) as u8 as f32, m));
                     self.demo_seen = k;
                 }
             }

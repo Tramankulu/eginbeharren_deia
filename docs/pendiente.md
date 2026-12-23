@@ -1,0 +1,19 @@
+# Pendiente
+
+De más a menos importante. Quien termine algo, que lo quite de aquí.
+
+## Por hacer
+
+- [ ] **Medir los fps** en equipos de verdad con tarjeta gráfica (salen arriba a la derecha).
+- [ ] **Actualizar en Windows**: comprobar que se instala en silencio y vuelve a abrir el juego (`src/update.rs`).
+- [ ] **Ropa más nítida de cerca**: la textura de los soldados se emborrona a menos de un metro.
+- [ ] **Ametralladoras montadas**: la cinta no se mueve al disparar.
+- [ ] **Soldados**: espalda y perfil del británico; caras distintas dentro de cada ejército.
+- [ ] **Mapas**: solo hay uno, Carentan.
+- [ ] **Traducción al bretón**: que la revise alguien que lo hable.
+
+## Más adelante
+
+- [ ] Campaña para un jugador.
+- [ ] Cambiar de motor (Godot o Bevy) solo si hace falta: menos de 60 fps en equipos normales,
+      necesidad de un editor de niveles, campaña o consolas.

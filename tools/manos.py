@@ -11,7 +11,7 @@ from skimage.measure import marching_cubes
 import fast_simplification
 from volumen import Malla, piel, uv
 
-R = [0.92, 0.95, 0.90, 0.80]  # índice, corazón, anular, meñique
+R = [0.98, 1.01, 0.96, 0.86]  # índice, corazón, anular, meñique
 
 
 def dedo(*p, r):
@@ -53,6 +53,13 @@ POSTURAS = {
                [(2.2, -3.2, -1.0), (0.8, -3.6, -0.3), (-0.3, -3.4, -1.3)]],
         pulgar=[(1.4, -0.6, -5.4), (-0.6, 0.5, -3.7), (-1.3, 0.6, -1.5), (-0.7, 0.0, 0.3)]),
 }
+
+
+# Las armas son más anchas que de verdad y los dedos llegan a rodearlas
+for p in POSTURAS.values():
+    p["dedos"] = [[(x * 1.16, y, z) for x, y, z in d] for d in p["dedos"]]
+    p["pulgar"] = [(x * 1.16, y, z) for x, y, z in p["pulgar"]]
+    p["nudillos"] = [(x * 1.10, y, z) for x, y, z in p["nudillos"]]
 
 
 def capsula(X, a, b, ra, rb):

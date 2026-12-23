@@ -1885,8 +1885,17 @@ impl Server {
     fn send_snapshots(&mut self) {
         let players = self.player_infos();
         let grenades: Vec<GrenadeInfo> = self.grenades.iter().map(|g| GrenadeInfo { id: g.id, pos: g.pos, side: g.side, nation: g.nation, smoke: g.smoke, rocket: g.rocket }).collect();
-        for s in self.slots.iter().flatten().filter(|s| !s.is_bot()) {
-            let events: Vec<(u32, Ev)> = self.events.iter().filter(|(id, _)| *id > s.event_ack).cloned().collect();
+        for (at, s) in self.slots.iter().enumerate().filter_map(|(k, s)| Some((k, s.as_ref()?))).filter(|(_, s)| !s.is_bot()) {
+            let events: Vec<(u32, Ev)> = self
+                .events
+                .iter()
+                .filter(|(id, e)| *id > s.event_ack && match e {
+                    // Solo le importan a quien acierta o gana
+                    Ev::Hit { shooter: who } | Ev::Xp { who, .. } => *who as usize == at,
+                    _ => true,
+                })
+                .cloned()
+                .collect();
             let snap = Snapshot {
                 tick: self.tick,
                 ack: s.last_seq,
@@ -1921,8 +1930,11 @@ impl Server {
                 events,
             };
             let mut w = W::new(s2c::SNAPSHOT);
-            snap.write(&mut w);
+            let sent = snap.write(&mut w);
             let _ = self.sock.send_to(&w.0, s.addr);
+            for p in event_packets(&snap.events, sent) {
+                let _ = self.sock.send_to(&p, s.addr);
+            }
         }
     }
 }

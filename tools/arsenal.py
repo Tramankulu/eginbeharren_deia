@@ -216,10 +216,12 @@ def ppsh(L):
     s.palanca(6, -3.4, 2.4)
     s.gatillo(-3.8, 3.4, -9.3, -13.2)
     s.en(s.CARGADOR)
+    s.ancho = 1.0
     s.tubo(11.6, 17.2, 7.2, -14.0, "acero_osc", canto=0.6)
     s.tubo(11.2, 17.6, 5.4, -14.0, "acero", canto=0.3)
     s.tubo(10.8, 18.0, 1.7, -14.0, "acero_claro", canto=0.3)
     s.datos["coge"] = (14.4, -19.0)
+    s.ancho = 1.26
     s.en(s.CUERPO)
     s.alza_aro(4.4, -1.6)
     s.punto(43.6, -1.9)
@@ -447,6 +449,7 @@ def dp28(L):
     s.en(s.CARGADOR)
     import numpy as np
     from volumen import piel
+    s.ancho = 1.0
     def disco(y0, y1, r, mat, canto):
         C = np.array([[0, y0, 20.6], [0, (y0 + y1) / 2, 20.6], [0, y1, 20.6]])
         s.pon(piel(C, np.tile([1., 0, 0], (3, 1)), np.tile([0, 0, 1.], (3, 1)), r, r, 2, mat, 14 if s.lejos else 44, canto))
@@ -455,6 +458,7 @@ def dp28(L):
     disco(-2.0, -1.45, 3.0, "acero_claro", 0.25)
     s.datos["coge"] = (12.5, -3.2)
     s.datos["plato"] = 1
+    s.ancho = 1.26
     s.en(s.CUERPO)
     s.alza_aro(1.4, -3.9)
     s.punto(57.6, -4.4, aro=True)
@@ -464,6 +468,7 @@ def dp28(L):
 def pistola(L, mat, corr, mano, guarda, boca, cacha=None, redonda=False, martillo=True):
     """Colt, Tokarev y P38: corredera, armazón y cachas."""
     s = Arma(L)
+    s.ancho = 1.14
     z0, z1, up, dn, hw = corr
     s.en(s.CORREDERA)
     s.perfil([(z0, up - 0.5, dn), (z0 + 0.8, up, dn), (z1 - 0.3, up, dn), (z1, up - 0.25, dn)], [hw * 0.9, hw, hw, hw * 0.95], n=2.6 if redonda else 3.4, canto=0.18)
@@ -513,6 +518,7 @@ def p38(L):
 
 def luger(L):
     s = Arma(L)
+    s.ancho = 1.14
     s.tubo(3.5, 14.4, 0.95, -1.7, "acero", r1=0.72, hueco=0.42)
     s.tubo(3.2, 4.8, 1.15, -1.7)
     s.perfil([(-6.6, -2.2, -4.2), (-5, -1.8, -4.6), (3.4, -1.4, -4.6), (4.2, -1.8, -4.3)], [1.0, 1.25, 1.3, 1.15], n=3.2)
@@ -535,6 +541,7 @@ def luger(L):
 
 def revolver(L, mat, abre, tubo, tambor, mano, guarda, up):
     s = Arma(L)
+    s.ancho = 1.14
     z0, z1, yt, rt = tambor
     movil = s.ABATE if abre else s.CUERPO
     s.en(movil)
@@ -575,6 +582,7 @@ def nagant(L):
 
 def bazuca(L):
     s = Arma(L, dy=-1.4)
+    s.ancho = 1.0
     s.tubo(-66, 66, 4.7, -4.6, "oliva", hueco=4.1)
     s.tubo(-66.4, -65.6, 4.1, -4.6, "negro")
     s.tubo(-67.5, -61.5, 5.2, -4.6, "oliva")
@@ -590,6 +598,7 @@ def bazuca(L):
 
 def piat(L):
     s = Arma(L, dy=-1.6)
+    s.ancho = 1.0
     s.tubo(-46, 38, 4.2, -4.0, "oliva")
     s.tubo(-58, -46, 7.0, -5.2, "oliva", r1=4.6)
     s.tubo(-59.4, -57.4, 7.4, -5.2, "acero_osc", canto=0.8)
@@ -606,6 +615,7 @@ def piat(L):
 
 def panzerfaust(L):
     s = Arma(L, dy=-1.0)
+    s.ancho = 1.0
     s.tubo(-46, 36, 2.6, -5.0, "arena", hueco=2.2)
     s.tubo(-46.3, -45.8, 2.2, -5.0, "negro")
     for z in (-45, -8, 31):
@@ -626,6 +636,7 @@ def panzerfaust(L):
 
 def panzerschreck(L):
     s = Arma(L, dy=-1.4)
+    s.ancho = 1.0
     s.tubo(-80, 74, 4.9, -5.0, "camo", hueco=4.3)
     s.tubo(-80.3, -79.6, 4.3, -5.0, "negro")
     for z in (-79, -52, -24, 13, 43, 73):
@@ -642,6 +653,7 @@ def panzerschreck(L):
 def mira(L):
     """Mira telescópica, centrada en la línea de mira."""
     s = Arma(L)
+    s.ancho = 1.0
     s.tubo(-13, 14, 1.25, 0, "acero_osc")
     s.tubo(-20, -12.6, 1.95, 0, "acero_osc", r1=1.35, canto=0.3)
     s.tubo(-20.2, -19.9, 1.6, 0, "negro", canto=0)
@@ -655,6 +667,70 @@ def mira(L):
     return s, {}
 
 
+def pesada(L):
+    """Lo común a las montadas: asas, cinta, caja de munición y miras."""
+    s = Arma(L)
+    s.ancho = 1.1
+    for k in range(4 if L else 9):
+        s.tubo(5.5, 11.0, 0.62, -6.2 - 0.22 * k * k, "laton", -5.4 - 1.45 * k)
+        s.tubo(11.0, 13.4, 0.40, -6.2 - 0.22 * k * k, "acero_claro", -5.4 - 1.45 * k, r1=0.15, fino=True)
+    s.caja(-1, 19, -35.5, -22.6, 7.2, "oliva", 8, 0.6, x=-18.5)
+    s.caja(-1.6, 19.6, -23.4, -22.0, 7.7, "oliva", 8, 0.4, x=-18.5)
+    for l in (-1, 1):
+        s.barra([(-13, -5.0, l * 2.4), (-17, -4.2, l * 3.6), (-19, -4.4, l * 3.9)], 0.55)
+        s.barra([(-13, -11.4, l * 2.4), (-17, -13.2, l * 3.6), (-19, -13.6, l * 3.9)], 0.55)
+        s.barra([(-19, -4.4, l * 3.9), (-19.2, -9, l * 3.95), (-19, -13.6, l * 3.9)], [1.15, 1.4, 1.15], mat=NOGAL, canto=0.5)
+    s.alza_aro(2, -2.6)
+    s.punto(66, -3.4)
+    return s, dict(mano=(-19, -9.0), eje=(0.0, 1.0), boca=(80, -7.3), ventana=(5, -8.0), alza=2, mira=66)
+
+
+def mg42(L):
+    s, d = pesada(L)
+    s.perfil([(-15, -4.4, -11.4), (-13, -2.9, -12.4), (19, -2.9, -12.4), (23, -3.4, -11.6)], [2.8, 3.5, 3.5, 3.1], n=4.5, canto=0.5)
+    s.perfil([(-10, -2.2, -4.0), (10, -2.2, -4.0), (14, -2.9, -4.0)], [2.7, 2.7, 2.2], "acero_osc", 5)
+    s.perfil([(22, -3.0, -11.4), (71, -3.4, -10.8), (73, -4.6, -9.8)], [2.9, 2.8, 2.0], n=5, canto=0.4)
+    s.ranuras((28, 36, 44, 52, 60, 67), -7.0, 2.88, 5.2, 2.4)
+    s.tubo(72, 77, 1.3, -7.2)
+    s.tubo(76, 81, 1.4, -7.2, r1=2.3, hueco=1.4)
+    return s, d
+
+
+def browning(L):
+    s, d = pesada(L)
+    s.perfil([(-14.5, -3.2, -12.2), (-14, -2.7, -12.6), (21, -2.7, -12.6), (22, -3.4, -11.6)], [3.0, 3.3, 3.3, 2.8], n=6, canto=0.4)
+    s.caja(-11, 14, -3.0, -2.0, 2.8, "acero_osc", 6)
+    s.tubo(21, 70, 2.8, -7.2)
+    for y in (-8.6, -5.8):
+        s.ranuras(range(26, 69, 5), y, 2.45, 1.7, 1.5)
+    s.tubo(68.6, 71, 3.05, -7.2)
+    s.tubo(71, 80, 1.15, -7.2, hueco=0.55)
+    return s, d
+
+
+def vickers(L):
+    s, d = pesada(L)
+    s.perfil([(-14.5, -3.2, -13.0), (-14, -2.7, -13.4), (21, -2.7, -13.4), (22, -3.4, -12.4)], [2.9, 3.2, 3.2, 2.8], n=6, canto=0.4)
+    s.tubo(21, 71, 4.3, -7.6, "oliva", canto=0.8)
+    for z in range(25, 70, 12 if L else 4):
+        s.tubo(z, z + 2.0, 4.6, -7.6, "oliva", canto=0.5)
+    s.tubo(70, 72.4, 3.0, -7.4)
+    s.tubo(72, 80, 1.8, -7.4, r1=2.6, hueco=1.6)
+    return s, d
+
+
+def maxim(L):
+    s, d = pesada(L)
+    s.perfil([(-14.5, -3.2, -13.6), (-14, -2.7, -14.0), (20, -2.7, -14.0), (22, -3.4, -12.4)], [3.0, 3.4, 3.4, 2.9], "oliva", 6, 0.4)
+    s.caja(-10, 12, -3.0, -2.0, 2.9, "acero_osc", 6)
+    s.tubo(21, 71, 4.7, -7.6, "oliva", canto=1.0)
+    s.tubo(21, 24, 5.0, -7.6, "acero", canto=0.4)
+    s.tubo(66, 69, 5.0, -7.6, "acero", canto=0.4)
+    s.tubo(38, 42, 2.0, -3.6, "acero_osc")
+    s.tubo(70, 79, 1.5, -7.4, r1=2.0, hueco=1.2)
+    return s, d
+
+
 ARMAS = {
     "mira": mira,
     "M1 Garand": garand, "Thompson": thompson, "Kar98k": kar98k, "MP40": mp40, "Lee-Enfield": enfield, "Sten": sten, "Mosin-Nagant": mosin,
@@ -662,4 +738,5 @@ ARMAS = {
     "M1903 Springfield": springfield, "Colt M1911": colt, "Webley": webley, "Tokarev TT-33": tokarev, "Luger P08": luger, "Walther P38": p38,
     "M3 Grease Gun": m3, "Sten Mk V": sten5, "PPS-43": pps, "FG 42": fg42, "Nagant M1895": nagant, "Winchester M1897": winchester,
     "Bazooka M1": bazuca, "PIAT": piat, "Panzerfaust": panzerfaust, "Panzerschreck": panzerschreck,
+    "MG42": mg42, "M1919 Browning": browning, "Vickers": vickers, "Maxim": maxim,
 }

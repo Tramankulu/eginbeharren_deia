@@ -1,7 +1,7 @@
 //! Las armas: el perfil dibujado de `tools/arsenal.py` con sus piezas móviles, y
 //! cómo se mueven al disparar y al recargar.
 
-use crate::figura::{ammo_belt_gun, read_piece, rocket, Held, Piece};
+use crate::figura::{bare_hands, read_piece, rocket, Held, Piece};
 use crate::geo::*;
 use crate::math::*;
 use crate::grabado::Pieza;
@@ -323,7 +323,7 @@ pub fn motion(idx: u8, shot: f32, dry: bool, reload: Option<f32>) -> Motion {
     match how {
         Load::Mag => {
             // Lo agarra, tira, se lo lleva a la cartuchera y vuelve con otro
-            m.mag = trip(t, 0.17, 0.33, 0.42, 0.60);
+            m.mag = trip(t, 0.16, 0.34, 0.40, 0.60);
             m.left = Reach::at(t, 0.11, &[(0.04, Mag), (0.66, Rest)]);
             m.jolt = 0.6 * knock(t, 0.17) + knock(t, 0.60);
             if holds && dry {
@@ -447,6 +447,11 @@ pub fn cartridge(g: &mut Geo, p: V3, d: V3, (rad, len, shell): (f32, f32, bool),
     }
 }
 
+/// Se le cambia un cargador que va por debajo: al recargar se ladea para enseñarlo.
+pub fn swaps_mag(idx: u8) -> bool {
+    load_of(idx) == Load::Mag && gun(idx).kind != K::Pistol && art(idx).is_some_and(|a| !a.pan && a.side_mag == 0.0) && gun(idx).name != "Bren"
+}
+
 /// Cómo coge algo una mano.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Shape {
@@ -501,7 +506,7 @@ pub fn draw_hand(g: &mut Geo, nat: u8, h: &Grip, elbow: V3) {
 /// `ax` = derecha, arriba y adelante. `near`: con todo el detalle.
 pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3], mo: &Motion, near: bool) -> Held {
     let def = gun(idx);
-    let Some(a) = art(idx) else { return ammo_belt_gun(g, idx, base, ax) };
+    let Some(a) = art(idx) else { return bare_hands(base, ax) };
     let parts = &a.parts[!near as usize];
     let [r, u, f] = ax;
     let turn = |q: V3| r * q.x + u * q.y + f * q.z;
@@ -551,9 +556,14 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3], mo: &Motion, near:
     // Primero sale recto y luego se va hacia la cartuchera
     let straight = v3(if a.side_mag != 0.0 { out.x * 0.5 } else { 0.0 }, if a.side_mag != 0.0 { 0.0 } else if up_mag { 0.10 } else { out.y * 0.5 }, 0.0);
     let drop = straight * (mo.mag * (1.0 - mo.mag) * 2.0) + out * (mo.mag * mo.mag);
-    let mag_at = a.mag.map_or(V3::ZERO, |(z, y)| v3(a.side_mag - if a.pan { 0.11 } else { 0.0 } + a.side, y, z)) + drop;
+    // El de abajo entra y sale basculando sobre su encaje, como los de verdad
+    let (ks, kc) = if swaps_mag(idx) { (-0.55 * (mo.mag * 2.5).min(1.0)).sin_cos() } else { (0.0, 1.0) };
+    let seat = a.mag.map_or(V3::ZERO, |(z, y)| v3(0.0, y + 0.07, z));
+    let rock = |q: V3| v3(q.x, q.y * kc - q.z * ks, q.y * ks + q.z * kc);
+    let held_at = a.mag.map_or(V3::ZERO, |(z, y)| v3(a.side_mag - if a.pan { 0.11 } else { 0.0 } + a.side, y, z));
+    let mag_at = seat + rock(held_at - seat) + drop;
     if mo.mag < 0.98 && (!pistol || mo.mag > 0.0 || near) {
-        place(g, MAG, drop);
+        put(g, &parts[MAG], |q, n| (base + turn(seat + rock(q - seat) + drop), turn(rock(n))));
     }
 
     // Cerrojo: gira por su eje y retrocede
@@ -639,7 +649,10 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3], mo: &Motion, near:
         Some((z, y)) => Grip { shape: Shape::Cradle, at: at(a.side, y + 0.026, z) + turn(if def.kind == K::Shotgun { slide } else { V3::ZERO }), ax: [-r, u, f] },
         None => pouch(-1.0),
     };
+    // Las montadas se llevan con las dos asas
+    let spade = |s: f32| Grip { shape: Shape::Fist, at: at(0.043 * s, gy, gz), ax: [r * s, u, f] };
     let hold = |h: Hold, s: f32| match h {
+        Hold::Rest if def.kind == K::Mounted => spade(s),
         Hold::Rest => if s > 0.0 { grip } else { rest },
         Hold::Mag => {
             let p = base + turn(mag_at);
@@ -648,7 +661,7 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3], mo: &Motion, near:
             } else if a.pan {
                 Grip { shape: Shape::Pinch, at: p, ax: [-r, u, f] }
             } else {
-                Grip { shape: Shape::Fist, at: p, ax: [r * s, u, f] }
+                Grip { shape: Shape::Fist, at: p, ax: [r * s, turn(rock(V3::UP)), turn(rock(V3::Z))] }
             }
         }
         Hold::Round => Grip { shape: Shape::Pinch, at: round_at, ax: [r * s, u, f] },
@@ -658,6 +671,9 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3], mo: &Motion, near:
     let reach = |q: &Reach, s: f32| hold(q.from, s).toward(hold(q.to, s), q.k, -u * 0.03);
     let (mz, my) = a.muzzle.unwrap_or((0.5, -0.03));
     let (left, right) = (reach(&mo.left, -1.0), reach(&mo.right, 1.0));
+    if def.kind == K::Mounted {
+        return Held { tip: at(0.0, my, mz + 0.005), port: at(0.045, port.1, port.0), right: right.at, right_axis: u, left: left.at, left_axis: u, cradle: false, hands: [right, left] };
+    }
     Held {
         tip: at(0.0, my, mz + 0.005),
         port: at(0.02, port.1, port.0),
@@ -678,7 +694,7 @@ mod tests {
     #[test]
     fn todas_tienen_dibujo() {
         for (k, d) in GUNS.iter().enumerate() {
-            let need = !matches!(d.kind, K::Mounted | K::Melee);
+            let need = d.kind != K::Melee;
             assert_eq!(art(k as u8).is_some(), need, "{}", d.name);
             if let Some(a) = art(k as u8) {
                 assert!(a.grip.is_some() && a.muzzle.is_some(), "{}", d.name);

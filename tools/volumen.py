@@ -133,6 +133,15 @@ def piel(C, X, Y, rx, ry, n, mat, m, canto=0.0, tapas=(True, True), largo=None, 
     return Malla(V, N, U, np.concatenate(F), fino=fino)
 
 
+def mira(f):
+    """Lo que dibuja `f` crece desde su eje, sin ensancharse."""
+    def g(s, *a, x=0.0, **k):
+        s.centro = x
+        f(s, *a, x=x, **k)
+        s.centro = None
+    return g
+
+
 class Arma:
     """Piezas de un arma; `lejos` las hace con pocas caras."""
     CUERPO, CARGADOR, CORREDERA, ABATE, CERROJO = range(5)
@@ -143,6 +152,9 @@ class Arma:
         s.a = s.CUERPO
         s.m = 7 if lejos else 24
         s.datos = {}
+        # En pantalla las medidas reales se ven flacas: se ensancha todo menos
+        # las miras, que crecen por igual desde su centro
+        s.ancho, s.centro = 1.26, None
 
     def en(s, cual):
         s.a = cual
@@ -150,7 +162,11 @@ class Arma:
 
     def pon(s, malla):
         if not (s.lejos and malla.fino):
-            malla.V = malla.V + [s.dx, s.dy, 0]
+            k = np.array([s.ancho, 1, 1]) if s.centro is None else np.array([1.2, 1.2, 1])
+            c = [s.centro or 0, 0, 0]
+            n = malla.N / k
+            malla.N = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+            malla.V = c + (malla.V - c) * k + [s.dx, s.dy, 0]
             s.p[s.a].append(malla)
 
     def suave(s, z, *curvas):
@@ -173,7 +189,7 @@ class Arma:
         z = np.linspace(z0, z1, 2 if s.lejos else 4)
         C = np.stack([0 * z + x, 0 * z + y, z], -1)
         k = len(z)
-        s.pon(piel(C, np.tile([1., 0, 0], (k, 1)), np.tile([0, 1., 0], (k, 1)), *(2 * [np.linspace(r, r1 or r, k)]), 2.0, mat, s.m, canto, largo=(0, 0, 1), fino=fino))
+        s.pon(piel(C, np.tile([1., 0, 0], (k, 1)), np.tile([0, 1., 0], (k, 1)), np.linspace(r, r1 or r, k), np.linspace(r, r1 or r, k) * min(s.ancho, 1.12), 2.0, mat, s.m, canto, largo=(0, 0, 1), fino=fino))
         if hueco:
             s.tubo(z1 - 0.3, z1 + 0.02, hueco, y, "negro", x, 0.0, fino=True)
 
@@ -235,6 +251,7 @@ class Arma:
     def abrazadera(s, z0, z1, up, dn, hw, mat="acero", n=2.5):
         s.caja(z0, z1, dn - 0.18, up + 0.18, hw + 0.16, mat, n, 0.12)
 
+    @mira
     def punto(s, z, base, y=0.0, orejas=True, x=0.0, aro=False):
         """Punto de mira: su cima en la línea."""
         s.caja(z - 0.8, z + 0.8, base - 0.2, base + 0.45, 0.62, "acero_osc", 4, 0.15, x)
@@ -245,6 +262,7 @@ class Arma:
             for l in (-1, 1):
                 s.barra([(z, base + 0.2, x + l * 0.60), (z, y - 0.6, x + l * 0.78), (z, y - 0.05, x + l * 0.98)], [0.55, 0.45, 0.3], 0.17, "acero_osc", 3.0, fino=True)
 
+    @mira
     def alza_aro(s, z, base, x=0.0):
         """Alza de anillo entre dos orejas, sobre su base."""
         s.caja(z - 1.6, z + 1.8, base - 0.3, -1.35, 1.25, "acero_osc", 5, 0.2, x)
@@ -254,6 +272,7 @@ class Arma:
             s.barra([(z, -1.6, x + l * 1.12), (z, -0.4, x + l * 1.22), (z, 0.55, x + l * 1.18)], [1.1, 0.95, 0.6], 0.17, "acero", 4.0)
             s.tubo_x(z, -0.7, x + l * 1.4, 0.3, 0.55)
 
+    @mira
     def alza_muesca(s, z, base, largo=5.0, x=0.0):
         """Alza de librillo: la muesca atrás y la rampa hacia delante."""
         s.caja(z - 0.3, z + largo, base - 0.2, -1.15, 0.95, "acero", 5, 0.2, x)

@@ -3,7 +3,7 @@
 use crate::math::*;
 use crate::sim::{Ammo, Cmd, PState};
 
-pub const PROTOCOL: u16 = 9;
+pub const PROTOCOL: u16 = 10;
 pub const DEFAULT_PORT: u16 = 28960;
 pub const MAGIC: [u8; 2] = *b"ED";
 /// Una instantánea cada 3 ticks = 20 por segundo.
@@ -166,6 +166,8 @@ pub mod s2c {
     pub const SNAPSHOT: u8 = 3;
     pub const INFO: u8 = 4;
     pub const KICKED: u8 = 5;
+    /// Los eventos que no caben en la instantánea
+    pub const EVENTS: u8 = 6;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -753,9 +755,51 @@ pub struct ServerInfo {
     pub port: u16,
 }
 
+/// Escribe los eventos que quepan en el paquete, con su número delante.
+fn write_events(w: &mut W, events: &[(u32, Ev)]) -> usize {
+    let count_at = w.len();
+    w.u8(0);
+    let mut n = 0u8;
+    for (id, e) in events {
+        let mut tmp = W(Vec::with_capacity(64));
+        tmp.u32(*id);
+        e.write(&mut tmp);
+        if w.len() + tmp.len() > MAX_PACKET || n == 255 {
+            break;
+        }
+        w.0.extend_from_slice(&tmp.0);
+        n += 1;
+    }
+    w.0[count_at] = n;
+    n as usize
+}
+
+pub fn read_events(r: &mut R) -> Option<Vec<(u32, Ev)>> {
+    (0..r.u8()?).map(|_| Some((r.u32()?, Ev::read(r)?))).collect()
+}
+
+/// Paquetes con los eventos que no cupieron en la instantánea (los primeros
+/// `sent` sí). Cada uno dice qué evento va justo antes: si ese se perdió por el
+/// camino, el cliente descarta el paquete y todo se le vuelve a mandar.
+pub fn event_packets(events: &[(u32, Ev)], mut sent: usize) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    while sent < events.len() {
+        let mut w = W::new(s2c::EVENTS);
+        w.u32(if sent > 0 { events[sent - 1].0 } else { 0 });
+        let n = write_events(&mut w, &events[sent..]);
+        if n == 0 {
+            break;
+        }
+        sent += n;
+        out.push(w.0);
+    }
+    out
+}
+
 impl Snapshot {
-    /// Escribe la instantánea. Los eventos se añaden mientras quepan en el paquete.
-    pub fn write(&self, w: &mut W) {
+    /// Escribe la instantánea. Los eventos se añaden mientras quepan en el
+    /// paquete; devuelve cuántos: los demás van aparte (`event_packets`).
+    pub fn write(&self, w: &mut W) -> usize {
         w.u32(self.tick);
         w.u32(self.ack);
         w.u8(self.mode.id());
@@ -818,21 +862,7 @@ impl Snapshot {
             w.angle(d.yaw);
             w.u8(d.gun);
         }
-        // Eventos: contador al final, se rellena según el espacio
-        let count_at = w.len();
-        w.u8(0);
-        let mut n = 0u8;
-        for (id, e) in &self.events {
-            let mut tmp = W(Vec::with_capacity(64));
-            tmp.u32(*id);
-            e.write(&mut tmp);
-            if w.len() + tmp.len() > MAX_PACKET || n == 255 {
-                break;
-            }
-            w.0.extend_from_slice(&tmp.0);
-            n += 1;
-        }
-        w.0[count_at] = n;
+        write_events(w, &self.events)
     }
 
     pub fn read(r: &mut R) -> Option<Snapshot> {
@@ -887,12 +917,7 @@ impl Snapshot {
         for _ in 0..nd {
             drops.push(DropInfo { id: r.u16()?, pos: r.v3()?, yaw: r.angle()?, gun: r.u8()? });
         }
-        let ne = r.u8()? as usize;
-        let mut events = Vec::with_capacity(ne);
-        for _ in 0..ne {
-            let id = r.u32()?;
-            events.push((id, Ev::read(r)?));
-        }
+        let events = read_events(r)?;
         Some(Snapshot {
             tick,
             ack,

@@ -34,6 +34,9 @@ def main():
         q["eje_cerrojo"] = q.get("eje_cerrojo", (0, 9e2))[1] / 100
         for c in ("lateral", "alza", "mira", "lado"):
             q[c] = q.get(c, 0.0) / 100
+        q["lateral"] *= cerca.ancho
+        if "pomo" in q:
+            q["pomo"] = np.array(q["pomo"]) * [cerca.ancho, 1, 1]
         nom = n.encode()
         d += struct.pack("<B", len(nom)) + nom
         for c in PUNTOS:

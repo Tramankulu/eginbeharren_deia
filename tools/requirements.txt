@@ -1,0 +1,10 @@
+numpy
+scipy
+opencv-python-headless
+scikit-image
+fast-simplification
+xatlas
+python-xlib
+pillow
+soundfile
+mido

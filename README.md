@@ -4,9 +4,12 @@ Shooter **multijugador en línea** de la Segunda Guerra Mundial, escrito en Rust
 los clásicos de 2005. Aliados contra Eje en Carentan, Normandía, junio de 1944.
 
 - **Windows y Ubuntu**, con instaladores de doble clic.
-- **Cuatro modos**: Todos contra todos, Por equipos, Buscar y destruir y Captura la bandera.
+- **Seis modos**: Todos contra todos, Por equipos, Buscar y destruir, Captura la bandera, Cuartel General y Zombis.
 - **Como en los viejos tiempos**: cualquiera crea partida desde el menú o lanza un servidor
   dedicado; los demás entran con un código o la ven aparecer sola en la red local.
+
+**¿Quieres ayudar, o usas una IA para programar?** Empieza por [AGENTS.md](AGENTS.md) y
+[CONTRIBUTING.md](CONTRIBUTING.md); lo que falta está en [docs/pendiente.md](docs/pendiente.md).
 
 ## Aspecto
 
@@ -37,8 +40,14 @@ anime (luz y sombra en dos tonos, con el borde nítido) y contorno de tinta. Lo 
 sigue dibujando como siempre. Qué hay que encargar o comprar y cómo prepararlo:
 **[docs/modelos.md](docs/modelos.md)**.
 
-![Antes y después](docs/antes-y-despues.png)
-![Galería](docs/galeria.png)
+### Capturas
+
+| | |
+|---|---|
+| ![En primera persona](docs/capturas/primera-persona.jpg) | ![Recargando el Garand](docs/capturas/recarga.jpg) |
+| ![Apuntando](docs/capturas/apuntando.jpg) | ![Soldados de tres ejércitos](docs/capturas/soldados.jpg) |
+| ![De rodillas, tumbados y de pie](docs/capturas/posturas.jpg) | ![Elegir equipo](docs/capturas/equipamiento.jpg) |
+| ![Calle mayor](docs/capturas/calle-mayor.jpg) | ![La iglesia](docs/capturas/iglesia.jpg) |
 
 ## Instalar
 
@@ -161,7 +170,8 @@ telescópica el pulso se mueve: agáchate o aguanta la respiración con **Shift*
 daño de bala). Como en CoD2, no hay rangos ni desbloqueos: todo está disponible desde el principio.
 
 **Sin barra de salud**, como en CoD2: al recibir daño la pantalla se tiñe de sangre, se
-emborrona y oyes el corazón; si te cubres unos segundos te recuperas. Las granadas que caen
+emborrona y oyes el corazón; si te cubres unos segundos te recuperas. Un arco rojo señala de dónde
+viene cada disparo y un aspa en el centro avisa de que has dado a alguien (roja si ha caído). Las granadas que caen
 cerca aparecen señaladas y se pueden **devolver con F**. Al morir, la cámara se separa de tu
 cuerpo y se vuelve hacia quien te ha abatido. Los disparos y explosiones suenan a izquierda o
 derecha según de dónde vengan.
@@ -216,33 +226,23 @@ ejecutable al compilar). Las de bretón, sobre todo, conviene que las revise alg
 Los compila GitHub gratis en sus máquinas Windows y Ubuntu (flujo
 `.github/workflows/instaladores.yml`):
 
-1. Crea un repositorio en GitHub y sube el proyecto:
-   ```
-   git remote add origin https://github.com/TU_USUARIO/eginbeharraren-deia.git
-   git push -u origin main
-   ```
-2. Publica una versión:
-   ```
-   git tag v0.2.0
-   git push origin v0.2.0
-   ```
-3. En unos 10 minutos aparecen los instaladores en la pestaña **Releases**. También se puede
-   lanzar a mano en *Actions › Instaladores › Run workflow* (los archivos quedan como
-   artefactos de esa ejecución).
+1. Sube el número de `version` en `Cargo.toml` y llévalo a `main`.
+2. En *Actions › Instaladores › Run workflow*, lánzalo (o publica una etiqueta `v…`).
+3. En unos 10 minutos aparecen en la pestaña **Releases** y el juego avisa a quien ya lo tiene.
 
-Para una versión nueva, sube el número en `Cargo.toml` y crea la etiqueta correspondiente.
+El flujo `pruebas.yml` pasa las pruebas en Windows y Ubuntu en cada *pull request*.
 
 ## Compilar desde el código
 
 ```
 cargo run --release                       # el juego
 cargo run --release --bin eginbeharraren-deia-server # el servidor dedicado
-cargo test --release                      # pruebas de red
+cargo test --release                      # todas las pruebas
 ```
 
-(Con `DEIA_SOLDADOS=n` además, solo los soldados y las armas desde la número n.)
 Para revisar los gráficos sin jugar: `DEIA_CAPTURA=capturas cargo run --release` abre una
 partida local con bots, coloca la cámara en varios sitios y guarda imágenes en esa carpeta.
+Hay más herramientas en `tools/revisa/` (ver [AGENTS.md](AGENTS.md)).
 
 En Ubuntu hacen falta antes: `sudo apt install pkg-config libx11-dev libxi-dev libgl1-mesa-dev libasound2-dev`.
 
@@ -290,6 +290,7 @@ acierta 8 de 8 disparos con compensación, frente a 2 de 8 sin ella.
 | `src/lang.rs` | Traducción de la interfaz (tabla en `assets/idiomas/textos.txt`) |
 | `tools/` | Programas (Python) que generan `assets/texturas/`, `assets/figuras/`, `assets/sonidos/` y el icono |
 | `assets/fonts/` | Tipografías Lora y Outfit (licencia SIL OFL) y DejaVu Sans para el cirílico (licencia incluida) |
+| `tools/revisa/` | Para mirar armas, soldados y pantallas sin jugar |
 | `packaging/` | Instaladores de cada sistema |
 
 ### Música

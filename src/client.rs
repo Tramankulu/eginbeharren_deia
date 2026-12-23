@@ -257,17 +257,30 @@ impl NetClient {
                     self.on_snapshot(s, world);
                 }
             }
+            s2c::EVENTS => {
+                if self.status != Status::Connected {
+                    return;
+                }
+                let (Some(after), Some(events)) = (r.u32(), read_events(&mut r)) else { return };
+                if after <= self.last_event {
+                    self.on_events(events);
+                }
+            }
             _ => {}
         }
     }
 
-    fn on_snapshot(&mut self, mut s: Snapshot, world: &World) {
-        for (id, e) in s.events.drain(..) {
+    fn on_events(&mut self, events: Vec<(u32, Ev)>) {
+        for (id, e) in events {
             if id > self.last_event {
                 self.last_event = id;
                 self.events.push(e);
             }
         }
+    }
+
+    fn on_snapshot(&mut self, mut s: Snapshot, world: &World) {
+        self.on_events(std::mem::take(&mut s.events));
         let newest = self.snap.as_ref().map(|p| p.tick).unwrap_or(0);
         if s.tick <= newest {
             return;

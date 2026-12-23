@@ -1,0 +1,83 @@
+# Guía para quien contribuye (personas o IA)
+
+Shooter multijugador de la Segunda Guerra Mundial en Rust (macroquad), solo para
+**Windows y Ubuntu**, inspirado en Call of Duty 2 y con aspecto de lámina de anime.
+Qué hace el juego y qué hay en cada archivo: [README.md](README.md). Lo que falta:
+[docs/pendiente.md](docs/pendiente.md). Cómo mandar cambios: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Órdenes
+
+```
+sudo apt install pkg-config libx11-dev libxi-dev libgl1-mesa-dev libasound2-dev   # Ubuntu
+cargo build --release
+cargo test --release            # unos 4 min; tiene que pasar entero
+pip install -r tools/requirements.txt   # solo para tocar dibujos, armas o sonidos
+```
+
+Usa siempre `--release`: sin optimizar, las pruebas con bots no llegan a tiempo.
+
+## Lo que el dueño ha decidido (no lo cambies sin preguntar)
+
+- **Nada de simbología nazi**: ni esvásticas, ni runas de las SS, ni el águila. Tampoco en
+  texturas, carteles o ejemplos, aunque salga en una lámina de referencia.
+- El idioma de serie es el **euskera**. Hay diez en total.
+- Sin barra de salud, sin rangos ni desbloqueos.
+- Antes de aparecer se eligen **dos armas**. Quien crea una partida con bots no empieza sin elegir.
+- Todo lo que se incluya tiene que ser **libre**: hecho aquí o de dominio público (CC0). Se apunta de
+  dónde sale (`assets/sonidos/CREDITOS.md`). Nada extraído de otros juegos.
+- El aspecto lo marcan `docs/referencias/` y `tools/laminas/`: formas redondeadas y suaves,
+  sombra en dos tonos, contorno de tinta.
+- Las partidas por internet van cifradas (`src/tunel.rs`). No añadas nada que abra puertos o mande datos sin cifrar.
+
+## Reglas del código
+
+- Comentarios, commits y textos en **castellano**; nombres del código en inglés en `src/` y en
+  castellano en `tools/`. Los comentarios explican el porqué, no lo que ya se lee.
+- **Textos que ve el jugador:** se escriben en castellano en el código y se traducen en
+  `assets/idiomas/textos.txt`, una fila con todos los idiomas. `tests/idiomas.rs` lo comprueba.
+- **Red:** si cambias lo que se escribe o se lee en `src/net.rs`, sube `PROTOCOL`. Todo lo que llega
+  de la red puede venir mal: se lee con `?` y nunca con `unwrap`.
+- **El servidor manda:** daño, munición y aciertos se deciden en `src/server.rs`. El cliente solo
+  predice su movimiento, con el mismo `sim::step`.
+- **Avisos al jugador** (aciertos, impactos, chat…) son `Ev`. Con la partida llena no caben en la
+  instantánea y van en paquetes aparte (`event_packets`); no los metas en otro sitio.
+- Sin dependencias nuevas si se resuelve con unas líneas o con lo que ya hay.
+- Cada arreglo lleva una prueba que falle sin él.
+
+## Dibujos, armas y sonidos
+
+Son **archivos generados**: no edites a mano `assets/figuras/*.bin`, `soldados.jpg` ni
+`materiales.png`. Cambia el programa y vuelve a generarlos:
+
+| Para cambiar | Edita | Ejecuta |
+|---|---|---|
+| Forma de un arma | `tools/arsenal.py` (medidas en cm; y = 0 es la línea de mira) | `python3 tools/exporta.py` |
+| Manos y mangas | `tools/manos.py` | `python3 tools/exporta.py` |
+| Materiales de las armas | `MAT` en `tools/volumen.py` | `python3 tools/exporta.py` |
+| Cabezas, cascos, botas | `tools/figuras.py` | `python3 tools/figuras.py` |
+| Cuerpos y ropa | `tools/laminas.py` y `tools/laminas/` | `python3 tools/figuras.py` |
+| Calles, cielo y suelos | `tools/texturas.py`, `src/pueblo.rs` | `python3 tools/texturas.py` |
+| Sonidos grabados | `tools/sonidos.py` (hacen falta las grabaciones originales) | `python3 tools/sonidos.py CARPETA` |
+| Movimiento de cerrojo y recarga | `motion()` en `src/armas.rs` | compilar |
+| Dónde se ve el arma | `viewmodel()` en `src/figura.rs` | compilar |
+
+### Mirar antes de dar algo por bueno
+
+Un cambio visual que no se ha mirado no está hecho. Sin pantalla también se puede:
+
+```
+python3 tools/revisa/previo.py armas "M1 Garand"     # segundos, sin compilar
+python3 tools/revisa/previo.py cabezas grito
+tools/revisa/capturas.sh fotos 3                      # el juego de verdad, desde el arma 3
+DEIA_RECARGA=1 tools/revisa/capturas.sh fotos 3 200   # la recarga paso a paso
+python3 tools/revisa/juega.py fotos …                 # con ratón y teclado simulados
+```
+
+Revisa cada arma en la cadera, apuntando (la mira tiene que quedar libre) y recargando, y compárala
+con las láminas. Sin tarjeta gráfica el juego va a unos 5 fps: eso no mide su rendimiento.
+
+## Publicar una versión
+
+La publica quien lleva el repositorio: subir `version` en `Cargo.toml`, llevarlo a `main` y lanzar
+el flujo **Instaladores**. Los jugadores reciben el aviso al abrir el juego, así que en `main` solo
+entra lo que pasa las pruebas.

@@ -159,6 +159,23 @@ fn serializacion_ida_y_vuelta() {
     assert!((back.players[0].yaw - 1.0).abs() < 1e-3);
     assert_eq!(back.events, snap.events);
     assert_eq!(back.team_scores, [2, 3]);
+    // Con la partida llena los eventos no caben en la instantánea: van aparte y no falta ninguno
+    let mut full = snap.clone();
+    full.players = (0..20).map(|k| PlayerInfo { id: k, name: "Nombre largo [bot]".into(), ..snap.players[0].clone() }).collect();
+    full.drops = vec![snap.drops[0]; 32];
+    full.events = (1..=120).map(|k| (k, if k % 9 == 0 { Ev::Hurt { victim: 3, from: V3::ZERO } } else { Ev::Shot { shooter: 1, from: V3::ZERO, to: V3::UP, gun: 2 } })).collect();
+    let mut w2 = W::new(s2c::SNAPSHOT);
+    let sent = full.write(&mut w2);
+    let packets = event_packets(&full.events, sent);
+    assert!(sent < 10 && packets.len() > 1, "{sent} {}", packets.len());
+    let mut got = full.events[..sent].to_vec();
+    for p in &packets {
+        assert!(p.len() <= MAX_PACKET);
+        let (kind, mut r) = R::open(p).unwrap();
+        assert_eq!((kind, r.u32().unwrap()), (s2c::EVENTS, got.last().map_or(0, |e| e.0)));
+        got.extend(read_events(&mut r).unwrap());
+    }
+    assert_eq!(got, full.events);
     // Paquetes basura no deben romper nada
     for n in 0..w.0.len() {
         let (_, mut r) = R::open(&w.0[..n.max(3)]).unwrap_or((0, R::open(b"ED\x00").unwrap().1));
@@ -452,4 +469,38 @@ fn compensacion_de_lag_acierta_con_retraso() {
     }
     println!("aciertos {hits} de {shots}");
     assert!(shots >= 6 && hits * 10 >= shots * 9, "con compensación de lag debería acertar casi siempre ({hits} de {shots})");
+}
+
+/// Cada vez que baja mi salud tiene que llegar enseguida el aviso de por dónde
+/// ha venido, en todos los modos y con la partida llena.
+#[test]
+fn los_impactos_se_avisan_en_todos_los_modos() {
+    let world = World::village();
+    for mode in [Mode::Dm, Mode::Tdm, Mode::Sd, Mode::Ctf, Mode::Hq, Mode::Zombies] {
+        let cfg = ServerConfig { port: 0, modes: vec![mode], max_players: 20, bots: 20, bot_skill: 1.0, training: true, ..Default::default() };
+        let mut s = Server::bind(cfg).expect("bind");
+        let mut cs = connect_all(&mut s, 1, &world);
+        cs[0].ready = true;
+        let (mut hits, mut given, mut health, mut owed) = (0, 0, 100.0, 0);
+        for _ in 0..60 * 90 {
+            run(&mut s, &mut cs, &world, 1, bot);
+            given += cs[0].events.iter().filter(|e| matches!(**e, Ev::Hit { shooter } if shooter == cs[0].my_id)).count();
+            let Some(snap) = cs[0].snap.as_ref() else { continue };
+            let now = if snap.my_alive { snap.health } else { 100.0 };
+            if now < health - 1.0 {
+                hits += 1;
+                owed = 8;
+            }
+            health = now;
+            if cs[0].events.iter().any(|e| matches!(*e, Ev::Hurt { victim, .. } if victim == cs[0].my_id)) {
+                owed = 0;
+            }
+            if owed > 0 {
+                owed -= 1;
+                assert!(owed > 0, "{mode:?}: un impacto sin aviso");
+            }
+        }
+        println!("{mode:?}: {hits} impactos recibidos y {given} dados");
+        assert!(hits + given > 0, "{mode:?}: sin impactos no se prueba nada");
+    }
 }
