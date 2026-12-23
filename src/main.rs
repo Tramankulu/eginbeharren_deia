@@ -3790,30 +3790,31 @@ fn hud_health(h: f32, sh: f32) {
     }
 }
 
-/// El arma, tal y como está dibujada, en el rectángulo `b` (pegada a la derecha).
+/// El arma de perfil en el rectángulo `b` (pegada a la derecha).
 fn gun_picture(tex: &Texture2D, idx: u8, b: Rect) {
     let Some((v, i)) = armas::profile(idx) else { return };
     let (mut lo, mut hi) = ([9.0f32; 2], [-9.0f32; 2]);
-    for (p, _) in &v {
+    for (p, ..) in v {
         for k in 0..2 {
             lo[k] = lo[k].min(p[k]);
             hi[k] = hi[k].max(p[k]);
         }
     }
-    let drum = armas::profile_drum(idx);
-    if let Some([z, y, hz, hy]) = drum {
-        (lo[0], lo[1]) = (lo[0].min(z - hz), lo[1].min(y - hy));
-        (hi[0], hi[1]) = (hi[0].max(z + hz), hi[1].max(y + hy));
-    }
     let k = (b.w / (hi[0] - lo[0])).min(b.h / (hi[1] - lo[1]));
     let y0 = b.y + (b.h - (hi[1] - lo[1]) * k) / 2.0;
-    let vertices = v.iter().map(|(p, t)| macroquad::models::Vertex::new(b.x + b.w - (hi[0] - p[0]) * k, y0 + (hi[1] - p[1]) * k, 0.0, t[0], t[1], WHITE)).collect();
-    draw_mesh(&Mesh { vertices, indices: i, texture: Some(tex.clone()) });
-    if let Some([z, y, hz, hy]) = drum {
-        let r = Rect::new(b.x + b.w - (hi[0] - z + hz) * k, y0 + (hi[1] - y - hy) * k, 2.0 * hz * k, 2.0 * hy * k);
-        round_rect(r, 3.0, Color::new(0.10, 0.10, 0.11, 1.0));
-        round_rect(Rect::new(r.x + 1.0, r.y + 1.0, r.w - 2.0, r.h - 2.0), 2.0, Color::new(0.28, 0.29, 0.31, 1.0));
+    // Primero el contorno de tinta y encima el arma
+    let draw = |dx: f32, dy: f32, ink: bool| {
+        let vertices = v.iter().map(|(p, t, l)| {
+            let l = if ink { 0.10 } else { *l * 1.15 };
+            let c = if ink { Color::new(l, l * 0.9, l * 0.9, 1.0) } else { Color::new(l, l, l, 1.0) };
+            macroquad::models::Vertex::new(b.x + b.w - (hi[0] - p[0]) * k + dx, y0 + (hi[1] - p[1]) * k + dy, 0.0, t[0], t[1], c)
+        });
+        draw_mesh(&Mesh { vertices: vertices.collect(), indices: i.clone(), texture: Some(tex.clone()) });
+    };
+    for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+        draw(dx, dy, true);
     }
+    draw(0.0, 0.0, false);
 }
 
 fn hud_ammo(sw: f32, sh: f32, mag: u32, reserve: u32, mag_size: u32, grenades: u8, art: (&Texture2D, u8), name: &str) {

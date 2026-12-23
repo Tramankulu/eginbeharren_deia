@@ -20,7 +20,8 @@ los que se trepa, incendios y cazas que cruzan el cielo.
 
 Los soldados salen de las láminas dibujadas de `tools/laminas/`: `tools/laminas.py` mide en ellas la
 silueta (de frente, de perfil y de espaldas), le da volumen y la viste con el propio dibujo, y
-`tools/figuras.py` añade cabeza, casco y manos y lo junta todo. No hay modelos de terceros:
+`tools/figuras.py` añade cabeza, casco y manos y lo junta todo. Las armas y las manos en primera persona
+son volúmenes hechos con código (`tools/arsenal.py`, `tools/manos.py`; se exportan con `tools/exporta.py`). No hay modelos de terceros:
 `tools/texturas.py` pinta las texturas y el cielo
 y `src/pueblo.rs` levanta el pueblo al arrancar. La tinta se puede quitar en
 *Ajustes › Contorno de tinta*. Si el equipo va por debajo de 40 imágenes por segundo, el

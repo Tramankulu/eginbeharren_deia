@@ -2,7 +2,7 @@
 """Esculpe y pinta los soldados de cada ejército.
 
 El cuerpo, los brazos, las piernas y las mochilas salen de las láminas dibujadas
-(`laminas.py`), igual que la pintura de la cara y de los cascos. Cada una de las
+(`laminas.py`). Cada una de las
 demás piezas (cabeza, casco, bota, mano…) es una suma de formas sencillas con
 pliegues de tela, convertida en malla. Después se despliega y cada punto de su
 textura se pinta mirando la forma original: color, tinta en los bordes, pliegues
@@ -52,6 +52,9 @@ for p in PAL.values():
 
 for p in PAL.values():
     p["piel"] = laminas.piel()
+# El pelo y los ojos cambian con el ejército
+for nac, pelo, ojo in (("us", "3a2a20", "6b4a2e"), ("uk", "6a4326", "5a7a4e"), ("ru", "4a3222", "6b4a2e"), ("de", "5c4029", "66757c")):
+    PAL[nac].update(pelo=hexa(pelo), ojo=hexa(ojo))
 
 
 # ---------------------------------------------------------------- Herramientas
@@ -271,142 +274,206 @@ def equipo_aleman():
 
 
 # ---------------------------------------------------------------- Cabeza
+OREJA = (0.090, 0.139, -0.010)
+
+
+def cara(p):
+    """Cabeza redonda de dibujo: mejillas llenas, barbilla corta y nariz pequeña."""
+    q = espejo(p)
+    d = elipse(p, (0, 0.186, -0.008), (0.087, 0.094, 0.099))
+    d = une(d, elipse(p, (0, 0.128, 0.020), (0.073, 0.074, 0.068)), 0.045)
+    d = une(d, elipse(p, (0, 0.066, 0.052), (0.030, 0.026, 0.032)), 0.050)
+    d = une(d, elipse(q, (0.044, 0.112, 0.036), (0.030, 0.034, 0.036)), 0.035)
+    d = une(d, capsula(p, (0, 0.146, 0.086), (0, 0.121, 0.1005), 0.0045, 0.0065), 0.018)
+    d = une(d, elipse(p, (0, 0.089, 0.081), (0.020, 0.009, 0.009)), 0.016)
+    d = une(d, elipse(q, OREJA, (0.009, 0.026, 0.018)), 0.006)
+    return une(d, capsula(p, (0, -0.07, -0.016), (0, 0.09, -0.008), 0.057, 0.050), 0.030)
+
+
 def cabeza(nac, grito=False):
-    def cara(p):
-        q = espejo(p)
-        d = elipse(p, (0, 0.170, -0.008), (0.078, 0.095, 0.094))
-        # Mandíbula afilada, pómulos y barbilla
-        d = une(d, elipse(p, (0, 0.108, 0.030), (0.056, 0.058, 0.060)), 0.05)
-        d = une(d, elipse(p, (0, 0.066, 0.062), (0.024, 0.020, 0.024)), 0.035)
-        d = une(d, elipse(q, (0.040, 0.118, 0.050), (0.026, 0.024, 0.030)), 0.03)
-        d = une(d, capsula(p, (0, 0.146, 0.086), (0, 0.119, 0.106), 0.007, 0.0095), 0.016)
-        d = une(d, elipse(p, (0, 0.089, 0.085), (0.020, 0.007, 0.010)), 0.012)
-        d = une(d, elipse(q, (0.082, 0.128, -0.006), (0.010, 0.026, 0.018)), 0.006)
-        return une(d, capsula(p, (0, -0.07, -0.014), (0, 0.08, -0.006), 0.060, 0.052), 0.035)
     P = [Parte(cara, "piel")]
 
     def pinta(L, p, n, reg, pal):
         x, y, z = p.T
-        ax_ = np.abs(x)
-        f = paso(0.02, 0.05, z)
-        # Pelo: sienes y nuca, con mechones en punta bajo el casco
-        th = np.arctan2(ax_, z)
-        dien = np.abs(((th * 7.5 + 0.35 * np.sin(th * 9)) % 1) - 0.5) * 2
-        raya = np.interp(th, [0, 0.55, 0.85, 1.15, 1.45, 1.75, 2.2, 3.2], [0.200, 0.186, 0.158, 0.112, 0.150, 0.150, 0.082, 0.064]) + 0.020 * dien * np.interp(th, [0, 0.6, 1.0, 3.2], [1.0, 1.0, 0.5, 0.9])
-        oreja = elipse(espejo(p), (0.082, 0.128, -0.006), (0.013, 0.029, 0.021)) < 0
-        hair = dentro(raya - y) * ~oreja
-        L.pinta(hair, pal["pelo"])
-        L.tono(hair * paso(0.62, 0.66, ruido(V(th * 9, y * 7, 0 * y))), 1.7)
-        s = 1 - hair
-        # Sombra plana: bajo el casco, bajo la mandíbula y en el cuello
-        som = np.maximum(dentro(0.1745 + 0.008 * np.cos(th * 2) - y), dentro(y - 0.058 - 0.010 * np.clip(ax_ / 0.05, 0, 1) - 0.030 * paso(0.045, 0.0, z)) * (n[:, 2] > -2))
-        L.pinta(som * s, pal["piel"] * np.array([0.76, 0.66, 0.62], np.float32))
+        a = np.abs(x)
+        de_frente = paso(0.0, 0.03, z)
+        # Pelo: flequillo y patillas en mechones que asoman bajo el casco, y nuca
+        th = np.arctan2(a, z)
+        dien = np.abs(((th * 5.2 + 0.4 * np.sin(np.arctan2(x, z) * 5 + 1)) % 1) - 0.5) * 2
+        raya = np.interp(th, [0, 0.50, 0.80, 1.05, 1.25, 1.50, 1.80, 2.2, 3.2], [0.200, 0.196, 0.184, 0.146, 0.118, 0.172, 0.168, 0.100, 0.082]) + 0.026 * dien * np.interp(th, [0, 0.7, 1.1, 1.4, 3.2], [0.7, 1.0, 0.7, 0.5, 0.7])
+        oreja = elipse(espejo(p), OREJA, (0.012, 0.029, 0.021)) < 0
+        pelo = dentro(raya - y) * ~oreja
+        s = 1 - pelo
+        # Sombra plana y cálida: la del casco en la frente y la de la mandíbula en el cuello
+        sombra = pal["piel"] * np.array([0.80, 0.70, 0.64], np.float32)
+        L.pinta(dentro(0.1775 + 0.10 * np.clip(a - 0.03, 0, 1) - y) * s, sombra)
+        L.pinta(dentro(y - np.interp(z, [-0.03, 0.02, 0.055], [0.098, 0.074, 0.046])) * dentro(np.maximum(z - 0.058, -0.030 - 0.5 * np.clip(y, -1, 0.05) - z)) * s, sombra)
+        # Rubor de las mejillas
+        L.pinta(np.exp(-((a - 0.050) / 0.017) ** 2 - ((y - 0.118) / 0.012) ** 2) * 0.22 * de_frente, pal["piel"] * np.array([0.98, 0.74, 0.66], np.float32))
+        L.pinta(pelo, pal["pelo"])
+        L.pinta(pelo * paso(0.60, 0.64, ruido(V(th * 11, y * 10, 0 * y))), np.minimum(pal["pelo"] * 1.5 + 0.02, 1))
+
+        # Ojos: grandes, con la pestaña de arriba gruesa, como en las láminas
+        u, v = a - 0.0375, y - 0.1500
+        arriba, abajo = 0.0088 - 52 * u ** 2 + 0.10 * u, -0.0098 + 34 * u ** 2
         if grito:
-            # Boca abierta: hueco oscuro, dientes y lengua
-            d = (np.hypot(x / 0.0165, (y - 0.0790) / 0.0150) - 1) * 0.015
-            m = dentro(d) * f
+            abajo = abajo + 0.0012
+        en = dentro(np.maximum(v - arriba, abajo - v)) * dentro(np.abs(u) - 0.0140) * de_frente
+        L.pinta(en, hexa("f6efe2"))
+        L.pinta(en * dentro(arriba - 0.0030 - v), hexa("cdb9a6"))
+        iu = u + 0.0012
+        iris = dentro((np.hypot(iu / 0.0078, (v - 0.0002) / 0.0106) - 1) * 0.008) * en
+        L.pinta(iris, pal["ojo"] * 0.55)
+        L.pinta(iris * dentro(v + 0.0015 + 14 * iu ** 2), pal["ojo"] * 1.25)
+        L.pinta(iris * dentro((np.hypot(iu / 0.0036, v / 0.0058) - 1) * 0.0045), hexa("1a1210"))
+        L.pinta(iris * dentro(np.hypot(x - np.sign(x) * 0.0363 + 0.0026, v - 0.0040) - 0.0019), hexa("ffffff"))
+        largo = dentro(np.abs(u) - 0.0155)
+        L.linea(trazo(v - arriba - 0.0003, np.interp(u, [-0.015, 0.0, 0.015], [0.0009, 0.0017, 0.0021])) * largo * de_frente)
+        L.linea(trazo(v - abajo, 0.0005) * dentro(np.abs(u - 0.004) - 0.0075) * de_frente * 0.75)
+        L.linea(trazo(v - arriba - 0.0048, 0.0004) * dentro(np.abs(u - 0.001) - 0.0100) * de_frente * 0.55)
+        # Cejas rectas y decididas, más gruesas hacia dentro
+        t = np.clip((u + 0.0205) / 0.0420, 0, 1)
+        alza = 0.0085 if grito else 0.0100
+        ceja = np.hypot(np.maximum(np.abs(u - 0.0005) - 0.0205, 0), v - 0.0150 - alza * t - 0.0025 * np.sin(np.pi * t)) - np.interp(t, [0, 0.35, 1], [0.0034, 0.0036, 0.0009])
+        L.pinta(dentro(ceja) * de_frente, pal["pelo"] * 0.85)
+        if grito:
+            L.linea(trazo(seg(x, y, (-0.006, 0.166), (-0.004, 0.158)), 0.0005) * de_frente * 0.8)
+            L.linea(trazo(seg(x, y, (0.006, 0.166), (0.004, 0.158)), 0.0005) * de_frente * 0.8)
+        # Nariz: sombra a un lado y un trazo corto debajo
+        L.pinta(dentro(np.maximum(np.maximum(y - 0.146, 0.1160 - y), np.maximum(0.0035 - x, x - 0.0045 - (0.146 - y) * 0.24))) * (z > 0.05) * 0.55, sombra)
+        L.linea(trazo(seg(x, y, (0.0065, 0.1172), (0.0005, 0.1148)), 0.0006) * de_frente)
+        # Boca
+        if grito:
+            d = (np.hypot(x / 0.0225, (y - 0.0815) / np.where(y > 0.0815, 0.0140, 0.0215)) - 1) * 0.016
+            m = dentro(d) * de_frente
             L.pinta(m, hexa("5e2420"))
-            L.pinta(m * dentro(0.0862 - y), hexa("f4ece0"))
-            L.pinta(m * dentro(np.hypot(x / 0.011, (y - 0.0665) / 0.0070) - 1), hexa("c4685a"))
-            L.linea(trazo(d, 0.0013) * f)
-        # Oreja y línea de la mandíbula
-        o = elipse(espejo(p), (0.082, 0.128, -0.006), (0.0145, 0.0205, 0.0135))
-        L.linea(trazo(o, 0.0010) * oreja * 0.8)
-        L.linea(trazo(y - 0.060 - 0.42 * np.clip(0.055 - z, 0, 0.05), 0.0010) * (z > 0.004) * s * (n[:, 1] < 0.2) * 0.8)
-        # El retrato de la lámina; al gritar, la boca es la pintada
-        c, m = laminas.cara(p, n)
-        if grito:
-            m = m * paso(1.0, 1.25, np.hypot(x / 0.021, (y - 0.0795) / 0.0195))
-        L.pinta(m, c)
-        L.tinta *= 1 - m
-        # En la cara, ni una sombra más que las del dibujo
-        L.dibujo = np.maximum(m, (y > 0.070) * 1.0)
-    return P, pinta, (-0.12, -0.11, -0.13), (0.12, 0.29, 0.14), 1500, 2.0
+            L.pinta(m * dentro(0.0890 - y), hexa("f6efe2"))
+            L.pinta(m * dentro((np.hypot(x / 0.013, (y - 0.0655) / 0.0090) - 1) * 0.01), hexa("cc6f60"))
+            L.linea(trazo(d, 0.0009) * de_frente)
+        else:
+            L.linea(trazo(y - 0.0880 + 9 * x ** 2, 0.0006) * dentro(a - 0.0165) * de_frente)
+            L.linea(trazo(y - 0.0790 + 6 * x ** 2, 0.0004) * dentro(a - 0.0060) * de_frente * 0.5)
+        # Oreja
+        hy, hz = y - OREJA[1], z - OREJA[2]
+        L.pinta(dentro(np.hypot(hy / 1.7, hz - 0.003) - 0.0075) * oreja, sombra)
+        L.linea(trazo(np.hypot(hy / 1.6, hz + 0.001) - 0.0105, 0.0007) * (hz < 0.006 + hy * 0.3) * oreja)
+        L.linea(trazo(seg(hy, hz, (0.004, 0.004), (-0.008, -0.002)), 0.0006) * oreja)
+        L.linea(trazo(elipse(espejo(p), OREJA, (0.012, 0.029, 0.021)), 0.0007) * (z < 0.004) * s * 0.7)
+        L.dibujo = np.ones(len(x), np.float32)
+    return P, pinta, (-0.12, -0.11, -0.13), (0.12, 0.30, 0.14), 2000, 2.3
 
 
-def _casco(cupula, ala, hueco):
-    return lambda p: np.maximum(np.minimum(cupula(p), ala(p)), -hueco(p))
+# ---------------------------------------------------------------- Cascos y gorros
+# Semiancho, semifondo y alto de la cúpula; altura del ecuador, faldón, vuelo del
+# ala a los lados, delante y detrás, e inclinación hacia la nuca (grados)
+CASCOS = {
+    "us": (0.115, 0.136, 0.116, 0.193, 0.036, 0.011, 0.022, 0.012, 11),
+    "uk": (0.117, 0.136, 0.106, 0.193, 0.030, 0.020, 0.020, 0.018, 9),
+    "ru": (0.113, 0.135, 0.120, 0.191, 0.034, 0.010, 0.017, 0.010, 10),
+    "de": (0.113, 0.135, 0.112, 0.193, 0.026, 0.024, 0.021, 0.030, 3),
+}
 
 
 def casco(nac, gorro=""):
-    c = (0, 0.168, 0.0)
-    rr = lambda p, b: np.hypot(p[..., 0], (p[..., 2] - 0.004) * b)
-    barb = lambda p: np.maximum(np.abs(elipse(p, (0, 0.112, 0.012), (0.0835, 0.100, 0.080))) - 0.0045, np.maximum(np.abs(p[..., 2] - 0.022 - (0.13 - p[..., 1]) * 0.25) - 0.0075, p[..., 1] - 0.17))
+    correa = lambda p: np.maximum(np.abs(cara(p) - 0.0025) - 0.0028, np.maximum(np.abs(p[..., 2] - 0.026 - (0.16 - p[..., 1]) * 0.30) - 0.0065, np.maximum(p[..., 1] - 0.19, 0.03 - p[..., 1])))
     if gorro == "pilotka":
         # Gorra de tela, en cuña
-        cuna = lambda p, k=0.0: seccion(p + V(0 * p[..., 0], -0.10 * p[..., 2], 0 * p[..., 0]), [0.166, 0.195, 0.255, 0.312], np.array([0.088, 0.090, 0.062, 0.007]) + k, np.array([0.106, 0.114, 0.122, 0.092]) + k, 2.0, -0.006)
-        vuelta = lambda p: np.maximum(cuna(p, 0.005), p[..., 1] - 0.10 * p[..., 2] - 0.250 + 0.42 * np.abs(p[..., 2]))
+        cuna = lambda p, k=0.0: seccion(p + V(0 * p[..., 0], -0.10 * p[..., 2] - 0.019, 0 * p[..., 0]), [0.166, 0.195, 0.255, 0.306], np.array([0.093, 0.095, 0.066, 0.007]) + k, np.array([0.107, 0.113, 0.118, 0.088]) + k, 2.0, -0.006)
+        vuelta = lambda p: np.maximum(cuna(p, 0.005), p[..., 1] - 0.10 * p[..., 2] - 0.266 + 0.42 * np.abs(p[..., 2]))
         P = [Parte(cuna, "guerrera", lambda p: pliegue(p, 14, 0.5, 0.05)), Parte(vuelta, "guerrera")]
     elif gorro:
-        # Ushanka: copa, frontal y orejeras de piel
-        pelo = lambda p: -0.006 * ruido(p, 60) - 0.004 * ruido(p, 130)
-        copa = lambda p: np.maximum(elipse(p, (0, 0.200, -0.010), (0.112, 0.112, 0.126)), 0.18 - p[..., 1]) + 0.5 * pelo(p)
-        frente = lambda p: np.maximum(np.maximum(np.abs(seccion(p, [0.15, 0.20, 0.27], [0.102, 0.104, 0.088], [0.114, 0.117, 0.102], 2.0, -0.004)) - 0.021, np.abs(p[..., 1] - 0.212) - 0.043), 0.050 - p[..., 2]) - 0.004 + pelo(p)
-        lado = lambda p: np.maximum(np.maximum(np.abs(seccion(p, [0.03, 0.18, 0.26], [0.088, 0.104, 0.088], [0.102, 0.116, 0.100], 2.0, -0.004)) - 0.014, entre(p[..., 1], 0.080 + 0.55 * np.clip(p[..., 2] + 0.01, 0, 1) + 0.30 * np.clip(-0.05 - p[..., 2], 0, 1), 0.240)), p[..., 2] - 0.075) - 0.004 + pelo(p)
-        P = [Parte(copa, "piel_gorro"), Parte(frente, "piel_gorro"), Parte(lado, "piel_gorro"), Parte(barb, "correa")]
-    elif nac == "us":
-        borde = lambda p: 0.156 + 0.014 * np.clip(p[..., 2] / 0.14, -1, 1) - 0.012 * np.abs(p[..., 0]) / 0.13
-        cup = lambda p: np.maximum(elipse(p, c, (0.128, 0.126, 0.150)), borde(p) - p[..., 1])
-        ala = lambda p: np.maximum(np.abs(rr(p, 0.86) - 0.133) - 0.014 - 0.014 * np.clip(p[..., 2] / 0.14, 0, 1), np.abs(p[..., 1] - borde(p) + (rr(p, 0.86) - 0.12) * 0.35) - 0.006)
-        P = [Parte(_casco(cup, ala, lambda p: elipse(p, c, (0.114, 0.112, 0.136))), "casco"), Parte(barb, "correa")]
-    elif nac == "uk":
-        # Mk III: hondo, de ala corta, con red
-        borde = lambda p: 0.152 + 0.022 * np.clip(p[..., 2] / 0.14, -1, 1)
-        cup = lambda p: np.maximum(elipse(p, c, (0.129, 0.118, 0.151)), borde(p) - p[..., 1])
-        ala = lambda p: np.maximum(np.abs(rr(p, 0.88) - 0.138) - 0.023, np.abs(p[..., 1] - borde(p) + (rr(p, 0.88) - 0.12) * 0.45) - 0.0065)
-        P = [Parte(_casco(cup, ala, lambda p: elipse(p, c, (0.115, 0.104, 0.137))), "casco"), Parte(barb, "correa")]
-    elif nac == "ru":
-        borde = lambda p: 0.150 + 0.022 * np.clip(p[..., 2] / 0.14, -1, 1)
-        cup = lambda p: np.maximum(elipse(p, (0, 0.165, 0), (0.129, 0.136, 0.152)), borde(p) - p[..., 1])
-        ala = lambda p: np.maximum(np.abs(rr(p, 0.86) - 0.132) - 0.012, np.abs(p[..., 1] - borde(p) + (rr(p, 0.86) - 0.12) * 0.3) - 0.006)
-        P = [Parte(_casco(cup, ala, lambda p: elipse(p, (0, 0.165, 0), (0.115, 0.122, 0.138))), "casco"), Parte(barb, "correa")]
+        # Ushanka: copa, frontal y orejeras mullidas de piel
+        pelo = lambda p: -0.005 * ruido(p, 55) - 0.003 * ruido(p, 120)
+        def rosca(p, yc, alto, gordo):
+            r = np.hypot(p[..., 0] / 0.106, (p[..., 2] + 0.004) / 0.118) * 0.112
+            return np.hypot(np.maximum(np.abs(r - 0.108) - 0.004, 0), np.maximum(np.abs(p[..., 1] - yc) - alto, 0)) - gordo
+        copa = lambda p: np.maximum(elipse(p, (0, 0.215, -0.006), (0.108, 0.106, 0.120)), 0.19 - p[..., 1]) + 0.5 * pelo(p)
+        frente = lambda p: np.maximum(rosca(p, 0.228, 0.022, 0.017), 0.040 - p[..., 2]) + pelo(p)
+        lado = lambda p: np.maximum(rosca(p, 0.190 - 0.10 * np.clip(-p[..., 2], 0, 1), 0.052, 0.013), p[..., 2] - 0.050) + pelo(p)
+        P = [Parte(copa, "piel_gorro"), Parte(frente, "piel_gorro"), Parte(lado, "piel_gorro")]
     else:
-        # Alemán: visera, escalón en las sienes y faldón que se abre hacia la nuca
-        borde = lambda p: 0.166 - 0.068 * paso(0.075, 0.005, p[..., 2])
-        def perfil(p, k):
-            y = p[..., 1]
-            t = np.clip((0.178 - y) / 0.08, 0, 1)
-            abre = 0.030 * t ** 1.6 + 0.0
-            r = rr(p, 0.85)
-            pared = r - (0.128 + abre + k)
-            dom = elipse(p, c, (0.128 + k, 0.125 + k, 0.151 + k))
-            return np.where(y > 0.178, dom, pared * 0.93)
-        cup = lambda p: np.maximum(perfil(p, 0.0), borde(p) - p[..., 1])
-        ala = lambda p: np.maximum(np.maximum(np.abs(p[..., 1] - 0.164 + (rr(p, 0.80) - 0.12) * 0.42) - 0.0055, rr(p, 0.80) - 0.146), 0.030 - p[..., 2])
-        P = [Parte(_casco(cup, ala, lambda p: perfil(p, -0.013)), "casco"), Parte(barb, "correa")]
+        ax, az, alto, y0, falda, lados, delante, detras, gira = CASCOS[nac]
+        cg, sg = np.cos(np.radians(gira)), np.sin(np.radians(gira))
+
+        def recto(p):
+            """Del soldado al casco sin inclinar."""
+            y, z = p[..., 1] - 0.17, p[..., 2]
+            return V(p[..., 0], y * cg - z * sg + 0.17, y * sg + z * cg)
+
+        def largo(q):
+            # El alemán baja en escalón por las sienes hasta cubrir orejas y nuca
+            return falda + (0.050 * paso(0.070, 0.022, q[..., 2]) if nac == "de" else 0.0)
+
+        def cupula(q, k):
+            c = q[..., 2] / np.maximum(np.hypot(q[..., 0], q[..., 2]), 1e-6)
+            vuelo = lados + np.where(c > 0, (delante - lados) * c ** 2, (detras - lados) * c ** 2)
+            t = np.clip((y0 - q[..., 1]) / largo(q), 0, 1)
+            pared = (np.hypot(q[..., 0] / ax, q[..., 2] / az) - 1) * ax - vuelo * t ** 1.7 + k
+            return np.where(q[..., 1] > y0, elipse(q, (0, y0, 0), (ax - k, alto - k, az - k)), pared * 0.93)
+
+        def f(p):
+            q = recto(p)
+            return np.maximum(np.maximum(cupula(q, 0.0), -cupula(q, 0.009)), y0 - largo(q) - q[..., 1])
+        P = [Parte(f, "casco"), Parte(correa, "correa")]
 
     def pinta(L, p, n, reg, pal):
         x, y, z = p.T
-        k = (reg == "casco") * 1.0
-        fuera = k * paso(-0.1, 0.1, np.einsum("ij,ij->i", p - np.array((0, 0.13, 0)), n) * 12)
-        L.tono(k * (1 - fuera), 0.45)
         if gorro == "pilotka":
             m = (z > 0.06) * 1.0
-            d = estrella(x, y - 0.212, 0.016)
+            d = estrella(x, y - 0.232, 0.016)
             L.pinta(dentro(d) * m, pal["rojo"] * 1.12)
             L.linea(trazo(d, 0.0011) * m)
-            L.linea(trazo(x, 0.0011) * (y > 0.232))
-            manchas(L, p, np.ones(len(x)), 1.12, 0.82)
+            L.linea(trazo(x, 0.0011) * (y > 0.252))
             return
         if gorro:
-            g = (reg == "piel_gorro") * 1.0
             # Mechones cortos de piel
-            a = ruido(p * np.array([75, 38, 75]) + 1.5 * ruido(p, 30)[:, None])
-            L.tono(paso(0.62, 0.66, a) * g, 0.76)
-            L.tono(paso(0.70, 0.73, ruido(p * np.array([80, 40, 80]) + 7)) * g, 1.16)
-            m = g * (z > 0.08)
-            d = estrella(x, y - 0.214, 0.025)
+            r = ruido(p * np.array([75, 38, 75]) + 1.5 * ruido(p, 30)[:, None])
+            L.tono(paso(0.66, 0.70, r), 0.80)
+            L.tono(paso(0.72, 0.75, ruido(p * np.array([80, 40, 80]) + 7)), 1.14)
+            m = (z > 0.08) * 1.0
+            d = estrella(x, y - 0.230, 0.022)
             L.pinta(dentro(d) * m, pal["rojo"] * 1.12)
             L.linea(trazo(d, 0.0013) * m)
-            t = (np.arctan2(x, y - 0.214) + np.pi / 5) % (2 * np.pi / 5) - np.pi / 5
+            t = (np.arctan2(x, y - 0.230) + np.pi / 5) % (2 * np.pi / 5) - np.pi / 5
             L.tono(dentro(d) * m * (t > 0), 0.78)
             return
-        L.linea(trazo(np.abs(p[:, 1] - 0.105) - 0.006, 0.0008) * (reg == "correa"))
-        # Lo dibujado en las láminas
-        ancho, atras, delante, alto = {"us": (0.148, -0.167, 0.191, 0.294), "uk": (0.161, -0.183, 0.183, 0.286), "ru": (0.144, -0.167, 0.167, 0.301), "de": (0.155, -0.178, 0.186, 0.293)}[nac]
-        dib = laminas.casco(nac, p, n, borde(p) - 0.012, (-ancho, 0, atras), (ancho, alto, delante))
-        L.c = np.where(fuera[:, None] > 0.5, dib, L.c)
-    return P, pinta, (-0.20, -0.02, -0.21), (0.20, 0.33, 0.21), 1300, 1.25
+        k = reg == "casco"
+        q = recto(p)
+        cen = np.array((0, y0 - 0.02, 0))
+        fuera = k * paso(-0.1, 0.1, np.einsum("ij,ij->i", p - cen, n) * 12)
+        borde = q[:, 1] - y0 + largo(q)
+        L.tono(k * (1 - fuera), 0.42)
+        # Medio tono sobre el ala y canto claro
+        L.tono(fuera * dentro(borde - 0.020 - 0.006 * np.sin(np.arctan2(x, z) * 3 + 1)), 0.84)
+        if nac in ("us", "uk"):
+            # Red de camuflaje: cuadrícula echada sobre la cúpula y algo torcida
+            s = np.arccos(np.clip((q[:, 1] - y0) / alto, 0, 1)) * 0.120 + np.clip(y0 - q[:, 1], 0, 1)
+            r = np.maximum(np.hypot(x, q[:, 2]), 1e-6)
+            g = np.stack([s * x / r, s * q[:, 2] / r], -1)
+            w = np.stack([ruido(p, 26), ruido(p + 5, 26)], -1) - 0.5
+            g = (g @ np.array([[0.77, -0.64], [0.64, 0.77]]) + 0.016 * w) / (0.0235 if nac == "us" else 0.0185)
+            h = np.abs((g + 0.5) % 1 - 0.5).min(-1) * 0.02
+            h2 = np.abs((g + 0.43) % 1 - 0.5).min(-1) * 0.02
+            L.tono(dentro(h2 - 0.0016) * fuera, 0.62)
+            L.pinta(dentro(h - 0.0011) * fuera * (0.95 if nac == "us" else 0.7), pal["red"] if nac == "us" else pal["casco"] * 1.45)
+            L.tono(paso(0.62, 0.65, ruido(p, 30)) * fuera * dentro(0.0011 - h), 0.86)
+        else:
+            L.tono(paso(0.74, 0.76, ruido(p, 60)) * fuera * 0.6, 1.14)
+        if nac == "ru":
+            m = (z > 0.06) * fuera
+            d = estrella(x, y - 0.238, 0.019)
+            L.pinta(dentro(d) * m, pal["rojo"] * 1.12)
+            L.linea(trazo(d, 0.0011) * m)
+        if nac == "de":
+            # Remaches y respiradero
+            for cy, cz in ((0.222, 0.030), (0.212, 0.044), (0.212, -0.085)):
+                d = np.hypot(q[:, 1] - cy, q[:, 2] - cz) - 0.0036
+                L.tono(dentro(d) * fuera, 1.25)
+                L.linea(trazo(d, 0.0008) * fuera)
+        L.linea(trazo(borde - 0.0055, 0.0006) * fuera * 0.8)
+        L.tono(dentro(borde - 0.0050) * fuera, 1.45)
+        L.dibujo = np.maximum(L.dibujo, k * 1.0)
+    return P, pinta, (-0.19, -0.02, -0.19), (0.19, 0.35, 0.20), 1500, 1.35
 
 
 # ---------------------------------------------------------------- Extremidades

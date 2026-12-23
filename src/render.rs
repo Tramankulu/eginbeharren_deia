@@ -28,7 +28,7 @@ const FILES: [&[u8]; 12] = [
     include_bytes!("../assets/texturas/atlas.png"),
     include_bytes!("../assets/texturas/cielo.jpg"),
     include_bytes!("../assets/texturas/soldados.jpg"),
-    include_bytes!("../assets/texturas/armas.jpg"),
+    include_bytes!("../assets/texturas/materiales.png"),
 ];
 
 #[repr(C)]

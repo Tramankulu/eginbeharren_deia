@@ -1,7 +1,7 @@
 //! Soldados: coloca las piezas esculpidas (`tools/figuras.py`) y las armas
 //! (`armas.rs`) en primera persona, en las manos de otros y en el suelo.
 
-use crate::armas::{gun_model, rear_sight, Hold, Motion, BLUED, BRASS, STEEL};
+use crate::armas::{draw_hand, gun_model, rear_sight, Grip, Motion, Shape, BLUED, BRASS, STEEL};
 use crate::geo::*;
 use crate::math::*;
 use crate::sim::{gun, nation as na, GunKind as K};
@@ -9,7 +9,7 @@ use std::f32::consts::PI;
 use std::sync::OnceLock;
 
 pub(crate) struct Piece {
-    /// Posición, normal y sitio en la textura (`soldados.jpg` o `armas.jpg`)
+    /// Posición, normal y sitio en la textura (`soldados.jpg` o `materiales.png`)
     pub v: Vec<(V3, V3, [f32; 2])>,
     pub i: Vec<u16>,
 }
@@ -328,6 +328,8 @@ pub struct Held {
     pub left_axis: V3,
     /// La izquierda sostiene desde abajo (si no, empuña `left_axis`)
     pub cradle: bool,
+    /// Las manos del jugador en primera persona: derecha e izquierda
+    pub hands: [Grip; 2],
 }
 
 const DARK_WOOD: Col = [0.54, 0.42, 0.31, 1.0];
@@ -339,8 +341,9 @@ pub(crate) fn ammo_belt_gun(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held
     let name = def.name;
     let [r, u, f] = ax;
     let at = |x: f32, y: f32, z: f32| base + r * x + u * y + f * z;
+    let fists = |a: V3, b: V3| [Grip { shape: Shape::Fist, at: a, ax: [r, u, f] }, Grip { shape: Shape::Fist, at: b, ax: [-r, u, f] }];
     if def.kind == K::Melee {
-        return Held { tip: base, port: base, right: at(0.0, -0.075, -0.045), right_axis: u, left: at(-0.012, -0.085, -0.040), left_axis: u, cradle: false };
+        return Held { tip: base, port: base, right: at(0.0, -0.075, -0.045), right_axis: u, left: at(-0.012, -0.085, -0.040), left_axis: u, cradle: false, hands: fists(at(0.0, -0.075, -0.045), at(-0.012, -0.085, -0.040)) };
     }
     assert!(def.kind == K::Mounted, "el arma {name} no tiene modelo");
     let part = |g: &mut Geo, prof: &[(f32, f32)], hw: f32, bevel: f32, col: Col| {
@@ -396,7 +399,7 @@ pub(crate) fn ammo_belt_gun(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3]) -> Held
     g.obox(at(0.0, -0.0185, 0.66), ax, [0.0018, 0.0185, 0.005], BLUED);
     g.obox(at(0.0, -0.035, 0.66), ax, [0.011, 0.004, 0.012], STEEL);
     g.set(m::PLAIN);
-    Held { tip: at(0.0, -0.073, 0.82), port: at(0.045, -0.08, 0.05), right: at(0.038, -0.090, -0.19), right_axis: u, left: at(-0.038, -0.090, -0.19), left_axis: u, cradle: false }
+    Held { tip: at(0.0, -0.073, 0.82), port: at(0.045, -0.08, 0.05), right: at(0.038, -0.090, -0.19), right_axis: u, left: at(-0.038, -0.090, -0.19), left_axis: u, cradle: false, hands: fists(at(0.038, -0.090, -0.19), at(-0.038, -0.090, -0.19)) }
 }
 
 pub struct ViewParams {
@@ -422,9 +425,11 @@ pub fn viewmodel(g: &mut Geo, eye: V3, fwd: V3, right: V3, up: V3, v: &ViewParam
     let kind = gun(v.gun).kind;
     let (hip, aim) = match kind {
         K::Mounted => (v3(0.0, -0.10, 0.40), v3(0.0, 0.0, 0.34)),
-        K::Pistol | K::Melee => (v3(0.12, -0.115, 0.46), v3(0.0, 0.0, 0.42)),
+        K::Pistol | K::Melee => (v3(0.105, -0.105, 0.39), v3(0.0, 0.0, 0.40)),
         // Al apuntar, el alza queda pegada al ojo (la mira telescópica, a su distancia)
         K::Sniper => (v3(0.125, -0.118, 0.29), v3(0.0, 0.0, 0.25)),
+        // El alza va sobre el cañón: el cajón no puede quedar detrás del ojo
+        K::Shotgun => (v3(0.125, -0.118, 0.29), v3(0.0, 0.0, 0.30 - rear_sight(v.gun))),
         K::Rocket => (v3(0.125, -0.118, 0.29), v3(0.0, 0.0, 0.17)),
         _ => (v3(0.125, -0.118, 0.29), v3(0.0, 0.0, 0.15 - rear_sight(v.gun))),
     };
@@ -448,10 +453,11 @@ pub fn viewmodel(g: &mut Geo, eye: V3, fwd: V3, right: V3, up: V3, v: &ViewParam
     }
     // Al recargar, el arma sube y se ladea; con el cerrojo, solo un poco
     let mo = &v.motion;
-    let work = if kind == K::Pistol { v3(0.03, -0.015, 0.44) } else if kind == K::Rocket { v3(0.02, -0.10, 0.42) } else { v3(0.085, -0.045, 0.40) };
+    let work = if kind == K::Pistol { v3(0.03, -0.02, 0.39) } else if kind == K::Rocket { v3(0.02, -0.10, 0.42) } else { v3(0.085, -0.045, 0.40) };
     off = off.lerp(work, mo.tilt);
+    off.y += mo.jolt * 0.007;
     yaw -= mo.tilt * 0.30;
-    pitch += mo.tilt * 0.34 + mo.turn * 0.02 * (1.0 - mo.tilt);
+    pitch += mo.jolt * 0.025 + mo.tilt * 0.34 + mo.turn * 0.02 * (1.0 - mo.tilt);
     // Culatazo: el cañón se va a la izquierda y la culata cruza por delante
     yaw -= mk * 1.75;
     pitch -= mk * 0.45;
@@ -468,23 +474,15 @@ pub fn viewmodel(g: &mut Geo, eye: V3, fwd: V3, right: V3, up: V3, v: &ViewParam
     let pistol = matches!(kind, K::Pistol | K::Melee);
     let low = if pistol { 0.10 } else { 0.0 };
     let to_r = eye + right * 0.27 - up * (0.42 + low) - fwd * (0.12 - low);
-    let to_l = eye - right * 0.24 - up * (0.42 + low) + fwd * (0.05 + low);
-    // Con un arma larga, la mano del gatillo queda pegada a la cara: no se ve
-    let near = (pistol || two || v.melee > 0.0 || mo.right_on_bolt && ads < 0.5).then(|| hand(g, nat, held.right, held.right_axis, if pistol { -f + r * 0.30 } else { -f * 0.75 - u * 0.55 + r * 0.45 }, false));
-    // Con el alza en el ojo, el arma tapa también la de apoyo
-    let far = (two || !pistol && ads < 0.5 || pistol && mo.left != Hold::Fore).then(|| {
-        if held.cradle {
-            palm(g, nat, held.left, [r, u, f])
-        } else {
-            hand(g, nat, held.left, held.left_axis, if two { -f * 0.75 - u * 0.55 - r * 0.45 } else { -f * 0.35 - u * 0.55 - r * 0.80 }, true)
+    // Si la mano izquierda sube a un cargador de arriba, el codo se abre y no tapa el arma
+    let open = ((held.hands[1].at - eye).dot(up) + 0.16).clamp(0.0, 0.12) * 4.0;
+    let to_l = eye - right * (0.24 + open) - up * (0.42 + low) + fwd * (0.05 + low);
+    // Con el alza en el ojo, el arma tapa las manos
+    if ads < 0.5 || pistol || two {
+        draw_hand(g, nat, &held.hands[0], to_r);
+        if !pistol || !mo.left.resting() {
+            draw_hand(g, nat, &held.hands[1], to_l);
         }
-    });
-    // Antebrazos hasta fuera del encuadre
-    for (w, to) in near.map(|w| (w, to_r)).into_iter().chain(far.map(|w| (w, to_l))) {
-        let d = (to - w).norm();
-        let ax = swing([right, up, fwd], -d);
-        let s = if pistol { 0.78 } else if kind == K::Rocket { 1.5 } else { 1.1 };
-        limb(g, nat, ARM, w + d * ((0.25 + ELBOW) * s), ax, ax, ELBOW, 1.0, s, false);
     }
     held
 }

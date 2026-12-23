@@ -286,6 +286,18 @@ void main() {
         c += vec3(0.30, 0.33, 0.40) * smoothstep(0.66, 0.72, rim) * 0.35 * k;
     }
 
+    // Aceros y maderas de las armas: reflejo del cielo en el lomo y un brillo
+    // alargado, como en las láminas (las primeras franjas de materiales.png)
+    if (mat > 18.5) {
+        float k = nrm.w < 0.1406 ? 1.0 : nrm.w < 0.1875 ? 0.0 : nrm.w < 0.375 ? 0.22 : 0.0;
+        vec3 h = normalize(SunDir - vd);
+        // A la sombra también se lee el volumen: medio tono hacia el cielo
+        float side = dot(n, normalize(vec3(-SunDir.z * 0.4, 0.8, SunDir.x * 0.4) - vd * 0.6));
+        c *= mix(0.80 + 0.34 * smoothstep(0.30, 0.42, side) + 0.16 * smoothstep(0.72, 0.80, side), 1.0, direct * 0.7);
+        c += vec3(0.42, 0.43, 0.46) * smoothstep(0.86, 0.96, side) * 0.34 * k;
+        c += vec3(0.90, 0.85, 0.75) * smoothstep(0.93, 0.965, dot(n, h)) * 0.30 * k * (0.25 + 0.75 * direct);
+    }
+
     // ---- Perspectiva aérea: polvo y calima ----
     float fog = 1.0 - exp(-pow(d * 0.0046, 1.25));
     vec3 haze = mix(vec3(0.74, 0.80, 0.88), vec3(0.95, 0.86, 0.72), pow(max(dot(vd, SunDir), 0.0), 3.0) * 0.6);

@@ -354,7 +354,7 @@ def parche_us():
     return p, n, uv, np.zeros(len(p), int), t.astype(np.uint32), [cv2.resize(H, (150, 124), interpolation=cv2.INTER_AREA)]
 
 
-# ---------------------------------------------------------------- Cara y cascos
+# ---------------------------------------------------------------- Espalda y piel
 def muestra(img, x, y, k=4):
     H = hoja(img, k)
     # remap no admite filas de más de 32767 puntos
@@ -370,72 +370,5 @@ def espalda(nac, p):
     return entona(nac, muestra(nac, x, v.px(p[:, 1]))), 1.0
 
 
-OVALO = np.array([(775, 98), (775, 126), (780, 140), (789, 155), (799, 166), (811, 171), (823, 166), (832, 155), (840, 140), (845, 126), (846, 98), (811, 91)], np.float32)
-_ov = np.zeros((800, 800), np.uint8)
-cv2.fillPoly(_ov, [np.round((OVALO - [740, 60]) * 5).astype(np.int32)], 255)
-_ov = cv2.GaussianBlur(_ov, (0, 0), 5).astype(np.float32) / 255
-
-
-def cara(p, n):
-    """Retrato de frente sobre la cabeza: color y opacidad en cada punto."""
-    x = 811 - p[:, 0] / 0.00158
-    y = 115 + (0.1385 - p[:, 1]) / 0.00136
-    m = _ov[np.clip((y - 60) * 5, 0, 799).astype(int), np.clip((x - 740) * 5, 0, 799).astype(int)]
-    return muestra("ru", x, y), m * np.clip((n[:, 2] - 0.10) / 0.12, 0, 1) * (p[:, 2] > 0)
-
-
 def piel():
     return np.median(hoja("ru")[130 * 4:145 * 4, 778 * 4:795 * 4].reshape(-1, 3), 0)
-
-
-# Cada vista: hoja, silueta de arriba y borde de abajo (polilíneas en píxeles) y
-# dónde caen los extremos del casco; `s` es el sentido del eje horizontal
-CASCOS = {
-    "us": dict(
-        delante=("casco_us", [(414, 100), (418, 85), (425, 60), (440, 38), (460, 24), (483, 20), (506, 24), (526, 38), (541, 60), (548, 85), (552, 100)], [(414, 113), (430, 107), (460, 101), (483, 100), (506, 101), (536, 107), (552, 113)], -1),
-        lado=("casco_us", [(12, 108), (22, 90), (28, 62), (45, 30), (75, 11), (115, 5), (155, 13), (185, 35), (200, 58), (208, 85), (218, 98)], [(12, 117), (40, 122), (70, 119), (110, 109), (150, 96), (185, 91), (205, 94), (218, 102)], 1),
-        detras=("casco_us", [(679, 108), (686, 90), (690, 65), (705, 40), (728, 25), (753, 20), (780, 25), (803, 40), (816, 65), (822, 90), (827, 108)], [(679, 115), (700, 116), (753, 118), (805, 116), (827, 115)], 1)),
-    "ru": dict(
-        delante=("ru", [(731, 135), (742, 105), (752, 75), (770, 50), (790, 38), (810, 35), (832, 40), (852, 55), (868, 80), (876, 108), (884, 135)], [(731, 140), (745, 115), (765, 99), (790, 89), (810, 86), (832, 88), (852, 97), (872, 115), (884, 140)], -1),
-        lado=("cascos", [(243, 126), (252, 105), (260, 70), (275, 42), (300, 26), (330, 22), (360, 28), (385, 50), (400, 80), (408, 98), (417, 110)], [(243, 131), (270, 131), (300, 122), (330, 107), (360, 100), (385, 102), (405, 110), (417, 116)], 1),
-        detras=("cascos", [(444, 115), (455, 85), (465, 58), (480, 38), (500, 28), (520, 25), (542, 29), (562, 42), (578, 65), (588, 90), (598, 108)], [(444, 119), (470, 128), (520, 131), (570, 126), (598, 113)], 1)),
-    "de": dict(
-        delante=None,
-        lado=("de", [(664, 180), (680, 150), (692, 105), (705, 65), (735, 32), (775, 19), (820, 20), (860, 40), (888, 75), (902, 110), (930, 146)], [(664, 191), (700, 196), (740, 185), (780, 162), (815, 143), (850, 133), (890, 137), (930, 153)], 1),
-        detras=("cascos", [(8, 130), (18, 105), (25, 75), (35, 50), (55, 35), (97, 28), (138, 35), (158, 50), (168, 75), (175, 105), (185, 130)], [(8, 136), (40, 144), (97, 149), (150, 146), (185, 137)], 1)),
-    "uk": dict(
-        delante=None,
-        lado=("cascos", [(649, 125), (660, 100), (668, 65), (690, 38), (720, 24), (745, 22), (775, 30), (800, 52), (812, 75), (822, 92), (829, 100)], [(649, 131), (680, 131), (710, 124), (745, 112), (775, 100), (805, 95), (829, 103)], 1),
-        detras=("cascos", [(842, 130), (853, 100), (862, 70), (880, 45), (900, 35), (918, 33), (940, 38), (962, 52), (980, 75), (992, 100), (1003, 118)], [(842, 136), (880, 144), (920, 146), (970, 138), (1003, 122)], 1)),
-}
-
-
-def casco(nac, p, n, borde, lo, hi):
-    """Color del casco dibujado; `borde` es la altura del ala bajo cada punto y
-    lo, hi la caja del casco."""
-    v = CASCOS[nac]
-    az = np.arctan2(p[:, 0], p[:, 2])
-    cx, cz = (lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2
-    rx, rz = (hi[0] - lo[0]) / 2, (hi[2] - lo[2]) / 2
-    lat = np.clip((p[:, 1] - borde) / (hi[1] - borde), 0, 1)  # 0 en el ala, 1 en la coronilla
-    r = np.hypot((p[:, 0] - cx) / rx, (p[:, 2] - cz) / rz)
-    sal = np.zeros((len(p), 3), np.float32)
-
-    def pon(m, vista, h):
-        img, sup, inf, s = vista
-        a, b = np.array(sup, float), np.array(inf, float)
-        u = (a[0, 0] + a[-1, 0]) / 2 + np.clip(h * s, -0.985, 0.985) * (a[-1, 0] - a[0, 0]) / 2
-        # A media altura las líneas del dibujo ya suben por la cúpula
-        t = np.clip(1 - np.sqrt(np.clip(1 - np.clip(r, 0, 1) ** 2, 0, 1)) * 0 - lat, 0.03, 0.97)
-        y0, y1 = np.interp(u, a[:, 0], a[:, 1]), np.interp(u, b[:, 0], b[:, 1])
-        techo = a[:, 1].min()
-        # Altura real salvo que se salga de la silueta
-        y = np.clip(techo + t * (y1 - techo), y0 + 2.5, y1 - 1.5)
-        c = muestra(img, u, y)
-        sal[m] = c[m]
-
-    f, d = np.abs(az) < 0.75, np.abs(az) > 2.4
-    pon(f, v["delante"] or v["detras"], (p[:, 0] - cx) / rx * (1 if v["delante"] else 1))
-    pon(d, v["detras"], (p[:, 0] - cx) / rx)
-    pon(~f & ~d, v["lado"], (p[:, 2] - cz) / rz)
-    return sal
