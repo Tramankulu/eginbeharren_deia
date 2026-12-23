@@ -87,8 +87,8 @@ uniform sampler2D Weapon;
 uniform vec3 SunDir;
 uniform vec3 CamPos;
 uniform float Time;
-// Hora: 0, tarde; 1, amanecer
-uniform float Dawn;
+// Amanecer, invierno y nieve posada (esta, solo en el escenario)
+uniform vec3 Mood;
 uniform mat4 SunProj;
 
 float hash(vec3 p) {
@@ -116,7 +116,8 @@ vec3 sky(vec3 d) {
     float s = max(dot(d, SunDir), 0.0);
     // Al amanecer: rosa por el horizonte, malva arriba
     float l = dot(c, vec3(0.35, 0.45, 0.20));
-    c = mix(c, mix(l * vec3(1.32, 0.90, 0.72) + vec3(0.06, 0.02, 0.0), l * vec3(0.78, 0.74, 1.04), smoothstep(0.0, 0.62, h + 0.25 * (1.0 - s))), Dawn * 0.88);
+    c = mix(c, mix(l * vec3(1.32, 0.90, 0.72) + vec3(0.06, 0.02, 0.0), l * vec3(0.78, 0.74, 1.04), smoothstep(0.0, 0.62, h + 0.25 * (1.0 - s))), Mood.x * 0.88);
+    c = mix(c, vec3(0.30, 0.33, 0.36) + l * vec3(0.52, 0.55, 0.60), Mood.y * 0.9);
     return c + vec3(1.0, 0.85, 0.6) * (pow(s, 40.0) * 0.12 + pow(s, 900.0) * 0.8);
 }
 
@@ -263,15 +264,23 @@ void main() {
         return;
     }
 
+    // Nieve en lo que mira hacia arriba, menos bajo techo
+    if (Mood.z > 0.5 && mat > 1.5 && mat < 14.5) {
+        float up = mat > 13.5 ? n.y * 0.8 : n.y;
+        float lay = smoothstep(0.46, 0.54, up + (noise(p * 2.3) - 0.5) * 0.35) * smoothstep(0.50, 0.58, ao + (noise(p * 1.1) - 0.5) * 0.15);
+        base = mix(base, vec3(0.93, 0.95, 0.99), lay);
+    }
+
     // ---- Luz de ilustración: sol dorado, sombra azul violácea ----
     float ndl = dot(n, SunDir);
     if (mat > 13.5 && mat < 14.5) ndl = ndl * 0.6 + 0.35;
     float band = smoothstep(0.02, 0.14, ndl) * (0.80 + 0.20 * smoothstep(0.35, 0.5, ndl));
     float direct = band * (mat > 17.5 ? color.r : mat > 16.5 ? 1.0 : nrm.w);
     if (direct > 0.0) direct *= shadow(p, n);
-    vec3 sun = mix(vec3(1.12, 1.02, 0.89), vec3(1.20, 0.90, 0.70), Dawn);
+    vec3 sun = mix(vec3(1.12, 1.02, 0.89), vec3(1.20, 0.90, 0.70), Mood.x);
+    sun = mix(sun, vec3(1.04, 1.04, 1.06), Mood.y);
     vec3 shade = mix(vec3(0.50, 0.46, 0.50), vec3(0.56, 0.56, 0.67), 0.5 + 0.5 * n.y);
-    shade *= mix(vec3(1.0), vec3(0.92, 0.88, 1.08), Dawn);
+    shade *= mix(vec3(1.0), vec3(0.92, 0.88, 1.08), Mood.x) * mix(vec3(1.0), vec3(1.10, 1.18, 1.22), Mood.y);
     // Los soldados se leen bien también a la sombra
     if (mat > 17.5) {
         shade *= 1.38;
@@ -307,7 +316,9 @@ void main() {
     // ---- Perspectiva aérea: polvo y calima ----
     float fog = 1.0 - exp(-pow(d * 0.0046, 1.25));
     vec3 haze = mix(vec3(0.74, 0.80, 0.88), vec3(0.95, 0.86, 0.72), pow(max(dot(vd, SunDir), 0.0), 3.0) * 0.6);
-    haze = mix(haze, mix(vec3(0.72, 0.64, 0.76), vec3(1.0, 0.76, 0.58), pow(max(dot(vd, SunDir), 0.0), 2.0)), Dawn);
+    haze = mix(haze, mix(vec3(0.72, 0.64, 0.76), vec3(1.0, 0.76, 0.58), pow(max(dot(vd, SunDir), 0.0), 2.0)), Mood.x);
+    haze = mix(haze, vec3(0.74, 0.79, 0.85), Mood.y);
+    fog *= 1.0 + 0.7 * Mood.y;
     c = mix(c, haze, clamp(fog, 0.0, 0.82));
     // De lejos la tinta se desvanece
     gl_FragColor = vec4(c, mix(id, 0.5, smoothstep(8.0, 95.0, d) * 0.9));

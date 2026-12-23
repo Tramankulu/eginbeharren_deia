@@ -26,7 +26,7 @@ fn walk(w: &World, a: V3, b: V3, secs: f32) -> V3 {
 
 #[test]
 fn se_sube_al_primer_piso_sin_saltar() {
-    for (w, floors) in [(World::village(), 6), (World::farm(), 4), (World::tunis(), 20), (World::sainte_mere(), 8)] {
+    for (w, floors) in [(World::village(), 6), (World::farm(), 4), (World::tunis(), 20), (World::sainte_mere(), 8), (World::station(), 14)] {
         let up: Vec<V3> = w.waypoints.iter().copied().filter(|p| p.y > 2.5).collect();
         assert!(up.len() >= floors, "faltan puntos en los primeros pisos: {}", up.len());
         let start = w.allied_spawns[6];
@@ -52,7 +52,7 @@ fn se_sale_del_canal_andando() {
 
 #[test]
 fn todas_las_salidas_llegan_a_los_objetivos() {
-    for w in [World::village(), World::farm(), World::tunis(), World::sainte_mere()] {
+    for w in [World::village(), World::farm(), World::tunis(), World::sainte_mere(), World::station()] {
         for s in w.allied_spawns.iter().chain(&w.axis_spawns) {
             assert!(w.body_free(*s, 0.4, 1.8), "salida tapada: {s:?}");
             for goal in w.bomb_sites.into_iter().chain(w.flag_bases) {
@@ -140,6 +140,21 @@ fn todos_los_modos_en_todos_los_mapas() {
             assert!(kills >= 5, "{} {mode:?}: solo {kills} bajas en dos minutos", MAPS[map as usize]);
         }
     }
+}
+
+/// Las vías se cruzan por arriba, por abajo y por dentro de los vagones; y allí
+/// los Aliados son soviéticos, elija lo que elija el anfitrión.
+#[test]
+fn se_cruzan_las_vias() {
+    let w = World::station();
+    for mid in [v3(-27.0, 4.6, 0.0), v3(27.0, 4.6, 0.0), v3(0.0, deia::tunez::DEN_Y, 0.0), v3(0.0, 1.0, 0.0), v3(-34.0, 1.0, 0.0)] {
+        for (a, b) in [(v3(-8.0, 0.0, -24.0), mid), (mid, v3(8.0, 0.0, 24.0))] {
+            let end = walk(&w, a, b, 90.0);
+            assert!(end.dist(b) < 1.0, "de {a:?} a {b:?} se queda en {end:?}");
+        }
+    }
+    let s = Server::bind(ServerConfig { port: 0, maps: vec![STATION], allied_nation: nation::US, ..Default::default() }).unwrap();
+    assert_eq!(s.nation_of(ALLIES), nation::RU);
 }
 
 /// De la calle se baja al patio excavado y se sale por el otro túnel.

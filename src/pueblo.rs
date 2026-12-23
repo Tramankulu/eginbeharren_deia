@@ -2,6 +2,7 @@
 //! árboles y suelo. Se construye una vez al arrancar y va a la tarjeta gráfica.
 
 use crate::geo::*;
+use crate::estacion;
 use crate::granja;
 use crate::sainte_mere;
 use crate::tunez;
@@ -74,7 +75,8 @@ pub fn build(w: &World, skip: &[&str]) -> Vec<(Aabb, Geo)> {
     let boxes = w
         .blocks
         .iter()
-        .filter(|b| !b.hidden || matches!(b.mat, Mat::Roof))
+        // El techo de los vagones también: dentro no se posa la nieve
+        .filter(|b| !b.hidden || matches!(b.mat, Mat::Roof) || w.map_id == STATION && b.mat == Mat::Wood && b.b.min.y > 3.0)
         .map(|b| b.b)
         .chain(w.props.iter().filter_map(|p| match p {
             Prop::House(h) if h.kind == Kind::Backdrop => Some(Aabb::new(v3(h.x0, 0.0, h.z0), v3(h.x1, h.eaves(), h.z1))),
@@ -106,7 +108,7 @@ pub fn build(w: &World, skip: &[&str]) -> Vec<(Aabb, Geo)> {
                 g.card(*c + *n * 0.07, r * (w * 0.5), V3::UP * (w * k * 0.5), *n, uv, WHITE);
             }
             Prop::Lamp(p) => lamp(&mut g, *p),
-            Prop::Tree { pos, size } => tree(&mut g, *pos, *size, &mut rng),
+            Prop::Tree { pos, size } => tree(&mut g, *pos, *size, w.map_id == STATION, &mut rng),
             Prop::Sandbags(b) => sandbags(&mut g, b, &mut rng),
             Prop::Hay(pos) => {
                 g.set(m::HAY);
@@ -135,6 +137,25 @@ pub fn build(w: &World, skip: &[&str]) -> Vec<(Aabb, Geo)> {
             }
             Prop::Chute { c, out, r, green } => chute(&mut g, *c, *out, *r, *green),
             Prop::Glider { c, dir } => glider(&mut g, *c, *dir),
+            Prop::Car { c, kind } => car(&mut g, *c, *kind),
+            Prop::Rails { x0, x1, z } => {
+                let mut x = *x0;
+                while x < *x1 {
+                    g.set(m::WOOD).aabb(&Aabb::new(v3(x, 0.0, z - 1.25), v3(x + 0.24, 0.07, z + 1.25)), shade([0.62, 0.52, 0.44, 1.0], rng.range(0.85, 1.1)));
+                    x += 0.78;
+                }
+                for s in [-0.75f32, 0.75] {
+                    g.set(m::METAL).aabb(&Aabb::new(v3(*x0, 0.07, z + s - 0.04), v3(*x1, 0.2, z + s + 0.04)), [0.40, 0.36, 0.35, 1.0]);
+                }
+            }
+            Prop::WaterTower(c) => {
+                g.set(m::STONE).cylinder(*c, *c + V3::UP * 7.0, 1.75, 1.5, 18, WHITE, false);
+                g.set(m::WOOD).cylinder(*c + V3::UP * 6.9, *c + V3::UP * 10.4, 2.35, 2.35, 18, [0.80, 0.66, 0.54, 1.0], true);
+                for y in [7.5f32, 9.7] {
+                    g.set(m::METAL).cylinder(*c + V3::UP * y, *c + V3::UP * (y + 0.16), 2.41, 2.41, 18, [0.30, 0.29, 0.31, 1.0], false);
+                }
+                g.set(m::ROOF).cylinder(*c + V3::UP * 10.35, *c + V3::UP * 11.7, 2.75, 0.1, 18, WHITE, true);
+            }
             Prop::Pump(p) => {
                 let iron = [0.20, 0.30, 0.27, 1.0];
                 g.set(m::METAL).cylinder(*p, *p + V3::UP * 1.25, 0.15, 0.12, 12, iron, true);
@@ -193,6 +214,17 @@ fn side_of(n: V3) -> V3 {
 fn ground_mix(w: &World, x: f32, z: f32) -> (f32, f32) {
     if w.map_id == FARM {
         return farm_mix(w, x, z);
+    }
+    if w.map_id == STATION {
+        // Nieve pisada: asoma la tierra junto a las vías, en las puertas y bajo techo
+        let n = noise2(x * 0.2 + 5.0, z * 0.2) - 0.5;
+        let track = estacion::TRACKS.iter().map(|t| (z - t).abs()).fold(f32::MAX, f32::min);
+        let [x0, x1, z0, z1] = estacion::HALL;
+        let q = z.abs();
+        let hall = if x > x0 && x < x1 && q > -z1 && q < -z0 { 0.45 } else { 0.0 };
+        let indoors = w.props.iter().any(|p| matches!(p, Prop::House(h) if x > h.x0 && x < h.x1 && z > h.z0 && z < h.z1));
+        let snow = if indoors { 0.0 } else { (0.95 + 1.3 * n - hall - 0.35 * (1.5 - track).clamp(0.0, 1.0)).clamp(0.0, 1.0) };
+        return ((if hall > 0.0 || indoors { 0.9 } else { 0.5 + n }) * (1.0 - snow), snow);
     }
     if w.map_id == MERE {
         let edge = |[x0, x1, z0, z1]: [f32; 4]| (x - x0).min(x1 - x).min(z - z0).min(z1 - z);
@@ -327,7 +359,7 @@ fn ground(g: &mut Geo, w: &World) {
     g.set(m::GROUND);
     let id = 0.42;
     let half = 76i32;
-    if w.map_id == TUNIS {
+    if matches!(w.map_id, TUNIS | STATION) {
         dug_ground(g, w, half);
         return;
     }
@@ -364,8 +396,8 @@ fn dug_ground(g: &mut Geo, w: &World, half: i32) {
         for j in z0..=z1 {
             for i in x0..=x1 {
                 let (x, z) = (i as f32, j as f32);
-                let c = if y < 0.0 { 0.0 } else { ground_mix(w, x, z).0 };
-                g.push(v3(x, y, z), V3::UP, [c, 0.0, 0.92 + 0.16 * noise2(x * 0.2, z * 0.2), 0.42]);
+                let (c, gr) = if y < 0.0 { (0.0, 0.0) } else { ground_mix(w, x, z) };
+                g.push(v3(x, y, z), V3::UP, [c, gr, 0.92 + 0.16 * noise2(x * 0.2, z * 0.2), 0.42]);
             }
         }
         for j in z0..z1 {
@@ -381,6 +413,144 @@ fn dug_ground(g: &mut Geo, w: &World, half: i32) {
     sheet(-half, half, -half, half, 0.0);
     for p in &w.pits {
         sheet(p.min.x as i32, p.max.x as i32, p.min.z as i32, p.max.z as i32, p.min.y);
+    }
+}
+
+/// Vagones y locomotora, a lo largo de X.
+fn car(g: &mut Geo, c: V3, kind: Car) {
+    let l = kind.len() * 0.5;
+    let h = estacion::HALF;
+    let (iron, dark) = ([0.27, 0.26, 0.28, 1.0], [0.16, 0.15, 0.17, 1.0]);
+    let bx = |g: &mut Geo, a: (f32, f32, f32), b: (f32, f32, f32), col: Col| g.aabb(&Aabb::new(c + v3(a.0, a.1, a.2), c + v3(b.0, b.1, b.2)), col);
+    let wheel = |g: &mut Geo, x: f32, r: f32| {
+        for s in [-1.0f32, 1.0] {
+            let (a, b) = (c + v3(x, r + 0.18, s * 0.68), c + v3(x, r + 0.18, s * 0.84));
+            g.set(m::METAL).cylinder(a, b, r, r, 18, iron, true);
+            g.cylinder(b, b + V3::Z * (s * 0.05), r * 0.3, r * 0.22, 10, dark, true);
+        }
+    };
+    // Bastidor: tapa la vista por debajo, igual que la colisión
+    g.set(m::METAL);
+    bx(g, (-l, 0.72, -h + 0.1), (l, 0.98, h - 0.1), iron);
+    bx(g, (-l + 0.3, 0.05, -0.6), (l - 0.3, 0.75, 0.6), dark);
+    for s in [-1.0f32, 1.0] {
+        for z in [-0.75f32, 0.75] {
+            g.set(m::METAL).cylinder(c + v3(s * l, 0.85, z), c + v3(s * (l + 0.28), 0.85, z), 0.06, 0.17, 10, iron, true);
+        }
+    }
+    let red = shade([0.82, 0.46, 0.36, 1.0], 0.9 + 0.25 * hash3(c));
+    match kind {
+        Car::Closed | Car::Open => {
+            for x in [-l + 1.3, -l + 2.7, l - 2.7, l - 1.3] {
+                wheel(g, x, 0.38);
+            }
+            g.set(m::WOOD);
+            bx(g, (-l, 0.95, -h), (l, 1.0, h), red);
+            bx(g, (-l, 3.3, -h), (l, 3.42, h), red);
+            // Techo abombado
+            for (k, w) in [(0.0f32, 1.48f32), (0.09, 1.15), (0.17, 0.7)] {
+                bx(g, (-l - 0.08, 3.4 + k, -w), (l + 0.08, 3.5 + k, w), shade(red, 0.75));
+            }
+            let door = if kind == Car::Open { 1.2 } else { 0.0 };
+            if kind == Car::Open {
+                // Suelo de tablas de color liso: es el material en el que no se posa la nieve. Algo más alto que la caja, que se comba
+                g.set(m::PLAIN);
+                for k in 0..15 {
+                    let (x0, x1) = (lerp(-l + 0.12, l - 0.12, k as f32 / 15.0), lerp(-l + 0.12, l - 0.12, (k + 1) as f32 / 15.0));
+                    bx(g, (x0, 1.0, -h + 0.13), (x1, 1.045, h - 0.13), shade([0.47, 0.33, 0.25, 1.0], 0.88 + 0.24 * hash3(v3(c.x, k as f32, c.z))));
+                }
+                g.set(m::WOOD);
+            }
+            for s in [-1.0f32, 1.0] {
+                bx(g, (s * l - 0.06 * (1.0 + s), 1.0, -h), (s * l + 0.06 * (1.0 - s), 3.3, h), red);
+                let z = |out: f32| s * (h - 0.12 + out);
+                // Costados de tablas, con listones de refuerzo
+                let mut x = -l;
+                while x < l - 0.01 {
+                    let e = (x + 0.49).min(l);
+                    if e <= -door || x >= door || door == 0.0 {
+                        bx(g, (x.max(if x < 0.0 { -l } else { door }), 1.0, z(0.0)), (if x < 0.0 && door > 0.0 { e.min(-door) } else { e }, 3.3, z(0.12)), shade(red, 0.88 + 0.22 * hash3(v3(c.x + x, s, c.z))));
+                    } else if x < -door {
+                        bx(g, (x, 1.0, z(0.0)), (-door, 3.3, z(0.12)), red);
+                    } else if e > door {
+                        bx(g, (door, 1.0, z(0.0)), (e, 3.3, z(0.12)), red);
+                    }
+                    x += 0.49;
+                }
+                for q in [-l + 0.08, -l * 0.55, l * 0.55, l - 0.08] {
+                    bx(g, (q - 0.07, 1.0, z(0.12)), (q + 0.07, 3.3, z(0.18)), shade(red, 0.62));
+                }
+                // Hoja de la puerta: cerrada, o corrida a un lado
+                let dx = if door > 0.0 { 2.45 } else { 0.0 };
+                bx(g, (dx - 1.2, 1.05, z(0.12)), (dx + 1.2, 3.25, z(0.2)), shade(red, 0.84));
+                for y in [1.15f32, 2.1, 3.05] {
+                    bx(g, (dx - 1.2, y, z(0.2)), (dx + 1.2, y + 0.11, z(0.24)), shade(red, 0.6));
+                }
+                g.set(m::METAL);
+                bx(g, (-1.4, 3.3, z(0.12)), (3.8, 3.36, z(0.26)), iron);
+                g.set(m::WOOD);
+            }
+        }
+        Car::Flat => {
+            for x in [-l + 1.2, l - 1.2] {
+                wheel(g, x, 0.38);
+            }
+            g.set(m::WOOD);
+            bx(g, (-l, 0.95, -h), (l, 1.0, h), [0.78, 0.68, 0.58, 1.0]);
+            for x in [-l + 0.2, -1.6, 1.6, l - 0.2] {
+                for s in [-1.0f32, 1.0] {
+                    bx(g, (x - 0.06, 0.8, s * h - 0.05), (x + 0.06, 1.35, s * h + 0.05), [0.6, 0.5, 0.42, 1.0]);
+                }
+            }
+        }
+        Car::Tank => {
+            for x in [-l + 1.3, -l + 2.7, l - 2.7, l - 1.3] {
+                wheel(g, x, 0.38);
+            }
+            let green = [0.34, 0.38, 0.32, 1.0];
+            g.set(m::METAL).cylinder(c + v3(-l + 0.55, 2.15, 0.0), c + v3(l - 0.55, 2.15, 0.0), 1.18, 1.18, 24, green, true);
+            g.cylinder(c + V3::UP * 3.2, c + V3::UP * 3.65, 0.42, 0.42, 14, green, true);
+            for x in [-l + 1.4, 0.0, l - 1.4] {
+                g.cylinder(c + v3(x - 0.06, 2.15, 0.0), c + v3(x + 0.06, 2.15, 0.0), 1.22, 1.22, 24, iron, false);
+            }
+        }
+        Car::Engine(d) => {
+            // `f` va de la chimenea (0) a la cabina
+            let x = |f: f32| (-l + f) * d;
+            let span = |a: f32, b: f32| (x(a).min(x(b)), x(a).max(x(b)));
+            for f in [3.6f32, 5.4, 7.2] {
+                wheel(g, x(f), 0.68);
+            }
+            wheel(g, x(1.5), 0.38);
+            wheel(g, x(10.6), 0.45);
+            g.set(m::METAL);
+            let (a, b) = span(0.2, 9.4);
+            bx(g, (a, 1.25, -h), (b, 1.34, h), iron);
+            for s in [-1.0f32, 1.0] {
+                g.obox(c + v3(x(5.4), 0.86, s * 1.02), IDENT, [2.1, 0.07, 0.04], [0.62, 0.60, 0.60, 1.0]);
+                g.cylinder(c + v3(x(0.9), 0.95, s * 1.08), c + v3(x(2.3), 0.95, s * 1.08), 0.3, 0.3, 14, iron, true);
+            }
+            let boiler = [0.21, 0.23, 0.24, 1.0];
+            let p = |f: f32, y: f32| c + v3(x(f), y, 0.0);
+            g.cylinder(p(0.4, 2.25), p(9.3, 2.25), 0.95, 0.95, 24, boiler, true);
+            g.cylinder(p(0.22, 2.25), p(0.42, 2.25), 0.78, 0.9, 24, dark, true);
+            for f in [1.9f32, 3.8, 5.7, 7.6] {
+                g.cylinder(p(f, 2.25), p(f + 0.1, 2.25), 0.98, 0.98, 24, iron, false);
+            }
+            for (f, r, y) in [(1.1f32, 0.3f32, 4.1f32), (3.4, 0.36, 3.55), (6.2, 0.4, 3.6)] {
+                g.cylinder(p(f, 3.0), p(f, y), r, if f < 2.0 { r * 1.25 } else { r * 0.8 }, 16, boiler, true);
+            }
+            g.set(m::PLAIN).cylinder(p(0.05, 3.35), p(0.4, 3.35), 0.24, 0.24, 14, [0.92, 0.88, 0.70, 1.0], true);
+            g.set(m::METAL);
+            let (a, b) = span(9.1, 12.5);
+            bx(g, (a, 1.3, -h), (b, 3.75, h), boiler);
+            bx(g, (a - 0.2, 3.75, -h - 0.12), (b + 0.2, 3.9, h + 0.12), dark);
+            let (a, b) = span(10.0, 11.3);
+            bx(g, (a, 2.5, -h - 0.03), (b, 3.3, h + 0.03), [0.12, 0.13, 0.17, 1.0]);
+            // Topes rojos
+            let (a, b) = span(0.0, 0.2);
+            bx(g, (a, 0.55, -h), (b, 1.25, h), [0.62, 0.20, 0.16, 1.0]);
+        }
     }
 }
 
@@ -665,7 +835,7 @@ fn house(g: &mut Geo, w: &World, h: &House, rng: &mut Rng) {
                     let broken = rng.chance(0.3) as usize;
                     g.card(h.at(side, q, mid, 0.012), r * hw, V3::UP * hh, n, WINDOW[broken], WHITE);
                 }
-                if h.kind == Kind::Ruin || rng.chance(0.12) {
+                if h.kind == Kind::Ruin || w.map_id == STATION || rng.chance(0.12) {
                     continue;
                 }
                 for s in [-1.0f32, 1.0] {
@@ -682,7 +852,7 @@ fn house(g: &mut Geo, w: &World, h: &House, rng: &mut Rng) {
             }
         }
         // Hiedra
-        if !backdrop && rng.chance(0.28) {
+        if !backdrop && w.map_id != STATION && rng.chance(0.28) {
             let q0 = if rng.chance(0.5) { lo + 0.9 } else { hi - 0.9 };
             let top = rng.range(2.5, eaves * 0.8);
             g.set(m::CARD);
@@ -967,7 +1137,7 @@ fn lamp(g: &mut Geo, p: V3) {
     g.set(m::METAL).cylinder(p + V3::UP * 3.9, p + V3::UP * 4.2, 0.25, 0.04, 6, iron, false);
 }
 
-fn tree(g: &mut Geo, pos: V3, size: f32, rng: &mut Rng) {
+fn tree(g: &mut Geo, pos: V3, size: f32, bare: bool, rng: &mut Rng) {
     let bark = [0.62, 0.56, 0.52, 1.0];
     g.set(m::WOOD);
     let id = g.id;
@@ -983,6 +1153,19 @@ fn tree(g: &mut Geo, pos: V3, size: f32, rng: &mut Rng) {
     for k in 0..6 {
         let a = k as f32 * 1.05 + rng.f();
         limb(g, mid, center + v3(a.cos() * 1.7, rng.range(-0.8, 1.0), a.sin() * 1.7) * size, 0.13, 0.03);
+    }
+    if bare {
+        // Pelado: cada rama se abre en otras más finas
+        for k in 0..6 {
+            let a = k as f32 * 1.05 + rng.f();
+            let from = mid.lerp(center, rng.range(0.35, 0.8));
+            let tip = center + v3(a.cos() * 2.0, rng.range(0.2, 2.2), a.sin() * 2.0) * size;
+            limb(g, from, tip, 0.07, 0.02);
+            for _ in 0..3 {
+                limb(g, from.lerp(tip, rng.range(0.4, 0.8)), tip + rng.dir() * (1.1 * size), 0.035, 0.012);
+            }
+        }
+        return;
     }
     // Copa: racimos de hojas dibujadas, en varias bolas
     g.set(m::CARD);
@@ -1034,7 +1217,7 @@ fn litter(g: &mut Geo, w: &World, rng: &mut Rng) {
 
 /// Matas al pie de los muros y entre las piedras.
 fn weeds(g: &mut Geo, w: &World, rng: &mut Rng) {
-    if w.map_id == TUNIS {
+    if matches!(w.map_id, TUNIS | STATION) {
         return;
     }
     let grassy = matches!(w.map_id, FARM | MERE);
@@ -1112,9 +1295,9 @@ fn distance(g: &mut Geo, w: &World, rng: &mut Rng) {
     g.set(m::GROUND);
     g.id = 0.42;
     // En la granja se ve el horizonte desde el pajar
-    let far = if farm { 1500.0 } else { 400.0 };
+    let far = if farm || w.map_id == STATION { 1500.0 } else { 400.0 };
     for (x0, x1, z0, z1) in [(-far, far, 76.0, far), (-far, far, -far, -76.0), (76.0, far, -76.0, 76.0), (-far, -76.0, -76.0, 76.0)] {
-        g.quad_grid(v3(x0, -0.05, z0), V3::X * (x1 - x0), V3::Z * (z1 - z0), V3::UP, if farm { [0.0, 1.0, 1.0, 0.42] } else { [0.2, 0.6, 1.0, 0.42] }, 8, 8);
+        g.quad_grid(v3(x0, -0.05, z0), V3::X * (x1 - x0), V3::Z * (z1 - z0), V3::UP, if farm || w.map_id == STATION { [0.0, 1.0, 1.0, 0.42] } else { [0.2, 0.6, 1.0, 0.42] }, 8, 8);
     }
     if farm {
         // Campos con sus lindes, y el pueblo al norte
@@ -1149,7 +1332,7 @@ fn distance(g: &mut Geo, w: &World, rng: &mut Rng) {
         let a = rng.range(0.0, TAU);
         let d = rng.range(if farm { 72.0 } else { 84.0 }, 230.0);
         let s = rng.range(1.2, 2.0);
-        tree(g, v3(a.cos() * d, -0.2, a.sin() * d), s, rng);
+        tree(g, v3(a.cos() * d, -0.2, a.sin() * d), s, w.map_id == STATION, rng);
     }
 }
 

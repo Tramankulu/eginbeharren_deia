@@ -1,11 +1,12 @@
 # Eginbeharraren deia
 
 Shooter **multijugador en línea** de la Segunda Guerra Mundial, escrito en Rust e inspirado en
-los clásicos de 2005. Aliados contra Eje en Normandía y en Túnez.
+los clásicos de 2005. Aliados contra Eje en Normandía, Túnez y Stalingrado.
 
 - **Windows y Ubuntu**, con instaladores de doble clic.
-- **Cuatro mapas**: Carentan, de calles y casas; la granja, de campos abiertos entre setos; Túnez, de
-  callejones y azoteas; y Sainte-Mère-Église, con la plaza y su iglesia al amanecer. Quien aloja puede jugar en uno suyo hecho en Blender: el juego se lo manda a los demás.
+- **Cinco mapas**: Carentan, de calles y casas; la granja, de campos abiertos entre setos; Túnez, de
+  callejones y azoteas; Sainte-Mère-Église, con la plaza y su iglesia al amanecer; y la estación de
+  Stalingrado, nevada y llena de vagones. Quien aloja puede jugar en uno suyo hecho en Blender: el juego se lo manda a los demás.
 - **Seis modos**: Todos contra todos, Por equipos, Buscar y destruir, Captura la bandera, Cuartel General y Zombis.
 - **Como en los viejos tiempos**: cualquiera crea partida desde el menú o lanza un servidor
   dedicado; los demás entran con un código o la ven aparecer sola en la red local.
@@ -41,12 +42,18 @@ mezquita y un ksar de graneros abovedados. El pueblo y su plano son inventados.
 vista, así que se pelea rodeándola o por dentro de la nave. Hay un paracaídas en la torre, una casa
 ardiendo, y planeadores y paracaídas caídos en los prados de las salidas. El sitio es real; el plano es nuestro.
 
+![Estación de Stalingrado](docs/capturas/stalingrado.jpg)
+
+En la **estación de Stalingrado** nieva. Cuatro vías con trenes parten el mapa en dos, y se cruzan por
+el paso subterráneo, por las dos pasarelas, entre los topes o por dentro de los vagones abiertos. Al sur
+está el vestíbulo en ruinas y al norte el taller. Los Aliados son siempre soviéticos. Plano nuestro.
+
 Los soldados salen de las láminas dibujadas de `tools/laminas/`: `tools/laminas.py` mide en ellas la
 silueta (de frente, de perfil y de espaldas), le da volumen y la viste con el propio dibujo, y
 `tools/figuras.py` añade cabeza, casco y manos y lo junta todo. Las armas y las manos en primera persona
 son volúmenes hechos con código (`tools/arsenal.py`, `tools/manos.py`; se exportan con `tools/exporta.py`). No hay modelos de terceros:
 `tools/texturas.py` pinta las texturas y el cielo
-y `src/pueblo.rs` levanta el mapa (`src/world.rs`, `src/granja.rs`, `src/tunez.rs`, `src/sainte_mere.rs`). La tinta se puede quitar en
+y `src/pueblo.rs` levanta el mapa (`src/world.rs`, `src/granja.rs`, `src/tunez.rs`, `src/sainte_mere.rs`, `src/estacion.rs`). La tinta se puede quitar en
 *Ajustes › Contorno de tinta*. Si el equipo va por debajo de 40 imágenes por segundo, el
 juego baja solo la calidad de la imagen.
 
@@ -67,6 +74,7 @@ sigue dibujando como siempre. Qué hay que encargar o comprar y cómo prepararlo
 | ![En primera persona](docs/capturas/primera-persona.jpg) | ![Recargando el Garand](docs/capturas/recarga.jpg) |
 | ![Apuntando](docs/capturas/apuntando.jpg) | ![Soldados de tres ejércitos](docs/capturas/soldados.jpg) |
 | ![De rodillas, tumbados y de pie](docs/capturas/posturas.jpg) | ![Elegir equipo](docs/capturas/equipamiento.jpg) |
+| ![Sobre los trenes](docs/capturas/pasarela.jpg) | ![El vestíbulo](docs/capturas/vestibulo.jpg) |
 | ![La plaza](docs/capturas/plaza.jpg) | ![La iglesia desde la plaza](docs/capturas/iglesia-plaza.jpg) |
 | ![La mezquita](docs/capturas/mezquita.jpg) | ![El ksar](docs/capturas/ksar.jpg) |
 | ![El corral de la granja](docs/capturas/corral.jpg) | ![El trigal](docs/capturas/trigal.jpg) |
@@ -118,7 +126,7 @@ eginbeharraren-deia-server --nombre "Mi servidor" --max 20 --modos tdm,hq,sd,ctf
 | `--nombre` | Nombre que ven los jugadores |
 | `--puerto` | Puerto UDP (por defecto 28960) |
 | `--max` | Jugadores máximos (2–20) |
-| `--mapas` | Rotación: `carentan`, `granja`, `tunez`, `sainte-mere` |
+| `--mapas` | Rotación: `carentan`, `granja`, `tunez`, `sainte-mere`, `stalingrado` |
 | `--modos` | Rotación: `dm`, `tdm`, `sd`, `ctf`, `hq`, `zombis` |
 | `--limite` | Límite de puntuación (sustituye al del modo) |
 | `--tiempo` | Límite de tiempo en minutos |

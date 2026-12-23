@@ -4,7 +4,7 @@
 use deia::geo::{sun_dir, Geo};
 use deia::math::*;
 use deia::shader;
-use deia::world::{Aabb, MERE, TUNIS};
+use deia::world::{Aabb, MERE, STATION, TUNIS};
 use macroquad::miniquad::*;
 use macroquad::prelude::{get_internal_gl, Mat4, Texture2D, Vec3};
 
@@ -16,7 +16,7 @@ pub const SOLDIER: &str = "Soldier";
 pub const WEAPON: &str = "Weapon";
 /// Las que usa lo que se mueve (macroquad admite pocas por material)
 pub const DYNAMIC: [usize; 6] = [0, 4, 7, 8, 9, 10];
-const FILES: [&[u8]; 14] = [
+const FILES: [&[u8]; 16] = [
     include_bytes!("../assets/texturas/silleria.jpg"),
     include_bytes!("../assets/texturas/revoco.jpg"),
     include_bytes!("../assets/texturas/mamposteria.jpg"),
@@ -29,6 +29,8 @@ const FILES: [&[u8]; 14] = [
     include_bytes!("../assets/texturas/cielo.jpg"),
     include_bytes!("../assets/texturas/cal.jpg"),
     include_bytes!("../assets/texturas/arena.jpg"),
+    include_bytes!("../assets/texturas/nieve.jpg"),
+    include_bytes!("../assets/texturas/ladrillo.jpg"),
     include_bytes!("../assets/texturas/soldados.jpg"),
     include_bytes!("../assets/texturas/materiales.png"),
 ];
@@ -48,7 +50,7 @@ struct Uniforms {
     sun: Vec3,
     cam: Vec3,
     time: f32,
-    dawn: f32,
+    mood: Vec3,
 }
 
 struct Tile {
@@ -66,8 +68,11 @@ pub struct Town {
     pub textures: Vec<Texture2D>,
     /// Cal y arena: en el desierto van en vez del revoco y de tierra y hierba
     desert: [Texture2D; 2],
-    /// Luz del amanecer (0 o 1)
-    pub dawn: f32,
+    /// Nieve por hierba y ladrillo por mampostería, en Stalingrado
+    snow: Texture2D,
+    brick: Texture2D,
+    /// Luz: (amanecer, invierno, nieve posada)
+    pub mood: Vec3,
     pub soldier: Texture2D,
     pub weapon: Texture2D,
     pub sun_proj: Mat4,
@@ -129,6 +134,8 @@ impl Town {
         let mut textures = load_textures(ctx);
         let weapon = textures.pop().expect("falta la textura de las armas");
         let soldier = textures.pop().expect("falta la textura de los soldados");
+        let brick = textures.pop().expect("falta el ladrillo");
+        let snow = textures.pop().expect("falta la nieve");
         let desert: [Texture2D; 2] = textures.split_off(textures.len() - 2).try_into().expect("faltan las texturas del desierto");
         let attrs = [
             VertexAttribute::new("position", VertexFormat::Float3),
@@ -156,7 +163,7 @@ impl Town {
                 UniformDesc::new("SunDir", UniformType::Float3),
                 UniformDesc::new("CamPos", UniformType::Float3),
                 UniformDesc::new("Time", UniformType::Float1),
-                UniformDesc::new("Dawn", UniformType::Float1),
+                UniformDesc::new("Mood", UniformType::Float3),
             ],
         );
         let depth = pipeline(shader::SHADOW_VERTEX, shader::SHADOW_FRAGMENT, &["Atlas"], vec![UniformDesc::new("ViewProj", UniformType::Mat4)]);
@@ -167,7 +174,7 @@ impl Town {
         let zbuf = ctx.new_render_texture(tp(TextureFormat::Depth));
         let shadow_pass = ctx.new_render_pass(color, Some(zbuf));
         textures.push(Texture2D::from_miniquad_texture(color));
-        let mut town = Town { pipeline: main, depth, shadow_pass, tiles: Vec::new(), textures, desert, dawn: 0.0, soldier, weapon, sun_proj };
+        let mut town = Town { pipeline: main, depth, shadow_pass, tiles: Vec::new(), textures, desert, snow, brick, mood: Vec3::ZERO, soldier, weapon, sun_proj };
         town.rebuild(geos, map_id);
         town
     }
@@ -176,7 +183,8 @@ impl Town {
     pub fn rebuild(&mut self, geos: &[(Aabb, Geo)], map_id: u32) {
         let gl = unsafe { get_internal_gl() };
         let ctx = gl.quad_context;
-        self.dawn = (map_id == MERE) as u8 as f32;
+        let on = |m: u32| (map_id == m) as u8 as f32;
+        self.mood = Vec3::new(on(MERE), on(STATION), on(STATION));
         for t in self.tiles.drain(..) {
             ctx.delete_buffer(t.bind.vertex_buffers[0]);
             ctx.delete_buffer(t.bind.index_buffer);
@@ -209,6 +217,10 @@ impl Town {
                 images[k] = t.raw_miniquad_id();
             }
         }
+        if map_id == STATION {
+            images[2] = self.brick.raw_miniquad_id();
+            images[5] = self.snow.raw_miniquad_id();
+        }
         for t in &mut self.tiles {
             t.bind.images = images.clone();
         }
@@ -220,7 +232,7 @@ impl Town {
         gl.flush();
         let ctx = gl.quad_context;
         let s = sun_dir();
-        let u = Uniforms { view_proj, sun_proj: self.sun_proj, sun: Vec3::new(s.x, s.y, s.z), cam: Vec3::new(eye.x, eye.y, eye.z), time, dawn: self.dawn };
+        let u = Uniforms { view_proj, sun_proj: self.sun_proj, sun: Vec3::new(s.x, s.y, s.z), cam: Vec3::new(eye.x, eye.y, eye.z), time, mood: self.mood };
         ctx.begin_pass(Some(pass), PassAction::Nothing);
         ctx.apply_pipeline(&self.pipeline);
         // De cerca a lejos: lo tapado no se pinta dos veces

@@ -571,6 +571,39 @@ def arena():
     guardar("arena", img)
 
 
+def nieve():
+    """Nieve pisada, con huellas azuladas y algo de barro."""
+    img = np.ones((N, N, 3), np.float32) * np.array([232, 238, 246], np.float32)
+    pinceladas(img, 0.025, 100)
+    capa(img, (204, 216, 234), 0.7 * suave(0.35, 0.5, ruido(60, beta=2.6)))
+    capa(img, (250, 251, 253), 0.8 * suave(0.7, 0.8, ruido(44, beta=2.6)))
+    for _ in range(120):
+        x, y = rng.random(2) * N
+        a = np.degrees(rng.normal(-np.pi / 2, 0.6))
+        cv2.ellipse(img, (int(x), int(y)), (13, 6), a, 0, 360, (186, 200, 222), -1, cv2.LINE_AA)
+        cv2.ellipse(img, (int(x) + 2, int(y) + 2), (10, 4), a, 0, 360, (212, 221, 236), -1, cv2.LINE_AA)
+    capa(img, (170, 152, 138), 0.35 * suave(1.7, 1.9, ruido(50, beta=2.6)))
+    guardar("nieve", img)
+
+
+def ladrillo():
+    """Ladrillo viejo a hiladas, 16 por lado."""
+    filas, cols = 32, 8
+    a, l = N // filas, N // cols
+    img = np.ones((N, N, 3), np.float32) * np.array([188, 172, 156], np.float32)
+    pal = np.array([[164, 92, 70], [150, 80, 62], [176, 104, 78], [138, 76, 62], [184, 118, 90]], np.float32)
+    for f in range(filas):
+        for c in range(cols + 1):
+            x = c * l - (l // 2 if f % 2 else 0)
+            col = pal[(f * 7 + (c % cols) * 3 + (f * c) % 5) % 5] * (0.92 + 0.16 * ((f * 13 + (c % cols) * 29) % 7) / 7)
+            cv2.rectangle(img, (x + 3, f * a + 3), (x + l - 4, f * a + a - 4), tuple(float(q) for q in col), -1)
+            cv2.rectangle(img, (x + 3, f * a + 3), (x + l - 4, f * a + a - 4), (74, 50, 46), 2, cv2.LINE_AA)
+            cv2.line(img, (x + 6, f * a + 7), (x + l - 9, f * a + 7), tuple(float(min(q * 1.16, 255)) for q in col), 3)
+    pinceladas(img, 0.07, 60)
+    capa(img, (96, 78, 76), 0.4 * suave(0.9, 1.1, ruido(80, beta=2.6)))
+    guardar("ladrillo", img)
+
+
 def zoco():
     """Puerta, celosía, alfombra y hoja de palmera, en los huecos del atlas."""
     r = np.random.default_rng(43)
@@ -634,7 +667,7 @@ def zoco():
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     import sys
-    for f in (silleria, revoco, mamposteria, adoquin, tierra, cesped, pizarra, madera, atlas, campo, cielo, cal, arena, zoco):
+    for f in (silleria, revoco, mamposteria, adoquin, tierra, cesped, pizarra, madera, atlas, campo, cielo, cal, arena, zoco, nieve, ladrillo):
         if len(sys.argv) < 2 or f.__name__ in sys.argv[1:]:
             f()
             print(f.__name__)

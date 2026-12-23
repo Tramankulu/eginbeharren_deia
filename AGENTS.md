@@ -62,7 +62,7 @@ Son **archivos generados**: no edites a mano `assets/figuras/*.bin`, `soldados.j
 | Cabezas, cascos, botas | `tools/figuras.py` | `python3 tools/figuras.py` |
 | Cuerpos y ropa | `tools/laminas.py` y `tools/laminas/` | `python3 tools/figuras.py` |
 | Calles, cielo y suelos | `tools/texturas.py`, `src/pueblo.rs` | `python3 tools/texturas.py` |
-| Un mapa | `village()` en `src/world.rs`, `src/granja.rs`, `src/tunez.rs` o `src/sainte_mere.rs`; uno nuevo se añade a `MAPS` | compilar; `DEIA_MAPA=1` en las capturas |
+| Un mapa | `village()` en `src/world.rs`, `src/granja.rs`, `src/tunez.rs`, `src/sainte_mere.rs` o `src/estacion.rs`; uno nuevo se añade a `MAPS` | compilar; `DEIA_MAPA=1` en las capturas |
 | Sonidos grabados | `tools/sonidos.py` (hacen falta las grabaciones originales); lo fuerte que suena cada uno, en `FUERZA` | `python3 tools/sonidos.py CARPETA` |
 | Movimiento de cerrojo y recarga | `motion()` en `src/armas.rs` | compilar |
 | Dónde se ve el arma | `viewmodel()` en `src/figura.rs` | compilar |

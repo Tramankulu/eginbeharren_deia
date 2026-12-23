@@ -490,7 +490,7 @@ fn load_world_material(town: &render::Town, depth_test: bool, opaque: bool) -> M
                 UniformDesc::new("SunDir", UniformType::Float3),
                 UniformDesc::new("CamPos", UniformType::Float3),
                 UniformDesc::new("Time", UniformType::Float1),
-                UniformDesc::new("Dawn", UniformType::Float1),
+                UniformDesc::new("Mood", UniformType::Float3),
                 UniformDesc::new("SunProj", UniformType::Mat4),
             ],
             textures: render::DYNAMIC.iter().map(|&k| render::TEXTURES[k]).chain([render::SOLDIER, render::WEAPON]).map(String::from).collect(),
@@ -665,7 +665,7 @@ impl Renderer {
             m.set_uniform("SunDir", vec3(sun.x, sun.y, sun.z));
             m.set_uniform("CamPos", tv(cam.eye));
             m.set_uniform("Time", time);
-            m.set_uniform("Dawn", self.town.dawn);
+            m.set_uniform("Mood", vec3(self.town.mood.x, self.town.mood.y, 0.0));
         }
         gl_use_material(&self.sky);
         self.scratch.clear();
@@ -706,6 +706,51 @@ impl Renderer {
 }
 
 /// Columnas de humo y llamas de los incendios, de lejos a cerca.
+/// Lado de la rejilla de techos, en metros
+const ROOFS: usize = 128;
+
+/// Altura del techo más alto en cada metro cuadrado, si nieva: debajo no cae.
+fn roofs(w: &World) -> Vec<f32> {
+    if w.map_id != deia::world::STATION {
+        return Vec::new();
+    }
+    let mut top = vec![0.0f32; ROOFS * ROOFS];
+    let cell = |x: f32| ((x + ROOFS as f32 * 0.5) as i32).clamp(0, ROOFS as i32 - 1) as usize;
+    for b in w.blocks.iter().filter(|b| b.b.size().x > 0.9 && b.b.size().z > 0.9) {
+        for i in cell(b.b.min.x)..=cell(b.b.max.x) {
+            for j in cell(b.b.min.z)..=cell(b.b.max.z) {
+                top[j * ROOFS + i] = top[j * ROOFS + i].max(b.b.max.y);
+            }
+        }
+    }
+    top
+}
+
+/// Copos alrededor de la cámara: la misma nube se repite por todo el mapa.
+fn snowfall(g: &mut Geo, roofs: &[f32], cam: &Cam, t: f32) {
+    if roofs.is_empty() {
+        return;
+    }
+    let right = cam.fwd.cross(cam.up).norm();
+    let up = right.cross(cam.fwd).norm();
+    const BOX: f32 = 22.0;
+    g.set(geo::m::SOFT);
+    for i in 0..900 {
+        let h = |q: f32| deia::math::hash3(v3(i as f32, q, 7.0));
+        let fall = 0.9 + 0.8 * h(1.0);
+        let q = v3(h(2.0) * BOX + t * 0.7 + (t * 0.8 + h(3.0) * 6.0).sin() * 0.4, h(4.0) * BOX - t * fall, h(5.0) * BOX + t * 0.35 + (t * 0.7 + h(6.0) * 6.0).cos() * 0.4);
+        let wrap = |a: f32, c: f32| c + (a - c + BOX * 0.5).rem_euclid(BOX) - BOX * 0.5;
+        let p = v3(wrap(q.x, cam.eye.x), wrap(q.y, cam.eye.y), wrap(q.z, cam.eye.z));
+        let cell = |x: f32| ((x + ROOFS as f32 * 0.5) as i32).clamp(0, ROOFS as i32 - 1) as usize;
+        let d = p.dist(cam.eye);
+        if p.y < roofs[cell(p.z) * ROOFS + cell(p.x)].max(0.0) || d < 0.7 || (p - cam.eye).dot(cam.fwd) < 0.0 {
+            continue;
+        }
+        let a = (1.0 - d / (BOX * 0.5)).clamp(0.0, 1.0).powf(0.5);
+        g.billboard(p, right, up, 0.026 + 0.03 * h(8.0), [1.0, 1.0, 1.0, a], 0.0);
+    }
+}
+
 fn fires(g: &mut Geo, world: &World, cam: &Cam, t: f32) {
     let right = cam.fwd.cross(cam.up).norm();
     let up = right.cross(cam.fwd).norm();
@@ -1152,6 +1197,8 @@ struct App {
     demo_seen: usize,
     /// Ya se ha pintado el aviso de que se cambia de mapa
     loading: bool,
+    /// Techos, para que no nieve debajo (ver `snowfall`)
+    roofs: Vec<f32>,
     /// Suavizado de la cámara en los escalones: (altura anterior, retraso)
     stair: (f32, f32),
 }
@@ -1174,6 +1221,7 @@ impl App {
             kit_nation: nation::US,
             settings,
             screen: Screen::Main,
+            roofs: roofs(&world),
             world,
             r,
             dg: Geo::new(),
@@ -1271,6 +1319,7 @@ impl App {
     }
 
     fn put_world(&mut self, world: World) {
+        self.roofs = roofs(&world);
         self.world = world;
         self.r.set_world(&self.world);
         self.tracers.clear();
@@ -1438,6 +1487,11 @@ impl App {
             let eye = v3(-3.5 + 0.8 * t.sin(), 3.0 + 0.25 * (t * 0.7).cos(), -36.0 + 1.5 * (t * 0.5).sin());
             return Cam { eye, fwd: (v3(0.5 + 1.5 * (t * 0.6).sin(), 4.6, 4.0) - eye).norm(), up: V3::UP, fov: 62.0 };
         }
+        if self.world.map_id == deia::world::STATION {
+            // Desde la pasarela, sobre los trenes
+            let eye = v3(-26.6 + 0.3 * t.sin(), 6.6 + 0.2 * (t * 0.7).cos(), 8.0 + 1.5 * (t * 0.5).sin());
+            return Cam { eye, fwd: (v3(2.0 + 1.5 * (t * 0.6).sin(), 3.6, -12.0) - eye).norm(), up: V3::UP, fov: 66.0 };
+        }
         if self.world.map_id == deia::world::MERE {
             // Desde la plaza, con el paracaídas en la torre
             let eye = v3(-11.0 + 0.8 * t.sin(), 1.9 + 0.2 * (t * 0.7).cos(), -27.5 + 1.0 * (t * 0.5).sin());
@@ -1470,6 +1524,7 @@ impl App {
         let mut pg = std::mem::take(&mut self.pg);
         pg.clear();
         fires(&mut pg, &self.world, &cam, self.clock);
+        snowfall(&mut pg, &self.roofs, &cam, self.clock);
         self.r.transparent(&pg, cam.eye);
         self.pg = pg;
         self.r.end();
@@ -2687,6 +2742,7 @@ impl App {
         dg.clear();
         pg.clear();
         fires(&mut pg, &self.world, cam, self.clock);
+        snowfall(&mut pg, &self.roofs, cam, self.clock);
 
         if let Some(s) = snap {
             match s.mode {
@@ -4121,6 +4177,17 @@ impl App {
                     ([-37.0, 5.0, -50.0], [-15.0, 3.6, -38.0], 70.0),
                     ([-4.5, -1.35, -5.6], [4.0, -1.0, 6.0], 78.0),
                     ([-1.5, 1.75, -25.0], [-14.0, 3.6, 6.0], 72.0),
+                ]
+            } else if self.world.map_id == deia::world::STATION {
+                [
+                    ([-23.0, 2.6, -8.8], [2.0, 2.2, -4.6], 72.0),
+                    ([-25.0, 1.75, -19.5], [0.0, 4.4, -29.0], 74.0),
+                    ([-44.0, 22.0, -52.0], [2.0, 0.0, -4.0], 74.0),
+                    ([17.0, 1.75, -35.0], [-14.0, 3.4, -36.5], 76.0),
+                    ([-27.0, 6.25, 9.0], [2.0, 1.0, -14.0], 74.0),
+                    ([0.0, -1.35, -15.0], [0.0, -1.6, 10.0], 74.0),
+                    ([3.6, 2.65, -2.2], [-6.0, 2.2, -2.0], 80.0),
+                    ([-20.5, 2.6, -6.2], [2.0, 2.6, -1.0], 72.0),
                 ]
             } else if self.world.map_id == deia::world::MERE {
                 [

@@ -1,5 +1,5 @@
 //! Los mapas (Carentan, aquí; la granja, en `granja.rs`; Túnez, en `tunez.rs`;
-//! Sainte-Mère-Église, en `sainte_mere.rs`), hechos de cajas alineadas a los ejes,
+//! Sainte-Mère-Église, en `sainte_mere.rs`; Stalingrado, en `estacion.rs`), hechos de cajas alineadas a los ejes,
 //! con colisiones, trazado de rayos y línea de visión.
 
 use crate::math::*;
@@ -188,10 +188,38 @@ pub enum Prop {
     Chute { c: V3, out: V3, r: f32, green: bool },
     /// Planeador de asalto, con el morro hacia `dir` en X
     Glider { c: V3, dir: f32 },
+    /// Vagón o locomotora sobre la vía (a lo largo de X)
+    Car { c: V3, kind: Car },
+    Rails { x0: f32, x1: f32, z: f32 },
+    WaterTower(V3),
     /// Bomba de agua de hierro
     Pump(V3),
     /// Vidriera: rectángulo de `a` a `b` en el plano del muro, mirando a `n`.
     Glass { a: V3, b: V3, n: V3 },
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Car {
+    /// De mercancías, cerrado
+    Closed,
+    /// Con las puertas abiertas: se cruza por dentro
+    Open,
+    /// Plataforma
+    Flat,
+    /// Cisterna
+    Tank,
+    /// Locomotora, con la chimenea hacia `-dir` en X
+    Engine(f32),
+}
+
+impl Car {
+    pub fn len(self) -> f32 {
+        match self {
+            Car::Flat => 10.0,
+            Car::Engine(_) => 12.5,
+            _ => 11.0,
+        }
+    }
 }
 
 pub struct RayHit {
@@ -420,13 +448,29 @@ impl World {
         if (a.y - b.y).abs() > a.dist_flat(b) * 1.1 + 0.6 || !self.los(up(a, low), up(b, low)) || !self.los(up(a, 1.3), up(b, 1.3)) {
             return false;
         }
-        // Sobre un hoyo o cambiando de altura, que haya algo que pisar
-        let n = (a.dist_flat(b) / 0.5).ceil() as i32;
-        (self.pits.is_empty() && (a.y - b.y).abs() <= 0.5)
-            || (0..=n).all(|k| {
-                let p = a.lerp(b, k as f32 / n.max(1) as f32);
-                self.floor_at(p) > p.y - 0.7 || self.blocks.iter().any(|q| q.b.max.y > p.y - 0.7 && q.b.max.y < p.y + 0.7 && p.x > q.b.min.x && p.x < q.b.max.x && p.z > q.b.min.z && p.z < q.b.max.z)
-            })
+        if self.pits.is_empty() && (a.y - b.y).abs() <= 0.3 {
+            return true;
+        }
+        // Sobre un hoyo o cambiando de altura se va pisando: ni saltos ni bordillos
+        let near = Aabb::new(a, b);
+        let under: Vec<Aabb> = self.blocks.iter().map(|q| q.b).filter(|q| q.min.x <= near.max.x && q.max.x >= near.min.x && q.min.z <= near.max.z && q.max.z >= near.min.z).collect();
+        let n = (a.dist_flat(b) / 0.25).ceil().max(1.0) as i32;
+        let mut h = a.y;
+        for k in 0..=n {
+            let p = a.lerp(b, k as f32 / n as f32);
+            let mut top = self.floor_at(p);
+            for q in under.iter().filter(|q| p.x >= q.min.x && p.x <= q.max.x && p.z >= q.min.z && p.z <= q.max.z && q.min.y < h + 1.0) {
+                if q.max.y > h + STEP_UP + 0.02 {
+                    return false;
+                }
+                top = top.max(q.max.y);
+            }
+            if top < h - 0.5 {
+                return false;
+            }
+            h = top;
+        }
+        (h - b.y).abs() < 0.4
     }
 
     /// Mueve un cuerpo cilíndrico (aprox. caja) deslizando contra las paredes.
@@ -1077,6 +1121,10 @@ impl World {
 
     /// Copas de los árboles (como en el dibujo: una nube de hojas a media altura).
     fn compute_foliage(&mut self) {
+        // En invierno no hay hojas que tapen
+        if self.map_id == STATION {
+            return;
+        }
         self.foliage = self
             .props
             .iter()
@@ -1123,7 +1171,7 @@ impl World {
         let mut prev = vec![usize::MAX; n];
         let mut done = vec![false; n];
         // Solo se prueban los puntos cercanos; si no hay ninguno a la vista, todos
-        for (reach, wide) in [(LINK_MAX, true), (LINK_MAX, false), (f32::MAX, false)] {
+        for (reach, wide) in [(LINK_MAX, true), (LINK_MAX, false), (f32::MAX, true), (f32::MAX, false)] {
             for i in 0..n {
                 if from.dist(wp[i]) < reach && if wide { self.walk_wide(from, wp[i]) } else { self.walk_clear(from, wp[i]) } {
                     dist[i] = from.dist_flat(wp[i]);
@@ -1133,10 +1181,12 @@ impl World {
                 break;
             }
         }
-        let near = |reach: f32| -> Vec<bool> { (0..n).map(|i| wp[i].dist(goal) < reach && self.walk_clear(wp[i], goal)).collect() };
-        let mut ends = near(LINK_MAX);
-        if !ends.contains(&true) {
-            ends = near(f32::MAX);
+        let near = |reach: f32, wide: bool| -> Vec<bool> { (0..n).map(|i| wp[i].dist(goal) < reach && if wide { self.walk_wide(wp[i], goal) } else { self.walk_clear(wp[i], goal) }).collect() };
+        let mut ends = near(LINK_MAX, true);
+        for (reach, wide) in [(LINK_MAX, false), (f32::MAX, false)] {
+            if !ends.contains(&true) {
+                ends = near(reach, wide);
+            }
         }
         let mut best_end: Option<(usize, f32)> = None;
         loop {
@@ -1208,10 +1258,11 @@ impl World {
 
 /// Mapas del juego; su número es el `map_id`. Los escenarios de Blender llevan
 /// como número la huella del archivo.
-pub const MAPS: [&str; 4] = ["Carentan", "La granja", "Túnez", "Sainte-Mère-Église"];
+pub const MAPS: [&str; 5] = ["Carentan", "La granja", "Túnez", "Sainte-Mère-Église", "Estación de Stalingrado"];
 pub const FARM: u32 = 1;
 pub const TUNIS: u32 = 2;
 pub const MERE: u32 = 3;
+pub const STATION: u32 = 4;
 
 pub fn builtin(map_id: u32) -> bool {
     (map_id as usize) < MAPS.len()
@@ -1241,6 +1292,7 @@ impl World {
             FARM => World::farm(),
             TUNIS => World::tunis(),
             MERE => World::sainte_mere(),
+            STATION => World::station(),
             _ => World::village(),
         }
     }

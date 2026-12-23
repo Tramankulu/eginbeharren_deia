@@ -5,6 +5,7 @@ pub mod armas;
 pub mod bots;
 pub mod client;
 pub mod config;
+pub mod estacion;
 pub mod figura;
 pub mod geo;
 pub mod granja;

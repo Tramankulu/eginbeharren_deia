@@ -19,11 +19,11 @@ const BEAM: [f32; 3] = [0.42, 0.30, 0.20];
 const RED: [f32; 3] = [0.72, 0.28, 0.20];
 const OCHRE: [f32; 3] = [0.86, 0.62, 0.28];
 
-fn turn(r: [f32; 4]) -> [f32; 4] {
+pub(crate) fn turn(r: [f32; 4]) -> [f32; 4] {
     [-r[1], -r[0], -r[3], -r[2]]
 }
 
-fn opposite(s: Side) -> Side {
+pub(crate) fn opposite(s: Side) -> Side {
     match s {
         Side::S => Side::N,
         Side::N => Side::S,
@@ -230,26 +230,15 @@ impl World {
         self.props.push(Prop::Dome { c, r });
     }
 
-    /// Vivienda excavada: patio, dos cuartos y dos túneles que salen al zoco.
-    fn den(&mut self) {
-        let y = DEN_Y;
-        let t = 0.5;
-        // [x0, x1, z0, z1] y si lleva techo
-        let rooms: [([f32; 4], bool); 7] = [
-            ([-9.0, 9.0, -7.0, 7.0], false),
-            ([-16.0, -9.0, -3.0, 3.0], true),
-            ([9.0, 16.0, -3.0, 3.0], true),
-            ([-8.0, -5.0, -20.0, -7.0], true),
-            ([-8.0, -5.0, -26.0, -20.0], false),
-            ([5.0, 8.0, 7.0, 20.0], true),
-            ([5.0, 8.0, 20.0, 26.0], false),
-        ];
-        for &(r, roof) in &rooms {
+    /// Excava cuartos `[x0, x1, z0, z1]`, con techo o al aire. Los muros van por dentro
+    /// del hoyo y se abren donde se juntan dos.
+    pub(crate) fn dig(&mut self, rooms: &[([f32; 4], bool)], mat: Mat) {
+        let (y, t) = (DEN_Y, 0.5);
+        for &(r, roof) in rooms {
             self.pits.push(Aabb::new(v3(r[0], y, r[2]), v3(r[1], 0.0, r[3])));
             if roof {
                 self.add(v3(r[0], -0.45, r[2]), v3(r[1], 0.0, r[3]), Mat::Ground);
             }
-            // Muros por dentro del hoyo, abiertos donde se juntan dos
             for side in SIDES {
                 let (a0, a1) = ends(r, side);
                 let doors: Vec<_> = rooms
@@ -265,25 +254,42 @@ impl World {
                 let c = at(r, side, 0.0, 0.0, -t * 0.5);
                 let c = if side.along_x() { c.z } else { c.x };
                 let (p0, p1) = if side.along_x() { (a0, a1) } else { (a0 + t, a1 - t) };
-                self.wall(side.along_x(), p0, p1, c, t, y, -y - 0.45, doors.into_iter().map(|o| (o.0 + a0 - p0, o.1, o.2, o.3)).collect(), Mat::Plaster);
+                self.wall(side.along_x(), p0, p1, c, t, y, -y - 0.45, doors.into_iter().map(|o| (o.0 + a0 - p0, o.1, o.2, o.3)).collect(), mat);
                 if !roof {
-                    self.add(at(r, side, a0, -0.45, 0.0), at(r, side, a1, 0.0, -t), Mat::Plaster);
+                    self.add(at(r, side, a0, -0.45, 0.0), at(r, side, a1, 0.0, -t), mat);
                 }
             }
         }
-        // Escaleras de los túneles y la del patio
-        let n = 10;
-        let mut steps = |x0: f32, x1: f32, from: f32, dir: f32, run: f32| {
-            for k in 0..n {
-                let z = from + dir * k as f32 * run;
-                self.add(v3(x0, y, z), v3(x1, y - y * (k + 1) as f32 / n as f32, z + dir * run), Mat::Plaster);
-            }
-            let (m, end) = ((x0 + x1) * 0.5, from + dir * n as f32 * run);
-            self.waypoints.extend([v3(m, y, from - dir * 0.8), v3(m, 0.0, end + dir * 0.7)]);
-        };
-        steps(-7.5, -5.5, -20.9, -1.0, 0.46);
-        steps(5.5, 7.5, 20.9, 1.0, 0.46);
-        steps(6.9, 8.5, -1.6 + 3.8, 1.0, 0.38);
+    }
+
+    /// Escalera del fondo de lo excavado a la calle.
+    pub(crate) fn dig_steps(&mut self, x0: f32, x1: f32, from: f32, dir: f32, run: f32) {
+        let (y, n) = (DEN_Y, 10);
+        for k in 0..n {
+            let z = from + dir * k as f32 * run;
+            self.add(v3(x0, y, z), v3(x1, y - y * (k + 1) as f32 / n as f32, z + dir * run), Mat::Plaster);
+        }
+        let (m, end) = ((x0 + x1) * 0.5, from + dir * n as f32 * run);
+        self.waypoints.extend([v3(m, y, from - dir * 0.8), v3(m, 0.0, end + dir * 0.7)]);
+    }
+
+    /// Vivienda excavada: patio, dos cuartos y dos túneles que salen al zoco.
+    fn den(&mut self) {
+        let y = DEN_Y;
+        // [x0, x1, z0, z1] y si lleva techo
+        let rooms: [([f32; 4], bool); 7] = [
+            ([-9.0, 9.0, -7.0, 7.0], false),
+            ([-16.0, -9.0, -3.0, 3.0], true),
+            ([9.0, 16.0, -3.0, 3.0], true),
+            ([-8.0, -5.0, -20.0, -7.0], true),
+            ([-8.0, -5.0, -26.0, -20.0], false),
+            ([5.0, 8.0, 7.0, 20.0], true),
+            ([5.0, 8.0, 20.0, 26.0], false),
+        ];
+        self.dig(&rooms, Mat::Plaster);
+        self.dig_steps(-7.5, -5.5, -20.9, -1.0, 0.46);
+        self.dig_steps(5.5, 7.5, 20.9, 1.0, 0.46);
+        self.dig_steps(6.9, 8.5, -1.6 + 3.8, 1.0, 0.38);
         self.waypoints.extend([v3(-6.5, y, -8.2), v3(-6.5, y, -13.5), v3(-6.5, y, -5.0), v3(6.5, y, 8.2), v3(6.5, y, 13.5), v3(5.6, y, 5.2)]);
         self.waypoints.extend([v3(-12.5, y, 0.0), v3(-7.6, y, 0.0), v3(12.5, y, 0.0), v3(7.6, y, 0.0), v3(0.0, y, 0.0), v3(0.0, y, -5.0), v3(-4.0, y, 4.5), v3(3.0, y, -4.0)]);
         // Pretil a ras de plaza, con el paso de la escalera del patio

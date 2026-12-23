@@ -6,7 +6,7 @@ use crate::math::*;
 use crate::net::*;
 use crate::sim::*;
 use crate::mapas::{self, Info};
-use crate::world::{builtin, World};
+use crate::world::{builtin, World, STATION};
 use std::collections::VecDeque;
 use std::io::ErrorKind;
 use std::net::{SocketAddr, UdpSocket};
@@ -374,6 +374,11 @@ impl Server {
         self.slots.iter().flatten().filter(|s| !s.is_bot()).count()
     }
 
+    /// En Stalingrado, los Aliados son siempre soviéticos.
+    fn allied_nation(&self) -> u8 {
+        if self.world.map_id == STATION { nation::RU } else { self.cfg.allied_nation }
+    }
+
     /// Nación de un bando en esta partida.
     pub fn nation_of(&self, side: u8) -> u8 {
         if self.mode == Mode::Zombies && side == AXIS {
@@ -381,7 +386,7 @@ impl Server {
         } else if side == AXIS {
             nation::DE
         } else {
-            self.cfg.allied_nation
+            self.allied_nation()
         }
     }
 
@@ -2003,7 +2008,7 @@ impl Server {
                 hq_owner: self.hq_owner,
                 hq_pos: self.hq_pos,
                 hq_progress: self.hq_progress,
-                allied_nation: self.cfg.allied_nation,
+                allied_nation: self.allied_nation(),
                 map: if builtin(self.world.map_id) { self.world.map_id as u8 } else { 255 },
                 wave: self.wave,
                 zombies_left: self.zombies_left(),
