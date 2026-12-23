@@ -7,6 +7,7 @@ pub mod client;
 pub mod config;
 pub mod figura;
 pub mod geo;
+pub mod granja;
 pub mod grabado;
 pub mod lang;
 pub mod math;

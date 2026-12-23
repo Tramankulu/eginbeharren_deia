@@ -582,6 +582,14 @@ impl Renderer {
         }
     }
 
+    /// Cambia de escenario con el juego en marcha.
+    fn set_world(&mut self, world: &World) {
+        if !self.art.replaced.is_empty() {
+            self.art = arte::ArtSet::load(world);
+        }
+        self.town.rebuild(&deia::pueblo::build(world, &self.art.replaced));
+    }
+
     /// Termina la escena 3D: la pasa a pantalla con su tinta y deja la cámara
     /// lista para el HUD.
     fn finish(&mut self) {
@@ -1140,13 +1148,20 @@ struct App {
     /// Arma que se enseña en las capturas: (índice, apuntando)
     demo_gun: Option<(u8, f32, armas::Motion)>,
     demo_seen: usize,
+    /// Ya se ha pintado el aviso de que se cambia de mapa
+    loading: bool,
     /// Suavizado de la cámara en los escalones: (altura anterior, retraso)
     stair: (f32, f32),
 }
 
+/// Mapa de las capturas (`DEIA_MAPA`) o, sin ellas, el primero.
+fn demo_map() -> u32 {
+    std::env::var("DEIA_MAPA").ok().and_then(|v| v.parse().ok()).unwrap_or(0)
+}
+
 impl App {
     fn new(settings: Settings, sounds: Sounds) -> App {
-        let world = World::load();
+        let world = World::load_map(demo_map());
         let r = Renderer::new(&world);
         App {
             updater: if std::env::var_os("DEIA_CAPTURA").is_some() { None } else { Some(deia::update::Updater::start()) },
@@ -1220,9 +1235,24 @@ impl App {
             demo_step: 0,
             demo_view: 0,
             demo_gun: None,
+            loading: false,
             demo_seen: 0,
             stair: (0.0, 0.0),
         }
+    }
+
+    /// Mapa que se juega en la partida, si no es el que está puesto.
+    fn wanted_map(&self) -> Option<u32> {
+        let map = self.client.as_ref()?.snap.as_ref()?.map as u32;
+        (deia::world::builtin(map) && self.world.scene.is_none() && map != self.world.map_id).then_some(map)
+    }
+
+    fn change_map(&mut self, map: u32) {
+        self.world = World::load_map(map);
+        self.r.set_world(&self.world);
+        self.tracers.clear();
+        self.fx.clear();
+        self.corpses.clear();
     }
 
     fn grab(&self, on: bool) {
@@ -1339,6 +1369,10 @@ impl App {
             bots: self.settings.host_bots as usize,
             bot_skill: deia::server::bot_skill_of(self.settings.host_bot_skill),
             allied_nation: self.settings.host_nation,
+            maps: match self.settings.host_map as u32 {
+                m if deia::world::builtin(m) => vec![m],
+                _ => (0..deia::world::MAPS.len() as u32).collect(),
+            },
             // Con bots se puede empezar a jugar solo
             min_players: if self.settings.host_bots > 0 { 1 } else { 2 },
             wait_humans: true,
@@ -1351,7 +1385,7 @@ impl App {
     fn open_host(&mut self, training: Option<Mode>) -> bool {
         let mut cfg = self.host_config();
         if let Some(m) = training {
-            cfg = ServerConfig { training: true, port: 0, modes: vec![m], bots: 7, bot_skill: deia::server::bot_skill_of(0), min_players: 1, ..cfg };
+            cfg = ServerConfig { training: true, port: 0, modes: vec![m], bots: 7, bot_skill: deia::server::bot_skill_of(0), min_players: 1, maps: vec![(self.settings.host_map as u32).min(deia::world::MAPS.len() as u32 - 1)], ..cfg };
             self.kit_nation = self.settings.host_nation;
         }
         match spawn_listen_server(cfg) {
@@ -1375,8 +1409,13 @@ impl App {
     // ------------------------------------------------------------------
 
     fn menu_camera(&self) -> Cam {
-        // En la calle mayor, mirando a la iglesia, con un vaivén lento
         let t = self.clock * 0.12;
+        if self.world.map_id == deia::world::FARM {
+            // Desde el camino, con la casa y el granero al fondo
+            let eye = v3(-3.5 + 0.8 * t.sin(), 3.0 + 0.25 * (t * 0.7).cos(), -36.0 + 1.5 * (t * 0.5).sin());
+            return Cam { eye, fwd: (v3(0.5 + 1.5 * (t * 0.6).sin(), 4.6, 4.0) - eye).norm(), up: V3::UP, fov: 62.0 };
+        }
+        // En la calle mayor, mirando a la iglesia, con un vaivén lento
         let eye = v3(-2.6 + 0.8 * t.sin(), 2.1 + 0.25 * (t * 0.7).cos(), -46.0 + 1.5 * (t * 0.5).sin());
         Cam { eye, fwd: (v3(0.6 + 1.5 * (t * 0.6).sin(), 7.5, 30.0) - eye).norm(), up: V3::UP, fov: 62.0 }
     }
@@ -1417,7 +1456,7 @@ impl App {
         title_c("Eginbeharraren deia", cx, 112.0, size, Color::new(1.0, 0.98, 0.92, 1.0));
         // El panel de ajustes llega hasta aquí arriba
         if !matches!(self.screen, Screen::Options | Screen::Keys) {
-            txt_c("Multijugador · Carentan, Normandía, 1944", cx, 150.0, 24.0, Color::new(1.0, 0.97, 0.9, 0.95));
+            txt_c("Multijugador · Normandía, 1944", cx, 150.0, 24.0, Color::new(1.0, 0.97, 0.9, 0.95));
         }
     }
 
@@ -1619,45 +1658,46 @@ impl App {
         let col = (w - 40.0) / 2.0;
         let x = cx - w / 2.0;
         let x2 = x + col + 40.0;
-        panel(Rect::new(x - 20.0, 180.0, w + 40.0, 500.0), 0.8);
-        text_field(Rect::new(x, 220.0, col, 40.0), "Nombre de la partida", &mut self.settings.host_name, 3, &mut self.focus, 32, any_char);
+        panel(Rect::new(x - 20.0, 172.0, w + 40.0, 466.0), 0.8);
+        text_field(Rect::new(x, 208.0, col, 38.0), "Nombre de la partida", &mut self.settings.host_name, 3, &mut self.focus, 32, any_char);
         // El código para los amigos, antes incluso de empezar
-        txt("Código para tus amigos", x2, 212.0, 18.0, DIM);
+        txt("Código para tus amigos", x2, 202.0, 18.0, DIM);
         let before = self.host_config();
         match self.tunnel.as_ref().map(|t| t.code.clone()) {
             None => {
-                if button(Rect::new(x2, 220.0, col, 40.0), "Generar código") {
+                if button(Rect::new(x2, 208.0, col, 38.0), "Generar código") {
                     self.open_host(None);
                 }
             }
             Some(code) => {
-                round_rect(Rect::new(x2, 220.0, col - 214.0, 40.0), 6.0, Color::new(0.0, 0.0, 0.0, 0.45));
-                txt(&code, x2 + 10.0, 247.0, fit(FontKind::Ui, &code, 20.0, col - 234.0), GOLD);
-                if small_button(Rect::new(x2 + col - 206.0, 224.0, 100.0, 32.0), if get_time() - self.copied < 2.0 { "Copiado" } else { "Copiar" }) {
+                round_rect(Rect::new(x2, 208.0, col - 214.0, 38.0), 6.0, Color::new(0.0, 0.0, 0.0, 0.45));
+                txt(&code, x2 + 10.0, 234.0, fit(FontKind::Ui, &code, 20.0, col - 234.0), GOLD);
+                if small_button(Rect::new(x2 + col - 206.0, 211.0, 100.0, 32.0), if get_time() - self.copied < 2.0 { "Copiado" } else { "Copiar" }) {
                     macroquad::miniquad::window::clipboard_set(&code);
                     self.copied = get_time();
                 }
-                if small_button(Rect::new(x2 + col - 98.0, 224.0, 98.0, 32.0), "Cerrar") {
+                if small_button(Rect::new(x2 + col - 98.0, 211.0, 98.0, 32.0), "Cerrar") {
                     self.close_host();
                 }
             }
         }
-        let d = stepper(x, 272.0, col, "Jugadores máximos", &self.settings.host_max.to_string());
+        let d = stepper(x, 256.0, col, "Jugadores máximos", &self.settings.host_max.to_string());
         self.settings.host_max = (self.settings.host_max as i32 + d).clamp(2, MAX_PLAYERS as i32) as u8;
         let bots = if self.settings.host_bots == 0 { "Sin bots".to_string() } else { format!("Hasta {}", self.settings.host_bots) };
-        let d = stepper(x, 314.0, col, "Bots", &bots);
+        let d = stepper(x, 296.0, col, "Bots", &bots);
         self.settings.host_bots = (self.settings.host_bots as i32 + d).clamp(0, MAX_PLAYERS as i32 - 1) as u8;
         let levels = ["Novatos", "Regulares", "Veteranos", "Élite"];
-        let d = stepper(x2, 272.0, col, "Nivel de los bots", levels[self.settings.host_bot_skill.min(3) as usize]);
+        let d = stepper(x2, 256.0, col, "Nivel de los bots", levels[self.settings.host_bot_skill.min(3) as usize]);
         self.settings.host_bot_skill = (self.settings.host_bot_skill as i32 + d).clamp(0, 3) as u8;
-        self.nation_stepper(x2, 314.0, col);
+        self.nation_stepper(x2, 296.0, col);
+        self.map_stepper(x, 336.0, col, true);
 
         let line = |s: &str, y: f32, size: f32, c: Color| txt(s, x, y, fit(FontKind::Ui, s, size, w), c);
-        line("Modos (se juegan en rotación, en este orden):", 374.0, 22.0, CREAM);
+        line("Modos (se juegan en rotación, en este orden):", 396.0, 22.0, CREAM);
         let mode_w = (w - 24.0) / 3.0;
         for (k, m) in Mode::ALL.iter().enumerate() {
             let on = self.settings.host_modes.iter().any(|s| s == m.short());
-            let r = Rect::new(x + (k % 3) as f32 * (mode_w + 12.0), 388.0 + (k / 3) as f32 * 44.0, mode_w, 36.0);
+            let r = Rect::new(x + (k % 3) as f32 * (mode_w + 12.0), 408.0 + (k / 3) as f32 * 42.0, mode_w, 36.0);
             let label = format!("{} {}", if on { "[x]" } else { "[ ]" }, lang::tr(m.name()));
             if small_button(r, &label) {
                 if on {
@@ -1681,19 +1721,29 @@ impl App {
                     TunnelState::Waiting => "Preparando el código para jugar por internet…".to_string(),
                     TunnelState::Failed => "Sin conexión a internet: solo se puede entrar desde tu red local.".to_string(),
                 };
-                line(&s, 500.0, 18.0, GOLD);
+                line(&s, 514.0, 18.0, GOLD);
             }
-            _ => line("Al generar el código se abre la partida: tus amigos ya pueden entrar y jugar, aunque tú no hayas entrado.", 500.0, 18.0, DIM),
+            _ => line("Al generar el código se abre la partida: tus amigos ya pueden entrar y jugar, aunque tú no hayas entrado.", 514.0, 18.0, DIM),
         }
-        line("En la misma red local te verán automáticamente en «Unirse a una partida».", 522.0, 18.0, DIM);
-        let go = button(Rect::new(x, 560.0, 300.0, 52.0), if self.host.is_some() { "Entrar en la partida" } else { "Crear y entrar" });
-        let back = button(Rect::new(x + w - 200.0, 560.0, 200.0, 52.0), "Volver") || is_key_pressed(KeyCode::Escape);
+        line("En la misma red local te verán automáticamente en «Unirse a una partida».", 536.0, 18.0, DIM);
+        let go = button(Rect::new(x, 566.0, 300.0, 52.0), if self.host.is_some() { "Entrar en la partida" } else { "Crear y entrar" });
+        let back = button(Rect::new(x + w - 200.0, 566.0, 200.0, 52.0), "Volver") || is_key_pressed(KeyCode::Escape);
         if go {
             self.settings.save();
             self.start_host(None);
         } else if back {
             self.settings.save();
             self.screen = Screen::Main;
+        }
+    }
+
+    /// Elegir mapa; con `all`, también todos por turnos.
+    fn map_stepper(&mut self, x: f32, y: f32, w: f32, all: bool) {
+        let n = deia::world::MAPS.len() as i32;
+        let cur = (self.settings.host_map as i32).min(if all { n } else { n - 1 });
+        let d = stepper(x, y, w, "Mapa", deia::world::MAPS.get(cur as usize).copied().unwrap_or("Los dos, por turnos"));
+        if d != 0 {
+            self.settings.host_map = (cur + d).rem_euclid(n + all as i32) as u8;
         }
     }
 
@@ -1714,15 +1764,16 @@ impl App {
         for (k, l) in ["No puedes morir y la munición no se acaba. Los bots son novatos.", "Puedes llevar cualquier arma de cualquier ejército."].iter().enumerate() {
             txt_c(l, cx, 258.0 + k as f32 * 24.0, fit(FontKind::Ui, l, 19.0, 660.0), DIM);
         }
-        self.nation_stepper(x, 306.0, 660.0);
-        txt_c("Elige un modo para empezar:", cx, 376.0, 22.0, CREAM);
+        self.nation_stepper(x, 296.0, 660.0);
+        self.map_stepper(x, 336.0, 660.0, false);
+        txt_c("Elige un modo para empezar:", cx, 398.0, 22.0, CREAM);
         for (k, m) in Mode::ALL.iter().enumerate() {
-            if button(Rect::new(x + (k % 2) as f32 * 335.0, 392.0 + (k / 2) as f32 * 54.0, 325.0, 44.0), m.name()) {
+            if button(Rect::new(x + (k % 2) as f32 * 335.0, 410.0 + (k / 2) as f32 * 50.0, 325.0, 42.0), m.name()) {
                 self.settings.save();
                 self.start_host(Some(*m));
             }
         }
-        if small_button(Rect::new(cx - 80.0, 566.0, 160.0, 38.0), "Volver") || is_key_pressed(KeyCode::Escape) {
+        if small_button(Rect::new(cx - 80.0, 570.0, 160.0, 38.0), "Volver") || is_key_pressed(KeyCode::Escape) {
             self.screen = Screen::Main;
         }
     }
@@ -3406,7 +3457,7 @@ impl App {
             }
             let (lo, hi) = (b.b.min - center, b.b.max - center);
             let p = [raw(v3(lo.x, 0.0, lo.z)), raw(v3(hi.x, 0.0, lo.z)), raw(v3(hi.x, 0.0, hi.z)), raw(v3(lo.x, 0.0, hi.z))];
-            let col = Color::new(0.86, 0.8, 0.66, 0.85);
+            let col = if b.mat == deia::world::Mat::Hedge { Color::new(0.42, 0.56, 0.30, 0.9) } else { Color::new(0.86, 0.8, 0.66, 0.85) };
             draw_triangle(p[0], p[1], p[2], col);
             draw_triangle(p[0], p[2], p[3], col);
         }
@@ -3749,6 +3800,16 @@ impl App {
         let which = if self.screen == Screen::Game { 2 } else { 1 };
         let vol = self.settings.music * if which == 1 { 0.6 } else { 0.5 };
         self.sounds.background(if vol > 0.01 { which } else { 0 }, vol);
+        if let Some(map) = self.wanted_map() {
+            // Primero el aviso y, en el cuadro siguiente, el trabajo
+            self.loading = !self.loading;
+            if self.loading {
+                loading_screen();
+            } else {
+                self.change_map(map);
+            }
+            return;
+        }
         match self.screen.clone() {
             Screen::Main => self.screen_main(),
             Screen::Join => self.screen_join(),
@@ -3973,7 +4034,7 @@ struct Demo {
 }
 
 fn demo_bot(addr: std::net::SocketAddr, name: String, stop: Arc<AtomicBool>, seed: u64) {
-    let world = World::load();
+    let world = World::load_map(demo_map());
     let Ok(mut c) = NetClient::connect_map(addr, &name, world.map_id) else { return };
     let mut rng = Rng::new(seed);
     let mut goal = world.waypoints[rng.index(world.waypoints.len())];
@@ -4001,6 +4062,22 @@ impl App {
     /// Devuelve la cámara impuesta por la demo, si la hay.
     fn demo_camera(&self, step: usize) -> Option<Cam> {
         let look = |eye: V3, target: V3, fov: f32| Some(Cam { eye, fwd: (target - eye).norm(), up: V3::UP, fov });
+        if self.world.map_id == deia::world::FARM {
+            // Las mismas capturas, con sitios de la granja
+            let (e, t, f) = match step {
+                2 => (v3(-1.5, 1.75, -40.0), v3(0.0, 3.4, 0.0), 68.0),
+                3 => (v3(5.0, 1.7, -13.0), v3(-10.0, 3.0, 8.0), 72.0),
+                6 => (v3(-34.0, 17.0, -44.0), v3(4.0, 1.0, 6.0), 74.0),
+                7 => (v3(-30.0, 1.7, -17.0), v3(-52.0, 1.0, -34.0), 70.0),
+                9 => (v3(32.0, 1.7, -16.0), v3(40.0, 1.4, 0.0), 68.0),
+                10 => (v3(14.0, 4.35, 5.4), v3(4.0, 0.5, 40.0), 65.0),
+                12 => (v3(12.0, 1.7, -9.5), v3(15.5, 2.0, 6.0), 78.0),
+                _ => (v3(-1.5, 1.75, -40.0), v3(0.0, 3.4, 0.0), 68.0),
+            };
+            if step != 4 && step != 8 {
+                return (step >= 2 && step != 5).then_some(Cam { eye: e, fwd: (t - e).norm(), up: V3::UP, fov: f });
+            }
+        }
         match step {
             2 => look(v3(-2.8, 1.75, -50.0), v3(1.0, 4.6, 0.0), 68.0),
             3 => look(v3(-10.0, 1.7, -27.0), v3(6.0, 2.6, 6.0), 72.0),
@@ -4154,6 +4231,13 @@ fn log_line(text: &str) {
     }
 }
 
+fn loading_screen() {
+    let (cx, cy) = (screen_width() / 2.0, screen_height() / 2.0);
+    clear_background(Color::new(0.80, 0.89, 0.95, 1.0));
+    title_c("Eginbeharraren deia", cx, cy, 56.0, Color::new(0.24, 0.30, 0.36, 1.0));
+    bold_c("Preparando el mapa…", cx, cy + 44.0, 22.0, Color::new(0.30, 0.38, 0.44, 1.0));
+}
+
 #[macroquad::main(window_conf)]
 async fn main() {
     // Cualquier error grave (también del servidor en su hilo) queda en el registro
@@ -4164,16 +4248,14 @@ async fn main() {
     load_fonts();
     // Pantalla de carga mientras se prepara el escenario
     for _ in 0..2 {
-        clear_background(Color::new(0.80, 0.89, 0.95, 1.0));
-        title_c("Eginbeharraren deia", screen_width() / 2.0, screen_height() / 2.0, 56.0, Color::new(0.24, 0.30, 0.36, 1.0));
-        bold_c("Preparando Carentan…", screen_width() / 2.0, screen_height() / 2.0 + 44.0, 22.0, Color::new(0.30, 0.38, 0.44, 1.0));
+        loading_screen();
         next_frame().await;
     }
     let mut demo = std::env::var("DEIA_CAPTURA").ok().map(|dir| {
         let _ = std::fs::create_dir_all(&dir);
         Demo { dir, step: 0, t: 0.0, stop: Arc::new(AtomicBool::new(false)) }
     });
-    let mut settings = if demo.is_some() { Settings::default() } else { Settings::load() };
+    let mut settings = if demo.is_some() { Settings { host_map: demo_map() as u8, ..Default::default() } } else { Settings::load() };
     if std::env::var("DEIA_PINTURA").map(|v| v == "no").unwrap_or(false) {
         settings.paint = false;
     }

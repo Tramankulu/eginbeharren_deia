@@ -1,4 +1,4 @@
-//! Carentan: escaleras, canal y caminos, andados de verdad con la física del juego.
+//! Los mapas: escaleras, canal y caminos, andados de verdad con la física del juego.
 
 use deia::math::*;
 use deia::net::*;
@@ -26,13 +26,14 @@ fn walk(w: &World, a: V3, b: V3, secs: f32) -> V3 {
 
 #[test]
 fn se_sube_al_primer_piso_sin_saltar() {
-    let w = World::village();
-    let up: Vec<V3> = w.waypoints.iter().copied().filter(|p| p.y > 3.0).collect();
-    assert!(up.len() >= 6, "faltan puntos en los primeros pisos: {}", up.len());
-    let start = w.allied_spawns[6];
-    for goal in up {
-        let end = walk(&w, start, goal, 90.0);
-        assert!(end.dist(goal) < 1.0, "no llega a {goal:?}: se queda en {end:?}");
+    for (w, floors) in [(World::village(), 6), (World::farm(), 4)] {
+        let up: Vec<V3> = w.waypoints.iter().copied().filter(|p| p.y > 2.5).collect();
+        assert!(up.len() >= floors, "faltan puntos en los primeros pisos: {}", up.len());
+        let start = w.allied_spawns[6];
+        for goal in up {
+            let end = walk(&w, start, goal, 90.0);
+            assert!(end.dist(goal) < 1.0, "mapa {}: no llega a {goal:?}: se queda en {end:?}", w.map_id);
+        }
     }
 }
 
@@ -51,18 +52,66 @@ fn se_sale_del_canal_andando() {
 
 #[test]
 fn todas_las_salidas_llegan_a_los_objetivos() {
-    let w = World::village();
-    for s in w.allied_spawns.iter().chain(&w.axis_spawns) {
-        for goal in w.bomb_sites {
-            let end = walk(&w, *s, goal, 120.0);
-            assert!(end.dist(goal) < 1.0, "de {s:?} a {goal:?} se queda en {end:?}");
+    for w in [World::village(), World::farm()] {
+        for s in w.allied_spawns.iter().chain(&w.axis_spawns) {
+            assert!(w.body_free(*s, 0.4, 1.8), "salida tapada: {s:?}");
+            for goal in w.bomb_sites.into_iter().chain(w.flag_bases) {
+                let end = walk(&w, *s, goal, 120.0);
+                assert!(end.dist(goal) < 1.0, "mapa {}: de {s:?} a {goal:?} se queda en {end:?}", w.map_id);
+            }
+        }
+        for t in &w.turrets {
+            assert!(w.body_free(t.stand, 0.4, 1.8), "ametralladora tapada: {:?}", t.stand);
         }
     }
 }
 
+/// Tumbado entre el trigo no se ve ni se es visto; de pie, sí. Las balas pasan.
+#[test]
+fn el_trigo_esconde_a_quien_se_tumba() {
+    let w = World::farm();
+    let (a, b) = (v3(-50.0, 0.0, -30.0), v3(-35.0, 0.0, -30.0));
+    let (up, low) = (V3::UP * STAND_EYE, V3::UP * PRONE_EYE);
+    assert!(w.sight(a + up, b + up));
+    assert!(!w.sight(a + low, b + low) && !w.sight(a + up, b + low));
+    assert!(w.los(a + low, b + low));
+    assert!(w.sight(a + low, a + low + V3::X * 2.0));
+}
+
+/// Con dos modos y dos mapas, cada modo pasa por los dos mapas; y quien juega
+/// se entera del cambio aunque su menú tuviera puesto el otro.
+#[test]
+fn la_partida_cambia_de_mapa() {
+    let cfg = ServerConfig { port: 0, modes: vec![Mode::Tdm, Mode::Dm], maps: vec![0, FARM], bots: 4, ..Default::default() };
+    let seen: std::collections::HashSet<_> = (0..4).map(|n| (cfg.modes[n % 2].short(), cfg.map_at(n))).collect();
+    assert_eq!(seen.len(), 4);
+
+    let mut s = Server::bind(ServerConfig { maps: vec![FARM], ..cfg.clone() }).unwrap();
+    let old = World::village();
+    let mut c = deia::client::NetClient::connect(format!("127.0.0.1:{}", s.local_port()).parse().unwrap(), "Uno").unwrap();
+    c.ready = false;
+    let map_after = |s: &mut Server, c: &mut deia::client::NetClient| {
+        for _ in 0..60 {
+            s.update();
+            c.update(&Default::default(), 1.0 / 60.0, &old);
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        }
+        c.snap.as_ref().expect("sin conexión").map
+    };
+    assert_eq!(map_after(&mut s, &mut c), FARM as u8);
+    s.reconfigure(ServerConfig { maps: vec![0], ..cfg });
+    assert_eq!(map_after(&mut s, &mut c), 0);
+}
+
 #[test]
 fn veinte_bots_caben_en_el_presupuesto() {
-    let cfg = ServerConfig { port: 0, modes: vec![Mode::Tdm], score_limit: Some(500), max_players: 20, bots: 20, bot_skill: 0.6, ..Default::default() };
+    for map in [0, FARM] {
+        twenty(map);
+    }
+}
+
+fn twenty(map: u32) {
+    let cfg = ServerConfig { port: 0, modes: vec![Mode::Tdm], maps: vec![map], score_limit: Some(500), max_players: 20, bots: 20, bot_skill: 0.6, ..Default::default() };
     let mut s = Server::bind(cfg).expect("bind");
     let t = std::time::Instant::now();
     let secs = 60;
@@ -71,7 +120,22 @@ fn veinte_bots_caben_en_el_presupuesto() {
     }
     let load = t.elapsed().as_secs_f32() / secs as f32;
     let kills: u32 = s.slots.iter().flatten().map(|p| p.kills as u32).sum();
-    println!("20 bots: {:.0} % de un núcleo, {kills} bajas en {secs} s", load * 100.0);
+    println!("mapa {map}, 20 bots: {:.0} % de un núcleo, {kills} bajas en {secs} s", load * 100.0);
     assert!(load < 0.5, "el servidor va justo: {load}");
     assert!(kills > 5);
+}
+
+/// En la granja hay pelea en todos los modos (el de zombis, en `bots.rs`: pide una persona).
+#[test]
+fn todos_los_modos_en_la_granja() {
+    for mode in Mode::ALL.into_iter().filter(|&m| m != Mode::Zombies) {
+        let mut s = Server::bind(ServerConfig { port: 0, modes: vec![mode], maps: vec![FARM], min_players: 1, max_players: 12, bots: 12, ..Default::default() }).unwrap();
+        let mut kills = 0;
+        for _ in 0..120 * TICK_HZ {
+            s.update();
+            kills = kills.max(s.slots.iter().flatten().map(|p| p.kills as u32).sum());
+        }
+        println!("{mode:?} en la granja: {kills} bajas, marcador {:?}", s.team_scores);
+        assert!(kills >= 5, "{mode:?}: solo {kills} bajas en dos minutos");
+    }
 }

@@ -1,4 +1,4 @@
-//! El mapa: Carentan en ruinas, hecho de cajas alineadas a los ejes,
+//! Los mapas (Carentan, aquí; la granja, en `granja.rs`), hechos de cajas alineadas a los ejes,
 //! con colisiones, trazado de rayos y línea de visión.
 
 use crate::math::*;
@@ -44,6 +44,24 @@ impl Aabb {
             && p.y <= self.max.y
             && p.z >= self.min.z
             && p.z <= self.max.z
+    }
+    /// Metros del tramo de `a` a `b` que caen dentro de la caja.
+    pub fn span(&self, a: V3, b: V3) -> f32 {
+        let d = b - a;
+        let (mut t0, mut t1) = (0.0f32, 1.0f32);
+        for k in 0..3 {
+            let (o, v, lo, hi) = (a.get(k), d.get(k), self.min.get(k), self.max.get(k));
+            if v.abs() < 1e-6 {
+                if o < lo || o > hi {
+                    return 0.0;
+                }
+                continue;
+            }
+            let (p, q) = ((lo - o) / v, (hi - o) / v);
+            t0 = t0.max(p.min(q));
+            t1 = t1.min(p.max(q));
+        }
+        (t1 - t0).max(0.0) * d.len()
     }
     /// Intersección rayo-caja (método de las losas). Devuelve distancia y normal de entrada.
     pub fn ray(&self, o: V3, d: V3, max_t: f32) -> Option<(f32, V3)> {
@@ -152,6 +170,10 @@ pub enum Prop {
     Tank(V3),
     /// Carro de heno (a lo largo de X).
     Cart(V3),
+    /// Seto de bocage: talud de tierra y maleza encima
+    Hedge(Aabb),
+    /// Almiar: pajar redondo al aire libre
+    Stack { c: V3, r: f32, h: f32 },
     /// Vidriera: rectángulo de `a` a `b` en el plano del muro, mirando a `n`.
     Glass { a: V3, b: V3, n: V3 },
 }
@@ -225,13 +247,15 @@ pub struct House {
     pub doors: Vec<Side>,
     pub mat: Mat,
     pub seed: u64,
+    /// Altura de los muros cuando no tiene pisos (iglesia, granero)
+    pub tall: f32,
 }
 
 impl House {
-    /// Altura del alero (la nave de la iglesia tiene 0 pisos y mide 9 m).
+    /// Altura del alero.
     pub fn eaves(&self) -> f32 {
         if self.floors == 0 {
-            9.0
+            self.tall
         } else {
             self.floors as f32 * FLOOR_H + 0.25
         }
@@ -292,6 +316,8 @@ pub struct World {
     pub turrets: Vec<Turret>,
     /// Copas de árbol y matorrales: tapan la vista (no las balas). (centro, radio)
     pub foliage: Vec<(V3, f32)>,
+    /// Trigales: tapan la vista de quien está tumbado dentro (no las balas)
+    pub crops: Vec<Aabb>,
     pub blocks: Vec<Block>,
     pub props: Vec<Prop>,
     /// Focos de incendio: (dónde, tamaño)
@@ -378,12 +404,12 @@ impl World {
         if (a.y - b.y).abs() > a.dist_flat(b) * 1.1 + 0.6 || !self.los(up(a, low), up(b, low)) || !self.los(up(a, 1.3), up(b, 1.3)) {
             return false;
         }
-        // Sobre un hoyo, que haya algo que pisar
+        // Sobre un hoyo o cambiando de altura, que haya algo que pisar
         let n = (a.dist_flat(b) / 0.5).ceil() as i32;
-        self.pits.is_empty()
+        (self.pits.is_empty() && (a.y - b.y).abs() <= 0.5)
             || (0..=n).all(|k| {
                 let p = a.lerp(b, k as f32 / n.max(1) as f32);
-                self.floor_at(p) > p.y - 0.7 || self.blocks.iter().any(|q| q.b.max.y > p.y - 0.7 && q.b.max.y < p.y + 0.4 && p.x > q.b.min.x && p.x < q.b.max.x && p.z > q.b.min.z && p.z < q.b.max.z)
+                self.floor_at(p) > p.y - 0.7 || self.blocks.iter().any(|q| q.b.max.y > p.y - 0.7 && q.b.max.y < p.y + 0.7 && p.x > q.b.min.x && p.x < q.b.max.x && p.z > q.b.min.z && p.z < q.b.max.z)
             })
     }
 
@@ -463,14 +489,14 @@ impl World {
     // Construcción del mapa
     // ------------------------------------------------------------------
 
-    fn add(&mut self, a: V3, b: V3, mat: Mat) {
+    pub(crate) fn add(&mut self, a: V3, b: V3, mat: Mat) {
         let bb = Aabb::new(a, b);
         let tint = 0.88 + 0.24 * hash3(bb.min);
         self.blocks.push(Block { b: bb, mat, tint, hidden: false, ruin: false });
     }
 
     /// Bloque de colisión que no se dibuja como caja.
-    fn add_hidden(&mut self, a: V3, b: V3, mat: Mat) {
+    pub(crate) fn add_hidden(&mut self, a: V3, b: V3, mat: Mat) {
         self.add(a, b, mat);
         self.blocks.last_mut().unwrap().hidden = true;
     }
@@ -478,7 +504,7 @@ impl World {
     /// Muro recto con huecos (puertas, ventanas, brechas), desde `yb`.
     /// Cada hueco: (centro desde el inicio del muro, ancho, y_inferior, y_superior).
     #[allow(clippy::too_many_arguments)]
-    fn wall(&mut self, along_x: bool, a0: f32, a1: f32, c: f32, t: f32, yb: f32, h: f32, mut ops: Vec<(f32, f32, f32, f32)>, mat: Mat) {
+    pub(crate) fn wall(&mut self, along_x: bool, a0: f32, a1: f32, c: f32, t: f32, yb: f32, h: f32, mut ops: Vec<(f32, f32, f32, f32)>, mat: Mat) {
         ops.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
         let seg = |s: &mut World, p0: f32, p1: f32, y0: f32, y1: f32| {
             if p1 - p0 < 0.01 || y1 - y0 < 0.01 {
@@ -505,11 +531,11 @@ impl World {
     }
 
     /// Una casa de Carentan. `doors` son las fachadas con puerta.
-    fn house(&mut self, r: [f32; 4], floors: u8, kind: Kind, doors: &[Side]) {
+    pub(crate) fn house(&mut self, r: [f32; 4], floors: u8, kind: Kind, doors: &[Side]) {
         let [x0, x1, z0, z1] = r;
         let hv = hash3(v3(x0, floors as f32, z0));
         let mat = if kind == Kind::Ruin || hv < 0.3 { Mat::Ashlar } else { Mat::Plaster };
-        let house = House { x0, x1, z0, z1, floors, kind, doors: doors.to_vec(), mat, seed: (hv * 1e6) as u64 };
+        let house = House { x0, x1, z0, z1, floors, kind, doors: doors.to_vec(), mat, seed: (hv * 1e6) as u64, tall: 0.0 };
         let (h, t) = (house.eaves(), WALL_T);
         match kind {
             Kind::Backdrop => {}
@@ -610,7 +636,7 @@ impl World {
     }
 
     /// Colisión del tejado: capas que se estrechan.
-    fn roof(&mut self, h: &House) {
+    pub(crate) fn roof(&mut self, h: &House) {
         let (y, rise, n) = (h.eaves(), h.rise(), 5);
         for k in 0..n {
             let f = 0.5 * (k as f32 + 0.5) / n as f32;
@@ -630,19 +656,26 @@ impl World {
         self.props.push(Prop::Rubble { c, r, h });
     }
 
-    fn crate_at(&mut self, x: f32, z: f32, level: f32) {
+    pub(crate) fn crate_at(&mut self, x: f32, z: f32, level: f32) {
         let y = level * 0.9;
         self.add(v3(x - 0.45, y, z - 0.45), v3(x + 0.45, y + 0.9, z + 0.45), Mat::Wood);
     }
 
-    fn tree(&mut self, x: f32, z: f32) {
+    pub(crate) fn tree(&mut self, x: f32, z: f32) {
         self.add_hidden(v3(x - 0.25, 0.0, z - 0.25), v3(x + 0.25, 4.0, z + 0.25), Mat::Bark);
         self.props.push(Prop::Tree { pos: v3(x, 0.0, z), size: 1.0 + 0.3 * hash3(v3(x, 3.0, z)) });
     }
 
-    fn sandbags(&mut self, a: V3, b: V3) {
+    pub(crate) fn sandbags(&mut self, a: V3, b: V3) {
         self.add_hidden(a, b, Mat::Sandbag);
         self.props.push(Prop::Sandbags(Aabb::new(a, b)));
+    }
+
+    pub(crate) fn tank(&mut self, t: V3) {
+        for (a, b) in [((-1.6, 0.0, -3.4), (-1.0, 1.15, 3.4)), ((1.0, 0.0, -3.4), (1.6, 1.15, 3.4)), ((-1.05, 0.35, -3.2), (1.05, 1.55, 3.0)), ((-0.95, 1.55, -0.9), (0.95, 2.35, 1.1))] {
+            self.add_hidden(t + v3(a.0, a.1, a.2), t + v3(b.0, b.1, b.2), Mat::Metal);
+        }
+        self.props.push(Prop::Tank(t));
     }
 
     fn sign(&mut self, c: V3, n: V3, kind: u8, w: f32) {
@@ -657,6 +690,7 @@ impl World {
         let mut w = World {
             turrets: Vec::new(),
             foliage: Vec::new(),
+            crops: Vec::new(),
             blocks: Vec::new(),
             props: Vec::new(),
             fires: Vec::new(),
@@ -786,7 +820,7 @@ impl World {
                     w.add(v3(bx - 0.5, 0.0, z - 0.4), v3(bx + 0.5, 6.5, z + 0.4), Mat::Ashlar);
                 }
             }
-            let nave = House { x0, x1, z0, z1, floors: 0, kind: Solid, doors: vec![], mat: Mat::Ashlar, seed: 5 };
+            let nave = House { x0, x1, z0, z1, floors: 0, kind: Solid, doors: vec![], mat: Mat::Ashlar, seed: 5, tall: hh };
             w.roof(&nave);
             w.props.push(Prop::Nave(nave));
             // Torre: abajo, un pórtico de paso; arriba, maciza
@@ -831,11 +865,7 @@ impl World {
         }
 
         // Tanque quemado en la plaza
-        let t = v3(5.6, 0.0, 29.5);
-        for (a, b) in [((-1.6, 0.0, -3.4), (-1.0, 1.15, 3.4)), ((1.0, 0.0, -3.4), (1.6, 1.15, 3.4)), ((-1.05, 0.35, -3.2), (1.05, 1.55, 3.0)), ((-0.95, 1.55, -0.9), (0.95, 2.35, 1.1))] {
-            w.add_hidden(t + v3(a.0, a.1, a.2), t + v3(b.0, b.1, b.2), Mat::Metal);
-        }
-        w.props.push(Prop::Tank(t));
+        w.tank(v3(5.6, 0.0, 29.5));
 
         // Tapias de patios y huertos
         let sw = 1.9;
@@ -953,6 +983,13 @@ impl World {
         for x in [-58.0f32, -50.0, -40.0, -33.0, -22.0, -12.0, 12.0, 20.0, 30.0, 38.0, 48.0, 58.0] {
             w.axis_spawns.push(v3(x, 0.0, 60.5));
         }
+        w.finish();
+        w
+    }
+
+    /// Lo que se calcula con el mapa ya montado: caminos de los bots y copas.
+    pub(crate) fn finish(&mut self) {
+        let w = self;
         // Malla de puntos de paso sobre lo que queda libre
         let n = (w.half / 4.5) as i32;
         for i in -n..=n {
@@ -969,7 +1006,6 @@ impl World {
         w.build_links();
         w.keep_connected();
         w.compute_foliage();
-        w
     }
 
     /// Quita los puntos de paso a los que no se llega desde la salida aliada.
@@ -1015,6 +1051,10 @@ impl World {
         }
         let d = b - a;
         let l2 = d.len_sq().max(1e-6);
+        // Entre el trigo se ve a un par de metros
+        if self.crops.iter().any(|c| c.span(a, b) > 3.0) {
+            return false;
+        }
         !self.foliage.iter().any(|&(c, r)| {
             let t = ((c - a).dot(d) / l2).clamp(0.0, 1.0);
             (a + d * t).dist(c) < r * 0.85
@@ -1122,9 +1162,23 @@ impl World {
 // Escenarios hechos en Blender (rol «escenario» del catálogo de modelos)
 // ----------------------------------------------------------------------
 
+/// Mapas del juego; su número es el `map_id`. Los escenarios de Blender llevan
+/// como número la huella del archivo.
+pub const MAPS: [&str; 2] = ["Carentan", "La granja"];
+pub const FARM: u32 = 1;
+
+pub fn builtin(map_id: u32) -> bool {
+    (map_id as usize) < MAPS.len()
+}
+
 impl World {
     /// El escenario del catálogo si lo hay (y es válido); si no, el pueblo.
     pub fn load() -> World {
+        World::load_map(0)
+    }
+
+    /// Igual, con otro de los mapas del juego.
+    pub fn load_map(map_id: u32) -> World {
         let cat = crate::model::catalog();
         if let Some(e) = cat.iter().find(|e| e.role == "escenario") {
             match World::from_scene(&e.file, e.num("escala").unwrap_or(1.0)) {
@@ -1132,7 +1186,7 @@ impl World {
                 Err(err) => eprintln!("Escenario no válido, se usa el pueblo: {err}"),
             }
         }
-        World::village()
+        if map_id == FARM { World::farm() } else { World::village() }
     }
 
     /// Construye el mapa a partir de los nombres de los objetos:
@@ -1154,6 +1208,7 @@ impl World {
         let mut w = World {
             turrets: Vec::new(),
             foliage: Vec::new(),
+            crops: Vec::new(),
             blocks: Vec::new(),
             props: Vec::new(),
             fires: Vec::new(),

@@ -56,6 +56,8 @@ struct Tile {
 
 pub struct Town {
     pipeline: Pipeline,
+    depth: Pipeline,
+    shadow_pass: RenderPass,
     tiles: Vec<Tile>,
     /// Texturas en el orden de `TEXTURES`
     pub textures: Vec<Texture2D>,
@@ -150,7 +152,25 @@ impl Town {
         );
         let depth = pipeline(shader::SHADOW_VERTEX, shader::SHADOW_FRAGMENT, &["Atlas"], vec![UniformDesc::new("ViewProj", UniformType::Mat4)]);
 
-        let mut tiles = Vec::new();
+        let sun_proj = sun_matrix();
+        let tp = |format| TextureParams { width: SHADOW_SIZE, height: SHADOW_SIZE, format, min_filter: FilterMode::Nearest, mag_filter: FilterMode::Nearest, ..Default::default() };
+        let color = ctx.new_render_texture(tp(TextureFormat::RGBA8));
+        let zbuf = ctx.new_render_texture(tp(TextureFormat::Depth));
+        let shadow_pass = ctx.new_render_pass(color, Some(zbuf));
+        textures.push(Texture2D::from_miniquad_texture(color));
+        let mut town = Town { pipeline: main, depth, shadow_pass, tiles: Vec::new(), textures, soldier, weapon, sun_proj };
+        town.rebuild(geos);
+        town
+    }
+
+    /// Sube otro escenario a la tarjeta gráfica y suelta el que hubiera.
+    pub fn rebuild(&mut self, geos: &[(Aabb, Geo)]) {
+        let gl = unsafe { get_internal_gl() };
+        let ctx = gl.quad_context;
+        for t in self.tiles.drain(..) {
+            ctx.delete_buffer(t.bind.vertex_buffers[0]);
+            ctx.delete_buffer(t.bind.index_buffer);
+        }
         for (bounds, g) in geos {
             let c = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
             let verts: Vec<SVertex> = g
@@ -160,30 +180,22 @@ impl Town {
                 .collect();
             let vb = ctx.new_buffer(BufferType::VertexBuffer, BufferUsage::Immutable, BufferSource::slice(&verts));
             let ib = ctx.new_buffer(BufferType::IndexBuffer, BufferUsage::Immutable, BufferSource::slice(&g.i));
-            tiles.push(Tile { bounds: *bounds, bind: Bindings { vertex_buffers: vec![vb], index_buffer: ib, images: vec![textures[8].raw_miniquad_id()] }, count: g.i.len() as i32 });
+            self.tiles.push(Tile { bounds: *bounds, bind: Bindings { vertex_buffers: vec![vb], index_buffer: ib, images: vec![self.textures[8].raw_miniquad_id()] }, count: g.i.len() as i32 });
         }
 
-        // Mapa de sombras: una sola vez, porque el sol y el pueblo no se mueven
-        let sun_proj = sun_matrix();
-        let tp = |format| TextureParams { width: SHADOW_SIZE, height: SHADOW_SIZE, format, min_filter: FilterMode::Nearest, mag_filter: FilterMode::Nearest, ..Default::default() };
-        let color = ctx.new_render_texture(tp(TextureFormat::RGBA8));
-        let zbuf = ctx.new_render_texture(tp(TextureFormat::Depth));
-        let pass = ctx.new_render_pass(color, Some(zbuf));
-        ctx.begin_pass(Some(pass), PassAction::clear_color(1.0, 1.0, 1.0, 1.0));
-        ctx.apply_pipeline(&depth);
-        for t in &tiles {
+        // Mapa de sombras: una sola vez, porque el sol y el escenario no se mueven
+        ctx.begin_pass(Some(self.shadow_pass), PassAction::clear_color(1.0, 1.0, 1.0, 1.0));
+        ctx.apply_pipeline(&self.depth);
+        for t in &self.tiles {
             ctx.apply_bindings(&t.bind);
-            ctx.apply_uniforms(UniformsSource::table(&sun_proj));
+            ctx.apply_uniforms(UniformsSource::table(&self.sun_proj));
             ctx.draw(0, t.count, 1);
         }
         ctx.end_render_pass();
-        textures.push(Texture2D::from_miniquad_texture(color));
-
-        let images: Vec<TextureId> = textures.iter().map(|t| t.raw_miniquad_id()).collect();
-        for t in &mut tiles {
+        let images: Vec<TextureId> = self.textures.iter().map(|t| t.raw_miniquad_id()).collect();
+        for t in &mut self.tiles {
             t.bind.images = images.clone();
         }
-        Town { pipeline: main, tiles, textures, soldier, weapon, sun_proj }
     }
 
     /// Dibuja el escenario en la pasada `pass` (que conserva lo ya dibujado).

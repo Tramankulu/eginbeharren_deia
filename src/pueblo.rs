@@ -2,6 +2,7 @@
 //! árboles y suelo. Se construye una vez al arrancar y va a la tarjeta gráfica.
 
 use crate::geo::*;
+use crate::granja;
 use crate::math::*;
 use crate::world::*;
 use std::f32::consts::TAU;
@@ -20,6 +21,8 @@ const IVY: [f32; 4] = px(1048.0, 24.0, 464.0, 464.0);
 const WINDOW: [[f32; 4]; 2] = [px(1537.0, 1.0, 254.0, 510.0), px(1793.0, 1.0, 254.0, 510.0)];
 const SHUTTER: [f32; 4] = px(1537.0, 513.0, 126.0, 510.0);
 const DOOR: [f32; 4] = px(1665.0, 513.0, 254.0, 510.0);
+const WHEAT: [f32; 4] = px(1044.0, 516.0, 488.0, 246.0);
+const GRASS: [f32; 4] = px(1044.0, 774.0, 488.0, 246.0);
 const SIGNS: [([f32; 4], f32); 6] = [
     (px(0.0, 512.0, 512.0, 192.0), 0.375),
     (px(0.0, 712.0, 512.0, 100.0), 0.195),
@@ -104,6 +107,13 @@ pub fn build(w: &World, skip: &[&str]) -> Vec<(Aabb, Geo)> {
                 let a = *pos + v3(-0.6, 0.62, 0.0);
                 g.cylinder(a, a + V3::X * 1.2, 0.62, 0.62, 14, [0.80, 0.66, 0.40, 1.0], true);
             }
+            Prop::Hedge(b) => hedge(&mut g, b, &mut rng),
+            Prop::Stack { c, r, h } => {
+                let col = [0.84, 0.68, 0.38, 1.0];
+                g.set(m::HAY).cylinder(*c, *c + V3::UP * (h * 0.45), r * 0.88, *r, 24, col, false);
+                g.cylinder(*c + V3::UP * (h * 0.42), *c + V3::UP * (h * 0.78), r * 1.06, r * 0.6, 24, col, false);
+                g.cylinder(*c + V3::UP * (h * 0.77), *c + V3::UP * *h, r * 0.62, 0.08, 24, col, false);
+            }
             Prop::Tank(c) => tank(&mut g, *c),
             Prop::Glass { a, b, n } => glass(&mut g, *a, *b, *n),
             Prop::Cart(c) => cart(&mut g, *c),
@@ -119,7 +129,8 @@ pub fn build(w: &World, skip: &[&str]) -> Vec<(Aabb, Geo)> {
     }
     litter(&mut g, w, &mut rng);
     weeds(&mut g, w, &mut rng);
-    distance(&mut g, &mut rng);
+    crops(&mut g, w, &mut rng);
+    distance(&mut g, w, &mut rng);
 
     for vx in &mut g.v {
         vx.ao = if vx.p.x.abs().max(vx.p.z.abs()) > 72.0 { 0.9 } else { occ.ao_at(vx.p, vx.n).max(0.25) };
@@ -143,6 +154,9 @@ fn side_of(n: V3) -> V3 {
 
 /// Cuánto hay de adoquín y de hierba en cada punto (el resto es tierra).
 fn ground_mix(w: &World, x: f32, z: f32) -> (f32, f32) {
+    if w.map_id == FARM {
+        return farm_mix(w, x, z);
+    }
     let green = [(-33.0, -20.0, -47.0, -41.0), (20.0, 33.0, -46.0, -40.0), (-33.0, -20.0, 6.0, 11.0), (20.0, 33.0, 5.0, 14.0), (-40.0, -11.0, 45.5, 58.0), (11.0, 40.0, 45.5, 58.0), (-60.0, -53.0, 44.0, 58.0), (52.0, 60.0, 44.0, 58.0)];
     let n = noise2(x * 0.16 + 5.0, z * 0.16) - 0.5;
     let inside = |b: &(f32, f32, f32, f32)| (x - b.0).min(b.1 - x).min(z - b.2).min(b.3 - z);
@@ -159,6 +173,102 @@ fn ground_mix(w: &World, x: f32, z: f32) -> (f32, f32) {
         return (0.0, 0.0);
     }
     (cobble * (1.0 - grass), grass)
+}
+
+/// La granja: hierba, salvo caminos de rodadas, trigales y el corral.
+fn farm_mix(w: &World, x: f32, z: f32) -> (f32, f32) {
+    let n = noise2(x * 0.3 + 5.0, z * 0.3) - 0.5;
+    let [x0, x1, z0, z1] = granja::YARD;
+    let yard = (x - x0).min(x1 - x).min(z - z0).min(z1 - z) * 0.4 + 0.3 + n;
+    // Entre las dos rodadas crece hierba
+    let lane = granja::lane_dist(x, z);
+    let ruts = ((1.9 + n * 1.6 - lane) * 0.9).clamp(0.0, 1.0) * if lane < 0.45 { 0.35 } else { 1.0 };
+    let crop = w.crops.iter().map(|c| (x - c.min.x).min(c.max.x - x).min(z - c.min.z).min(c.max.z - z) * 0.5 + 0.5).fold(0.0, f32::max);
+    let bare = yard.max(ruts).max(crop).clamp(0.0, 1.0);
+    let cobble = (yard.clamp(0.0, 1.0) * 1.6 * noise2(x * 0.12 + 20.0, z * 0.12)).min(1.0);
+    (if yard > 0.0 { cobble } else { 0.0 }, 1.0 - bare)
+}
+
+/// Seto: talud de tierra con hierba y, encima, maleza cerrada.
+fn hedge(g: &mut Geo, b: &Aabb, rng: &mut Rng) {
+    let s = b.size();
+    let along = if s.x > s.z { V3::X } else { V3::Z };
+    let (len, half) = (s.x.max(s.z), s.x.min(s.z) * 0.5);
+    let (c, side) = (v3(b.center().x, 0.0, b.center().z), along.cross(V3::UP).norm());
+    let a = c - along * (len * 0.5);
+    // Talud: perfil en trapecio
+    g.set(m::GROUND);
+    g.id = 0.42;
+    for sg in [-1.0f32, 1.0] {
+        let n = (side * sg + V3::UP * 0.5).norm();
+        g.quad_grid(a + side * (sg * (half + 0.35)), along * len, side * (-sg * 0.45) + V3::UP, n, [0.0, 0.62, 0.86, 0.42], (len / 1.5).ceil() as usize, 2);
+    }
+    // Fondo oscuro para que no se vea el otro lado entre las hojas
+    g.set(m::LEAVES).aabb(&Aabb::new(b.min + v3(0.35, 0.0, 0.35), b.max - v3(0.35, 0.45, 0.35)), [0.20, 0.27, 0.13, 1.0]);
+    g.set(m::CARD);
+    let id = g.id;
+    g.auto = false;
+    let n = (len / 0.34).ceil() as usize;
+    for k in 0..n {
+        let q = (k as f32 + rng.f()) / n as f32 * len;
+        // Un tono cada pocos metros: la tinta separa las matas
+        g.id = (id + (q / 2.6).floor() * 0.13).fract();
+        let top = b.max.y + 0.35 * noise2(q * 0.5 + a.x, a.z) - 0.25;
+        for (j, y) in [0.95f32, 1.65, 2.35].into_iter().enumerate() {
+            for sg in [-1.0f32, 1.0] {
+                if (k + j) % 2 == 1 && rng.chance(0.35) {
+                    continue;
+                }
+                let r = rng.range(0.5, 0.78);
+                let t = rng.range(-0.5, 0.5);
+                let nn = (side * sg + V3::UP * 0.35 + along * t).norm();
+                let e = V3::UP.cross(nn).norm();
+                let u = nn.cross(e);
+                let l = 0.72 + 0.13 * j as f32 + rng.range(-0.06, 0.06);
+                g.card(a + along * q + side * (sg * (half - 0.1 + 0.2 * rng.f())) + V3::UP * (y + rng.range(-0.25, 0.25)), e * r, u * r, nn, if j == 0 { IVY } else { LEAF[rng.index(2)] }, [l, l, l * 0.95, 1.0]);
+            }
+        }
+        let r = rng.range(0.55, 0.85);
+        let l = rng.range(1.0, 1.14);
+        let t = rng.range(-0.6, 0.6);
+        let nn = (V3::UP + side * t).norm();
+        g.card(a + along * q + side * rng.range(-0.3, 0.3) + V3::UP * top, along * r, (V3::UP * 0.7 + side * t).norm() * r, nn, LEAF[rng.index(2)], [l, l, l, 1.0]);
+    }
+    // Las cabeceras, junto a los pasos
+    for (e, sg) in [(a, -1.0f32), (a + along * len, 1.0)] {
+        for _ in 0..12 {
+            let l = rng.range(0.75, 1.0);
+            let r = rng.range(0.5, 0.75);
+            g.card(e + side * rng.range(-half, half) + V3::UP * rng.range(0.7, 2.9), side * r, V3::UP * r, along * sg, LEAF[rng.index(2)], [l, l, l, 1.0]);
+        }
+    }
+    g.auto = true;
+}
+
+/// Trigo: hileras de espigas cruzadas.
+fn crops(g: &mut Geo, w: &World, rng: &mut Rng) {
+    g.set(m::CARD);
+    for c in &w.crops {
+        g.next_id();
+        g.auto = false;
+        let mut z = c.min.z + 0.3;
+        while z < c.max.z {
+            let mut x = c.min.x + rng.f();
+            while x < c.max.x {
+                let p = v3(x, 0.0, z + rng.range(-0.15, 0.15));
+                x += 0.95;
+                if !w.body_free(p, 0.3, 0.8) {
+                    continue;
+                }
+                let h = c.max.y * rng.range(0.9, 1.12);
+                let a = rng.range(-0.7, 0.7);
+                let l = rng.range(0.92, 1.08);
+                g.card(p + V3::UP * (h * 0.5), v3(a.cos(), 0.0, a.sin()) * 0.95, V3::UP * (h * 0.5), V3::UP, WHEAT, [l, l, l, 1.0]);
+            }
+            z += 0.5;
+        }
+        g.auto = true;
+    }
 }
 
 fn ground(g: &mut Geo, w: &World) {
@@ -712,12 +822,21 @@ fn weeds(g: &mut Geo, w: &World, rng: &mut Rng) {
             continue;
         }
         n += 1;
-        if n > 1500 {
+        if n > 1500 && w.map_id != FARM {
             break;
         }
         let s = if green > 0.5 { rng.range(0.16, 0.32) } else { rng.range(0.14, 0.34) };
         let a = rng.range(0.0, TAU);
         g.set(m::CARD);
+        if w.map_id == FARM && !(foot && rng.chance(0.4)) {
+            // Hierba en manchas, siempre más baja que alguien tumbado: que no esconda a nadie
+            let s = s * if noise2(p.x * 0.15, p.z * 0.15 + 70.0) > 0.5 { 0.72 } else { 0.5 };
+            g.id = 0.42;
+            g.auto = false;
+            g.card(p + V3::UP * (s * 0.9), v3(a.cos(), 0.0, a.sin()) * (s * 2.4), V3::UP * s, V3::UP, GRASS, WHITE);
+            g.auto = true;
+            continue;
+        }
         for k in 0..2 {
             let a = a + k as f32 * 1.5;
             let light = rng.range(0.85, 1.15);
@@ -727,18 +846,32 @@ fn weeds(g: &mut Geo, w: &World, rng: &mut Rng) {
 }
 
 /// Tejados y arboledas a lo lejos: el resto de la ciudad.
-fn distance(g: &mut Geo, rng: &mut Rng) {
+fn distance(g: &mut Geo, w: &World, rng: &mut Rng) {
+    let farm = w.map_id == FARM;
     g.set(m::GROUND);
     g.id = 0.42;
-    for (x0, x1, z0, z1) in [(-400.0, 400.0, 76.0, 400.0), (-400.0, 400.0, -400.0, -76.0), (76.0, 400.0, -76.0, 76.0), (-400.0, -76.0, -76.0, 76.0)] {
-        g.quad_grid(v3(x0, -0.05, z0), V3::X * (x1 - x0), V3::Z * (z1 - z0), V3::UP, [0.2, 0.6, 1.0, 0.42], 8, 8);
+    // En la granja se ve el horizonte desde el pajar
+    let far = if farm { 1500.0 } else { 400.0 };
+    for (x0, x1, z0, z1) in [(-far, far, 76.0, far), (-far, far, -far, -76.0), (76.0, far, -76.0, 76.0), (-far, -76.0, -76.0, 76.0)] {
+        g.quad_grid(v3(x0, -0.05, z0), V3::X * (x1 - x0), V3::Z * (z1 - z0), V3::UP, if farm { [0.0, 1.0, 1.0, 0.42] } else { [0.2, 0.6, 1.0, 0.42] }, 8, 8);
     }
-    for _ in 0..120 {
+    if farm {
+        // Campos con sus lindes, y el pueblo al norte
+        for k in 0..46 {
+            let a = k as f32 * 2.4;
+            let d = rng.range(92.0, 250.0);
+            let (c, l) = (v3(a.cos() * d, 0.0, a.sin() * d), rng.range(14.0, 40.0));
+            let e = if rng.chance(0.5) { v3(l, 0.0, 1.2) } else { v3(1.2, 0.0, l) };
+            g.set(m::LEAVES).aabb(&Aabb::new(c - e, c + e + V3::UP * rng.range(3.0, 5.0)), shade([0.36, 0.44, 0.22, 1.0], rng.range(0.85, 1.1)));
+        }
+        tower(g, &Aabb::new(v3(-64.0, 0.0, 196.0), v3(-56.8, 25.0, 203.2)), 41.0);
+    }
+    for _ in 0..if farm { 9 } else { 120 } {
         let a = rng.range(0.0, TAU);
         let d = rng.range(112.0, 240.0);
         let (x, z) = (a.cos() * d, a.sin() * d);
         let (hw, hd) = (rng.range(4.0, 8.0), rng.range(4.0, 7.0));
-        let h = House { x0: x - hw, x1: x + hw, z0: z - hd, z1: z + hd, floors: 2 + rng.index(3) as u8, kind: Kind::Backdrop, doors: vec![], mat: Mat::Plaster, seed: 1 };
+        let h = House { x0: x - hw, x1: x + hw, z0: z - hd, z1: z + hd, floors: 2 + rng.index(3) as u8, kind: Kind::Backdrop, doors: vec![], mat: Mat::Plaster, seed: 1, tall: 0.0 };
         g.set(m::PLASTER).aabb(&Aabb::new(v3(h.x0, 0.0, h.z0), v3(h.x1, h.eaves(), h.z1)), WHITE);
         roof(g, &h, rng);
         for side in SIDES {
@@ -751,9 +884,9 @@ fn distance(g: &mut Geo, rng: &mut Rng) {
             }
         }
     }
-    for _ in 0..70 {
+    for _ in 0..if farm { 130 } else { 70 } {
         let a = rng.range(0.0, TAU);
-        let d = rng.range(84.0, 230.0);
+        let d = rng.range(if farm { 72.0 } else { 84.0 }, 230.0);
         let s = rng.range(1.2, 2.0);
         tree(g, v3(a.cos() * d, -0.2, a.sin() * d), s, rng);
     }

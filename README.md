@@ -1,9 +1,10 @@
 # Eginbeharraren deia
 
 Shooter **multijugador en línea** de la Segunda Guerra Mundial, escrito en Rust e inspirado en
-los clásicos de 2005. Aliados contra Eje en Carentan, Normandía, junio de 1944.
+los clásicos de 2005. Aliados contra Eje en Normandía, junio de 1944.
 
 - **Windows y Ubuntu**, con instaladores de doble clic.
+- **Dos mapas**: Carentan, de calles y casas, y la granja, de campos abiertos entre setos.
 - **Seis modos**: Todos contra todos, Por equipos, Buscar y destruir, Captura la bandera, Cuartel General y Zombis.
 - **Como en los viejos tiempos**: cualquiera crea partida desde el menú o lanza un servidor
   dedicado; los demás entran con un código o la ven aparecer sola en la red local.
@@ -16,17 +17,23 @@ los clásicos de 2005. Aliados contra Eje en Carentan, Normandía, junio de 1944
 ![Tejados de Carentan](docs/capturas/tejados.jpg)
 
 Ilustración de tebeo: contorno de tinta, sol de tarde con sombras nítidas y texturas que
-parecen pintadas a mano. El mapa es **Carentan**: la calle mayor con sus fachadas de piedra
+parecen pintadas a mano. **Carentan** es la pelea de cerca: la calle mayor con sus fachadas de piedra
 y contraventanas azules, el canal con tres puentes, la plaza y la iglesia con su torre
 gótica, casas en las que se entra (en tres se sube al primer piso), ruinas y escombros por
 los que se trepa, incendios y cazas que cruzan el cielo.
+
+![La granja](docs/capturas/granja.jpg)
+
+**La granja** es para fusiles y miras: setos altos con pasos, trigales en los que se esconde quien
+se tumba (también de los bots), corral con casa, establo y un granero con altillo, una casa en
+ruinas y un tanque quemado. Quien crea la partida elige uno de los dos o ambos por turnos.
 
 Los soldados salen de las láminas dibujadas de `tools/laminas/`: `tools/laminas.py` mide en ellas la
 silueta (de frente, de perfil y de espaldas), le da volumen y la viste con el propio dibujo, y
 `tools/figuras.py` añade cabeza, casco y manos y lo junta todo. Las armas y las manos en primera persona
 son volúmenes hechos con código (`tools/arsenal.py`, `tools/manos.py`; se exportan con `tools/exporta.py`). No hay modelos de terceros:
 `tools/texturas.py` pinta las texturas y el cielo
-y `src/pueblo.rs` levanta el pueblo al arrancar. La tinta se puede quitar en
+y `src/pueblo.rs` levanta el mapa (`src/world.rs`, `src/granja.rs`). La tinta se puede quitar en
 *Ajustes › Contorno de tinta*. Si el equipo va por debajo de 40 imágenes por segundo, el
 juego baja solo la calidad de la imagen.
 
@@ -47,6 +54,7 @@ sigue dibujando como siempre. Qué hay que encargar o comprar y cómo prepararlo
 | ![En primera persona](docs/capturas/primera-persona.jpg) | ![Recargando el Garand](docs/capturas/recarga.jpg) |
 | ![Apuntando](docs/capturas/apuntando.jpg) | ![Soldados de tres ejércitos](docs/capturas/soldados.jpg) |
 | ![De rodillas, tumbados y de pie](docs/capturas/posturas.jpg) | ![Elegir equipo](docs/capturas/equipamiento.jpg) |
+| ![El corral de la granja](docs/capturas/corral.jpg) | ![El trigal](docs/capturas/trigal.jpg) |
 | ![Calle mayor](docs/capturas/calle-mayor.jpg) | ![La iglesia](docs/capturas/iglesia.jpg) |
 
 ## Instalar
@@ -95,6 +103,7 @@ eginbeharraren-deia-server --nombre "Mi servidor" --max 20 --modos tdm,hq,sd,ctf
 | `--nombre` | Nombre que ven los jugadores |
 | `--puerto` | Puerto UDP (por defecto 28960) |
 | `--max` | Jugadores máximos (2–20) |
+| `--mapas` | Rotación: `carentan`, `granja` |
 | `--modos` | Rotación: `dm`, `tdm`, `sd`, `ctf`, `hq`, `zombis` |
 | `--limite` | Límite de puntuación (sustituye al del modo) |
 | `--tiempo` | Límite de tiempo en minutos |

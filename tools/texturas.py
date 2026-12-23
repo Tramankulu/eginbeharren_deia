@@ -417,6 +417,43 @@ def atlas():
     Image.fromarray(a).save(os.path.join(OUT, "atlas.png"))
 
 
+def campo():
+    """Trigo y hierba alta: van en el hueco libre del atlas ya hecho."""
+    r = np.random.default_rng(44)
+    f = os.path.join(OUT, "atlas.png")
+    A = Image.open(f)
+    for y0, alto, n, tonos, fondo in (
+        (516, 246, 300, [(150, 104, 48), (184, 134, 62), (212, 164, 80), (232, 192, 108)], (190, 146, 72)),
+        (774, 246, 260, [(70, 92, 44), (92, 116, 52), (122, 144, 64), (152, 170, 84)], (100, 124, 58)),
+    ):
+        im = Image.new("RGBA", (488, alto), fondo + (0,))
+        d = ImageDraw.Draw(im)
+        for k in range(n):
+            t = k / n
+            x = r.uniform(12, 476)
+            # Más baja hacia los lados: así no se ve el corte recto del recorte
+            borde = np.clip(min(x - 12, 476 - x) / (60 if y0 < 700 else 200), 0, 1) ** 0.6
+            h = alto * r.uniform(0.62, 0.97) * (1 - 0.12 * t) * (0.3 + 0.7 * borde)
+            dx = r.uniform(-26, 26)
+            c = tonos[int(np.clip(t * 1.6 + r.uniform(-0.6, 2.6), 0, 3))]
+            px = lambda q: (x + dx * q * q, alto - h * q)
+            w = 5 if y0 < 700 else 8
+            # Tallo u hoja: ancha abajo y en punta
+            izq = [(px(q)[0] - w * (1 - q) / 2 - 1, px(q)[1]) for q in np.linspace(0, 1, 7)]
+            der = [(px(q)[0] + w * (1 - q) / 2 + 1, px(q)[1]) for q in np.linspace(1, 0, 7)]
+            d.polygon(izq + der, fill=c + (255,))
+            if y0 < 700:
+                for q in np.linspace(0.76, 0.98, 6):
+                    cx, cy = px(q)
+                    e = tonos[min(3, tonos.index(c) + 1)]
+                    for s in (-1, 1):
+                        d.polygon([(cx, cy + 7), (cx + s * 8, cy), (cx + s * 3, cy - 10), (cx, cy - 3)], fill=e + (255,))
+                cx, cy = px(1.0)
+                d.line((cx, cy, cx + dx * 0.3, max(cy - 14, 0)), fill=c + (255,), width=2)
+        A.paste(im, (1044, y0))
+    A.save(f)
+
+
 # ------------------------------------------------- Cielo pintado (4096×1024)
 def cielo():
     """Panorama de 360°; v=0 cénit, v=1 horizonte. Cúmulos hechos de bolas."""
@@ -496,7 +533,7 @@ def cielo():
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     import sys
-    for f in (silleria, revoco, mamposteria, adoquin, tierra, cesped, pizarra, madera, atlas, cielo):
+    for f in (silleria, revoco, mamposteria, adoquin, tierra, cesped, pizarra, madera, atlas, campo, cielo):
         if len(sys.argv) < 2 or f.__name__ in sys.argv[1:]:
             f()
             print(f.__name__)

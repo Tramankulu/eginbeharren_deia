@@ -7,7 +7,7 @@
 # - Cualquier persona puede corregir o añadir frases: basta con editar este archivo.
 
 # ---------------------------------------------------------------- Menú principal
-Multijugador · Carentan, Normandía, 1944 | Jokalari anitz · Carentan, Normandia, 1944 | Multiplayer · Carentan, Normandy, 1944 | Multijoueur · Carentan, Normandie, 1944 | Mehrspieler · Carentan, Normandie, 1944 | Сетевая игра · Карантан, Нормандия, 1944 | Multijugador · Carentan, Normandia, 1944 | Multixogador · Carentan, Normandía, 1944 | | C'hoari a-stroll · Carentan, Normandi, 1944
+Multijugador · Normandía, 1944 | Jokalari anitz · Normandia, 1944 | Multiplayer · Normandy, 1944 | Multijoueur · Normandie, 1944 | Mehrspieler · Normandie, 1944 | Сетевая игра · Нормандия, 1944 | Multijugador · Normandia, 1944 | Multixogador · Normandía, 1944 | | C'hoari a-stroll · Normandi, 1944
 Unirse a una partida | Partida batean sartu | Join a game | Rejoindre une partie | Einem Spiel beitreten | Присоединиться к игре | Unir-se a una partida | Unirse a unha partida | | Mont en ur c'hoariadenn
 Crear partida | Partida sortu | Host a game | Créer une partie | Spiel erstellen | Создать игру | Crear una partida | Crear partida | | Krouiñ ur c'hoariadenn
 Ajustes | Ezarpenak | Settings | Options | Einstellungen | Настройки | Configuració | Axustes | | Arventennoù
@@ -43,7 +43,7 @@ Idioma | Hizkuntza | Language | Langue | Sprache | Язык | Idioma | Idioma | 
 No se pudo abrir la red: {} | Ezin izan da sarea ireki: {} | Could not open the network: {} | Impossible d'ouvrir le réseau : {} | Netzwerk konnte nicht geöffnet werden: {} | Не удалось открыть сеть: {} | No s'ha pogut obrir la xarxa: {} | Non se puido abrir a rede: {} | | N'eus ket bet gallet digeriñ ar rouedad : {}
 No se pudo abrir el puerto {}: {} | Ezin izan da {} ataka ireki: {} | Could not open port {}: {} | Impossible d'ouvrir le port {} : {} | Port {} konnte nicht geöffnet werden: {} | Не удалось открыть порт {}: {} | No s'ha pogut obrir el port {}: {} | Non se puido abrir o porto {}: {} | | N'eus ket bet gallet digeriñ ar porzh {} : {}
 ¿Hay otro servidor abierto en este equipo? Prueba con otro puerto. | Beste zerbitzari bat al dago irekita ordenagailu honetan? Saiatu beste ataka batekin. | Is another server open on this computer? Try another port. | Un autre serveur est-il ouvert sur cet ordinateur ? Essayez un autre port. | Läuft auf diesem Rechner schon ein Server? Versuche einen anderen Port. | На этом компьютере уже запущен сервер? Попробуйте другой порт. | Hi ha un altre servidor obert en aquest ordinador? Prova amb un altre port. | Hai outro servidor aberto neste equipo? Proba con outro porto. | Hi ha un altre servidor obert en este ordinador? Prova amb un altre port. | Ur servijer all a zo digor war an urzhiataer-mañ? Klask gant ur porzh all.
-Preparando Carentan… | Carentan prestatzen… | Preparing Carentan… | Préparation de Carentan… | Carentan wird vorbereitet… | Подготовка Карантана… | Preparant Carentan… | Preparando Carentan… | | O prientiñ Carentan…
+Preparando el mapa… | Mapa prestatzen… | Preparing the map… | Préparation de la carte… | Karte wird vorbereitet… | Подготовка карты… | Preparant el mapa… | Preparando o mapa… | | O prientiñ ar gartenn…
 Aviso | Oharra | Notice | Avis | Hinweis | Внимание | Avís | Aviso | | Kemenn
 Conectando… | Konektatzen… | Connecting… | Connexion… | Verbinde… | Подключение… | Connectant… | Conectando… | | O kennaskañ…
 Contactando con {} | {} zerbitzariarekin harremanetan | Contacting {} | Contact avec {} | Kontaktiere {} | Связь с {} | Contactant amb {} | Contactando con {} | | O vont e darempred gant {}
@@ -51,6 +51,9 @@ Cancelar | Utzi | Cancel | Annuler | Abbrechen | Отмена | Cancel·lar | Ca
 
 # ---------------------------------------------------------------- Naciones, equipos y modos
 Aliados | Aliatuak | Allies | Alliés | Alliierte | Союзники | Aliats | Aliados | | Kevredidi
+Mapa | Mapa | Map | Carte | Karte | Карта | Mapa | Mapa | | Kartenn
+La granja | Baserria | The farm | La ferme | Der Bauernhof | Ферма | La granja | A granxa | La granja | Ar feurm
+Los dos, por turnos | Biak, txandaka | Both, in turn | Les deux, à tour de rôle | Beide im Wechsel | Обе по очереди | Tots dos, per torns | Os dous, por quendas | Els dos, per torns | An div, tro-ha-tro
 Eje | Ardatza | Axis | Axe | Achse | Ось | Eix | Eixo | | Ahel
 Estados Unidos | Estatu Batuak | United States | États-Unis | Vereinigte Staaten | США | Estats Units | Estados Unidos | | Stadoù-Unanet
 Reino Unido | Erresuma Batua | United Kingdom | Royaume-Uni | Vereinigtes Königreich | Великобритания | Regne Unit | Reino Unido | | Rouantelezh-Unanet

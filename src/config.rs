@@ -25,6 +25,8 @@ pub struct Settings {
     pub host_bot_skill: u8,
     /// Nación de los Aliados al crear partida (ver `sim::nation`)
     pub host_nation: u8,
+    /// Mapa al crear partida o entrenar (ver `world::MAPS`); el siguiente al último, todos
+    pub host_map: u8,
     /// Experiencia acumulada (rango)
     pub xp: u32,
     /// Equipamiento: clase, arma principal y ventaja
@@ -56,6 +58,7 @@ impl Default for Settings {
             host_bots: 8,
             host_bot_skill: 1,
             host_nation: 0,
+            host_map: 0,
             xp: 0,
             class: 0,
             primary: 255,
@@ -112,6 +115,7 @@ impl Settings {
                 }
                 "servidor_bots" => s.host_bots = v.parse().unwrap_or(s.host_bots),
                 "servidor_nivel_bots" => s.host_bot_skill = v.parse().unwrap_or(s.host_bot_skill),
+                "servidor_mapa" => s.host_map = v.parse().unwrap_or(0),
                 "servidor_aliados" => s.host_nation = crate::sim::parse_nation(v).unwrap_or(0),
                 "musica" => s.music = v.parse::<f32>().unwrap_or(0.5).clamp(0.0, 1.0),
                 "experiencia" => s.xp = v.parse().unwrap_or(0),
@@ -129,6 +133,7 @@ impl Settings {
         }
         s.host_bots = s.host_bots.min(crate::net::MAX_PLAYERS as u8 - 1);
         s.host_bot_skill = s.host_bot_skill.min(3);
+        s.host_map = s.host_map.min(crate::world::MAPS.len() as u8);
         s.class = s.class.min(crate::sim::CLASSES.len() as u8 - 1);
         s.perk = s.perk.min(crate::sim::perk::COUNT - 1);
         s.sensitivity = s.sensitivity.clamp(0.2, 10.0);
@@ -141,10 +146,11 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let mut t = self.base_text();
         t.push_str(&format!(
-            "servidor_bots={}\nservidor_nivel_bots={}\nservidor_aliados={}\nmusica={:.2}\nexperiencia={}\nclase={}\narma={}\nventaja={}\npistola={}\nidioma={}\n",
+            "servidor_bots={}\nservidor_nivel_bots={}\nservidor_aliados={}\nservidor_mapa={}\nmusica={:.2}\nexperiencia={}\nclase={}\narma={}\nventaja={}\npistola={}\nidioma={}\n",
             self.host_bots,
             self.host_bot_skill,
             crate::sim::nation_short(self.host_nation),
+            self.host_map,
             self.music,
             self.xp,
             self.class,

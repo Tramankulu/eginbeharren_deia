@@ -5,7 +5,7 @@ use crate::bots::{BotView, Brain, PView};
 use crate::math::*;
 use crate::net::*;
 use crate::sim::*;
-use crate::world::World;
+use crate::world::{builtin, World};
 use std::collections::VecDeque;
 use std::io::ErrorKind;
 use std::net::{SocketAddr, UdpSocket};
@@ -33,6 +33,8 @@ pub struct ServerConfig {
     pub bot_skill: f32,
     /// Nación del bando aliado: estadounidenses, británicos o soviéticos
     pub allied_nation: u8,
+    /// Mapas en rotación (números de `world::MAPS`)
+    pub maps: Vec<u32>,
     /// Entrenamiento: las personas no mueren, tienen munición sin fin y pueden
     /// llevar cualquier arma. Solo para jugar en este mismo equipo
     pub training: bool,
@@ -64,9 +66,20 @@ impl Default for ServerConfig {
             bots: 0,
             bot_skill: 0.5,
             allied_nation: nation::US,
+            maps: vec![0],
             training: false,
             wait_humans: false,
         }
+    }
+}
+
+impl ServerConfig {
+    /// Mapa de la partida número `n`. Si modos y mapas dan la vuelta a la vez, se
+    /// desfasan para que cada modo pase por todos los mapas.
+    pub fn map_at(&self, n: usize) -> u32 {
+        let (modes, maps) = (self.modes.len().max(1), self.maps.len().max(1));
+        let k = if modes % maps == 0 { n + n / modes } else { n };
+        self.maps.get(k % maps).copied().unwrap_or(0)
     }
 }
 
@@ -167,6 +180,8 @@ pub struct Server {
     pub rng: Rng,
     pub mode: Mode,
     mode_idx: usize,
+    /// Partidas jugadas: decide el mapa
+    played: usize,
     pub phase: Phase,
     pub phase_t: f32,
     pub team_scores: [u16; 2],
@@ -210,7 +225,7 @@ impl Server {
     pub fn bind(cfg: ServerConfig) -> std::io::Result<Server> {
         let sock = UdpSocket::bind(("0.0.0.0", cfg.port))?;
         sock.set_nonblocking(true)?;
-        let world = World::load();
+        let world = World::load_map(cfg.map_at(0));
         let mode = cfg.modes.first().copied().unwrap_or(Mode::Tdm);
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -224,6 +239,7 @@ impl Server {
             rng: Rng::new(seed),
             mode,
             mode_idx: 0,
+            played: 0,
             phase: Phase::Warmup,
             phase_t: 0.0,
             team_scores: [0, 0],
@@ -308,17 +324,19 @@ impl Server {
     /// Cambia los ajustes sin cerrar. El modo se aplica ya si nadie ha empezado
     /// a jugar; si no, en la siguiente partida.
     pub fn reconfigure(&mut self, cfg: ServerConfig) {
-        let modes = std::mem::replace(&mut self.cfg, cfg).modes;
+        let old = std::mem::replace(&mut self.cfg, cfg);
         self.cfg.max_players = self.cfg.max_players.clamp(2, MAX_PLAYERS);
         if self.cfg.modes.is_empty() {
             self.cfg.modes.push(Mode::Tdm);
         }
-        if self.cfg.modes == modes {
+        if self.cfg.modes == old.modes && self.cfg.maps == old.maps {
             return;
         }
         if self.phase == Phase::Warmup && !self.any_human_ready() {
             self.mode_idx = 0;
             self.mode = self.cfg.modes[0];
+            self.played = 0;
+            self.change_map();
             self.setup_mode();
         } else {
             self.mode_idx = self.cfg.modes.iter().position(|&m| m == self.mode).unwrap_or(self.cfg.modes.len() - 1);
@@ -481,7 +499,8 @@ impl Server {
             reject(self, "Versión del juego distinta a la del servidor");
             return;
         }
-        if map != self.world.map_id {
+        // Los mapas del juego los tienen todos: el cliente cambia al que diga la instantánea
+        if map != self.world.map_id && !(builtin(map) && builtin(self.world.map_id)) {
             reject(self, "El servidor usa otro escenario: instala los mismos modelos que el servidor");
             return;
         }
@@ -1454,7 +1473,19 @@ impl Server {
         self.announce(text, tone::ALERT);
     }
 
+    /// Pone el mapa que toca. Un escenario de Blender no se cambia.
+    fn change_map(&mut self) {
+        let map = self.cfg.map_at(self.played);
+        if self.world.scene.is_none() && self.world.map_id != map {
+            self.world = World::load_map(map);
+            self.hq_spots = hq_spots(&self.world);
+            self.hq_idx = 0;
+        }
+    }
+
     fn next_mode(&mut self) {
+        self.played += 1;
+        self.change_map();
         self.mode_idx = (self.mode_idx + 1) % self.cfg.modes.len();
         self.mode = self.cfg.modes[self.mode_idx];
         self.setup_mode();
@@ -1915,6 +1946,7 @@ impl Server {
                 hq_pos: self.hq_pos,
                 hq_progress: self.hq_progress,
                 allied_nation: self.cfg.allied_nation,
+                map: if builtin(self.world.map_id) { self.world.map_id as u8 } else { 255 },
                 wave: self.wave,
                 zombies_left: self.zombies_left(),
                 progress: s.progress,

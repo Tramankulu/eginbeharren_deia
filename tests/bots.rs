@@ -88,9 +88,15 @@ fn bots_juegan_captura_la_bandera() {
 
 #[test]
 fn zombis_por_oleadas() {
+    waves(0);
+    waves(deia::world::FARM);
+}
+
+fn waves(map: u32) {
     let mut s = server(vec![Mode::Zombies], 4, None);
+    s.reconfigure(ServerConfig { maps: vec![map], ..s.cfg.clone() });
     let addr: SocketAddr = format!("127.0.0.1:{}", s.local_port()).parse().unwrap();
-    let world = World::village();
+    let world = World::load_map(map);
     let mut c = NetClient::connect(addr, "Superviviente").unwrap();
     let mut max_wave = 0;
     let mut zombies_seen = 0;
@@ -103,7 +109,7 @@ fn zombis_por_oleadas() {
             break;
         }
     }
-    println!("zombis: oleada {max_wave}, máximo {zombies_seen} a la vez, fase {:?}", s.phase);
+    println!("zombis en el mapa {map}: oleada {max_wave}, máximo {zombies_seen} a la vez, fase {:?}", s.phase);
     assert!(max_wave >= 2, "los bots no superan ni la primera oleada");
     assert!(zombies_seen >= 4);
     // Los zombis no reciben instantáneas ni cuentan como humanos
@@ -273,7 +279,7 @@ fn los_amigos_empiezan_sin_quien_la_crea() {
         s.cfg.wait_humans = true;
         let addr: SocketAddr = format!("127.0.0.1:{}", s.local_port()).parse().unwrap();
         let world = World::village();
-        let mut run = |s: &mut Server, cs: &mut [NetClient], secs: u32| {
+        let run = |s: &mut Server, cs: &mut [NetClient], secs: u32| {
             for _ in 0..secs * TICK_HZ {
                 cs.iter_mut().for_each(|c| c.update(&FrameInput::default(), DT, &world));
                 s.update();

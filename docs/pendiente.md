@@ -9,7 +9,13 @@ De más a menos importante. Quien termine algo, que lo quite de aquí.
 - [ ] **Ropa más nítida de cerca**: la textura de los soldados se emborrona a menos de un metro.
 - [ ] **Ametralladoras montadas**: la cinta no se mueve al disparar.
 - [ ] **Soldados**: espalda y perfil del británico; caras distintas dentro de cada ejército.
-- [ ] **Mapas**: solo hay uno, Carentan.
+- [ ] **Más mapas** (hay dos: Carentan y la granja), en este orden. Son sitios reales con plano nuestro:
+      no se copia el de ningún otro juego, ni sus nombres de mapa, texturas o casas.
+      1. Pueblo de Túnez: callejones, azoteas, arcos y patios excavados.
+      2. Sainte-Mère-Église: plaza, iglesia y el paracaídas en la torre.
+      3. Estación de Stalingrado: vagones, naves en ruinas y nieve.
+      4. Batería de Brécourt: trincheras y cañones entre setos.
+      5. Pueblo de viñedos en Borgoña.
 - [ ] **Traducción al bretón**: que la revise alguien que lo hable.
 
 ## Más adelante
