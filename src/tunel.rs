@@ -4,7 +4,11 @@
 //! la clave de su equipo en la red iroh, que lo encuentra esté donde esté y une
 //! los dos equipos: directamente si los routers dejan, y si no, por repetidores
 //! públicos. El juego no se entera: habla con un puerto de su propio equipo y
-//! aquí se llevan los paquetes de un lado a otro, cifrados.
+//! aquí se llevan los paquetes de un lado a otro.
+//!
+//! Seguridad: todo va cifrado de extremo a extremo (TLS 1.3), así que los
+//! repetidores no pueden leerlo. Quien entra solo alcanza el puerto del juego,
+//! nada más del equipo, y solo mientras la partida está abierta.
 
 use iroh::endpoint::{presets, Connection};
 use iroh::{Endpoint, EndpointAddr, SecretKey};
@@ -57,8 +61,16 @@ pub fn new_code() -> String {
     format!("{}-{}-{}-{:02}", words[pick(0) % words.len()], words[pick(4) % words.len()], words[pick(8) % words.len()], pick(12) % 100)
 }
 
+/// Clave del código. Calcularla cuesta a propósito tiempo y memoria (unas
+/// décimas y 32 MB): a un amigo le da igual, pero probar códigos al azar hasta
+/// dar con una partida ajena llevaría años.
 fn key_of(code: &str) -> SecretKey {
-    SecretKey::from_bytes(&blake3::derive_key("eginbeharraren deia 2026 codigo de partida", code.as_bytes()))
+    let cost = argon2::Params::new(32 * 1024, 4, 1, Some(32)).expect("parámetros válidos");
+    let mut key = [0u8; 32];
+    argon2::Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, cost)
+        .hash_password_into(code.as_bytes(), b"eginbeharraren deia 2026", &mut key)
+        .expect("tamaños válidos");
+    SecretKey::from_bytes(&key)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -82,7 +94,11 @@ impl Tunnel {
             let ep = Endpoint::builder(presets::N0).secret_key(key_of(&code)).alpns(vec![ALPN.to_vec()]).bind().await.ok()?;
             let online = ep.clone();
             tokio::spawn(async move {
-                online.online().await;
+                // Sin internet, se avisa pronto; si vuelve, el código sirve igual
+                if timeout(Duration::from_secs(20), online.online()).await.is_err() {
+                    *state.lock().unwrap() = State::Failed;
+                    online.online().await;
+                }
                 *state.lock().unwrap() = State::Ready((Ipv4Addr::LOCALHOST, port).into());
             });
             Some((ep.clone(), accept(ep, port)))
@@ -91,8 +107,8 @@ impl Tunnel {
 
     /// Busca la partida de ese código.
     pub fn join(code: String) -> Tunnel {
-        let to = key_of(&code).public().into();
-        Tunnel::start(code, move |_, state| async move {
+        Tunnel::start(code, move |code, state| async move {
+            let to = key_of(&code).public().into();
             let ep = Endpoint::bind(presets::N0).await.ok()?;
             Some((ep.clone(), call(ep, to, state)))
         })
@@ -146,10 +162,20 @@ impl Drop for Tunnel {
     }
 }
 
+/// Conexiones a la vez: de sobra para una partida llena, y nadie puede agotar
+/// el equipo de quien aloja abriendo miles.
+const MAX_CONNS: usize = 40;
+
 async fn accept(ep: Endpoint, port: u16) {
+    let room = Arc::new(tokio::sync::Semaphore::new(MAX_CONNS));
     while let Some(incoming) = ep.accept().await {
+        let Ok(place) = room.clone().try_acquire_owned() else {
+            incoming.refuse();
+            continue;
+        };
         tokio::spawn(async move {
-            let Ok(conn) = incoming.await else { return };
+            let _place = place;
+            let Ok(Ok(conn)) = timeout(Duration::from_secs(10), async { incoming.await }).await else { return };
             // Cada amigo, desde su propio puerto. 127.0.0.2 y no 127.0.0.1: el
             // servidor reconoce por ahí a quien juega en este mismo equipo
             let Ok(sock) = UdpSocket::bind((Ipv4Addr::new(127, 0, 0, 2), 0)).await else { return };

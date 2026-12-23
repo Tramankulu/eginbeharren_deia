@@ -4,6 +4,11 @@ name: Partida por internet
 
 on:
   workflow_dispatch:
+    inputs:
+      anfitrion:
+        description: Quién aloja
+        type: choice
+        options: [windows-latest, ubuntu-latest]
 
 jobs:
   jugar:
@@ -11,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { papel: anfitrion, os: ubuntu-latest }
+          - { papel: anfitrion, os: "${{ inputs.anfitrion }}" }
           - { papel: invitado, os: windows-latest }
           - { papel: invitado, os: ubuntu-latest }
     runs-on: ${{ matrix.os }}

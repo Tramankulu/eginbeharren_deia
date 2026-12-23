@@ -33,21 +33,23 @@ fn host(code: String) {
     let t = Tunnel::host(s.local_port(), code);
     assert!(matches!(wait(&t, 60), State::Ready(_)), "sin conexión a internet");
     println!("esperando a {guests} con el código {}", t.code);
-    let (start, mut most, mut left) = (Instant::now(), 0, None);
-    // Hasta que hayan venido todos y se hayan ido
+    let (start, mut now, mut came, mut left) = (Instant::now(), 0, 0, None);
+    // Hasta que hayan venido todos (a la vez o no) y se hayan ido
     while start.elapsed().as_secs() < 1500 && left.is_none_or(|l: Instant| l.elapsed().as_secs() < 5) {
         let frame = Instant::now();
         s.update();
-        if s.human_count() > most {
-            most = s.human_count();
-            println!("ya son {most}, a los {} s", start.elapsed().as_secs());
+        let n = s.human_count();
+        if n > now {
+            came += n - now;
+            println!("ya han venido {came}, a los {} s", start.elapsed().as_secs());
         }
-        if most >= guests && s.human_count() == 0 && left.is_none() {
+        now = n;
+        if came >= guests && n == 0 && left.is_none() {
             left = Some(Instant::now());
         }
         std::thread::sleep(FRAME.saturating_sub(frame.elapsed()));
     }
-    assert!(most >= guests, "solo han entrado {most} de {guests}");
+    assert!(came >= guests, "solo han entrado {came} de {guests}");
 }
 
 fn guest(code: String) {
