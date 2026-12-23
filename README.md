@@ -297,3 +297,20 @@ acierta 8 de 8 disparos con compensación, frente a 2 de 8 sin ella.
 
 El himno del menú es una composición original (`tools/musica.py`). Está grabado con el banco de
 sonidos FluidR3 GM, © 2000-2002, 2008 Frank Wen, de licencia MIT.
+
+## Licencia
+
+**Gratis para todo lo que no sea ganar dinero**: jugar, copiarlo, compartirlo, estudiarlo y cambiarlo, con la
+licencia [PolyForm Noncommercial 1.0.0](LICENSE). Vale también para centros de enseñanza, asociaciones sin
+ánimo de lucro y administraciones públicas.
+
+**Para sacarle rendimiento económico** (venderlo, cobrar por jugar o por servidores, ponerle publicidad, usarlo en un
+producto o servicio de pago…) hace falta antes un acuerdo de pago con el autor. Para pedirlo, abre una
+[*issue*](https://github.com/Tramankulu/eginbeharren_deia/issues/new) y se concreta en privado.
+
+Este resumen es orientativo; lo que vale es el texto de [LICENSE](LICENSE). Las piezas de otros conservan la suya:
+las tipografías (`assets/fonts/`), los sonidos de dominio público (`assets/sonidos/CREDITOS.md`), el banco FluidR3
+del himno y las bibliotecas de Rust que se indican en `Cargo.toml`.
+
+*In English: free for any noncommercial use under PolyForm Noncommercial 1.0.0; commercial use requires a paid
+licence from the author. Open an issue to ask for one.*

@@ -4,6 +4,7 @@
 <component type="desktop-application">
   <id>io.github.tramankulu.eginbeharraren_deia</id>
   <metadata_license>CC0-1.0</metadata_license>
+  <project_license>PolyForm-Noncommercial-1.0.0</project_license>
   <name>Eginbeharraren deia</name>
   <summary>Shooter multijugador de la Segunda Guerra Mundial</summary>
   <summary xml:lang="eu">Bigarren Mundu Gerrako jokalari anitzeko tiro-jokoa</summary>

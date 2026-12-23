@@ -15,6 +15,10 @@ cp assets/icon-256.png "$D/usr/share/icons/hicolor/256x256/apps/eginbeharraren-d
 # Catálogo de modelos de artista
 mkdir -p "$D/usr/share/eginbeharraren-deia/modelos"
 cp -r assets/modelos/. "$D/usr/share/eginbeharraren-deia/modelos/"
+# Licencias del juego y de las tipografías
+mkdir -p "$D/usr/share/doc/eginbeharraren-deia"
+cp LICENSE "$D/usr/share/doc/eginbeharraren-deia/copyright"
+cp assets/fonts/*.txt "$D/usr/share/doc/eginbeharraren-deia/"
 # Ficha del centro de software (para verlo entre las instaladas y desinstalarlo desde ahí)
 sed -e "s/@VERSION@/$VERSION/" -e "s/@DATE@/$(date -u +%F)/" packaging/linux/io.github.tramankulu.eginbeharraren_deia.metainfo.xml \
   > "$D/usr/share/metainfo/io.github.tramankulu.eginbeharraren_deia.metainfo.xml"

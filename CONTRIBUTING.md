@@ -11,5 +11,10 @@ Si usas una IA, dile que empiece por [AGENTS.md](AGENTS.md).
 
 Una *pull request* por tema, cuanto más pequeña mejor. No subas la versión: eso se hace al publicar.
 
+**Licencia de lo que aportas:** el juego es gratis salvo para ganar dinero con él ([LICENSE](LICENSE)).
+Al mandar un cambio dices que es tuyo, o que puedes darlo, y dejas que quien lleva el repositorio
+(Tramankulu) lo publique con esa licencia y también dentro de licencias comerciales de pago. Tú
+sigues siendo el autor y puedes usar tu parte donde quieras.
+
 **Traducciones:** `assets/idiomas/textos.txt`, una línea por frase. La que más necesita un repaso es
 la de bretón.

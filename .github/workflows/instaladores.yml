@@ -59,6 +59,9 @@ jobs:
           Copy-Item target\release\eginbeharraren-deia.exe, target\release\eginbeharraren-deia-server.exe, packaging\windows\servidor-dedicado.bat portable\
           New-Item -ItemType Directory -Force -Path portable\assets | Out-Null
           Copy-Item -Recurse assets\modelos portable\assets\
+          New-Item -ItemType Directory -Force -Path portable\licencias | Out-Null
+          Copy-Item assets\fonts\*.txt portable\licencias\
+          Copy-Item LICENSE portable\licencias\LICENSE.txt
           Compress-Archive -Path portable\* -DestinationPath "dist\EginbeharrarenDeia-$version-Windows-portable.zip"
       - uses: actions/upload-artifact@v4
         with:

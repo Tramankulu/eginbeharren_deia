@@ -25,6 +25,8 @@ Usa siempre `--release`: sin optimizar, las pruebas con bots no llegan a tiempo.
 - Antes de aparecer se eligen **dos armas**. Quien crea una partida con bots no empieza sin elegir.
 - Todo lo que se incluya tiene que ser **libre**: hecho aquí o de dominio público (CC0). Se apunta de
   dónde sale (`assets/sonidos/CREDITOS.md`). Nada extraído de otros juegos.
+- **Licencia:** gratis para uso no comercial; quien gane dinero con el juego paga ([LICENSE](LICENSE)). No
+  metas nada GPL ni «no comercial» de terceros: impediría vender esas licencias.
 - El aspecto lo marcan `docs/referencias/` y `tools/laminas/`: formas redondeadas y suaves,
   sombra en dos tonos, contorno de tinta.
 - Las partidas por internet van cifradas (`src/tunel.rs`). No añadas nada que abra puertos o mande datos sin cifrar.

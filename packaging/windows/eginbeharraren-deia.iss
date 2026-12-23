@@ -34,6 +34,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "..\..\target\release\eginbeharraren-deia.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\target\release\eginbeharraren-deia-server.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\icon.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\LICENSE"; DestDir: "{app}\licencias"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\..\assets\fonts\*.txt"; DestDir: "{app}\licencias"; Flags: ignoreversion
 Source: "servidor-dedicado.bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\modelos\*"; DestDir: "{app}\assets\modelos"; Flags: ignoreversion recursesubdirs createallsubdirs
 
