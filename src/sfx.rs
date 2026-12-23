@@ -204,22 +204,6 @@ fn lerp_f(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
-/// Fusil semiautomático (M1 Garand): estampido pleno y el cierre que cicla.
-pub fn rifle() -> Vec<f32> {
-    gunshot(Shot { seed: 1, crack: 1.0, boom_hz: 75.0, boom_decay: 0.05, body_cut: 4200.0, body_decay: 0.045, drive: 3.0, mech: 1.0, mech_at: 0.045, room: 0.55, tail: 1.1, far: 0.0 })
-}
-/// Subfusil Thompson: bala subsónica (.45), golpe grave y corto, sin chasquido.
-pub fn smg() -> Vec<f32> {
-    gunshot(Shot { seed: 2, crack: 0.15, boom_hz: 105.0, boom_decay: 0.03, body_cut: 3200.0, body_decay: 0.028, drive: 2.5, mech: 0.6, mech_at: 0.03, room: 0.45, tail: 0.55, far: 0.0 })
-}
-/// Disparos lejanos: casi todo eco, sin agudos.
-pub fn enemy_rifle() -> Vec<f32> {
-    gunshot(Shot { seed: 3, crack: 0.6, boom_hz: 70.0, boom_decay: 0.06, body_cut: 3500.0, body_decay: 0.05, drive: 2.0, mech: 0.0, mech_at: 0.0, room: 0.7, tail: 1.6, far: 0.75 })
-}
-pub fn enemy_smg() -> Vec<f32> {
-    gunshot(Shot { seed: 4, crack: 0.2, boom_hz: 100.0, boom_decay: 0.035, body_cut: 3000.0, body_decay: 0.03, drive: 2.0, mech: 0.0, mech_at: 0.0, room: 0.6, tail: 0.9, far: 0.7 })
-}
-
 pub fn explosion() -> Vec<f32> {
     let mut r = Rng::new(5);
     let mut lp = Lp::new(700.0);
@@ -251,41 +235,6 @@ pub fn ping() -> Vec<f32> {
     )
 }
 
-fn clicks(seed: u64, times: &[f32], dur: f32, peak: f32) -> Vec<f32> {
-    let mut r = Rng::new(seed);
-    let mut lp = Lp::new(1500.0);
-    let times = times.to_vec();
-    normalize(
-        gen(dur, |t| {
-            let n = r.f() * 2.0 - 1.0;
-            let hp = n - lp.run(n);
-            let mut env = 0.0;
-            for &t0 in &times {
-                if t >= t0 {
-                    env += (-(t - t0) / 0.012).exp();
-                }
-            }
-            let tone = times
-                .iter()
-                .filter(|&&t0| t >= t0)
-                .map(|&t0| (TAU * 900.0 * (t - t0)).sin() * (-(t - t0) / 0.02).exp() * 0.4)
-                .sum::<f32>();
-            hp * env + tone
-        }),
-        peak,
-    )
-}
-
-pub fn reload() -> Vec<f32> {
-    clicks(7, &[0.0, 0.08, 0.7, 1.5, 1.6], 1.8, 0.45)
-}
-pub fn dry() -> Vec<f32> {
-    clicks(8, &[0.0], 0.1, 0.4)
-}
-pub fn switch_gun() -> Vec<f32> {
-    clicks(9, &[0.0, 0.18], 0.35, 0.35)
-}
-
 pub fn hitmarker() -> Vec<f32> {
     normalize(
         gen(0.07, |t| (TAU * 1900.0 * t).sin() * (-t / 0.012).exp()),
@@ -302,17 +251,6 @@ pub fn hurt() -> Vec<f32> {
             lp.run(n) * (-t / 0.1).exp() * 2.0 + (TAU * 85.0 * t).sin() * (-t / 0.09).exp()
         }),
         0.8,
-    )
-}
-
-pub fn pickup() -> Vec<f32> {
-    normalize(
-        gen(0.22, |t| {
-            let f = if t < 0.09 { 660.0 } else { 990.0 };
-            let lt = if t < 0.09 { t } else { t - 0.09 };
-            (TAU * f * t).sin() * (-lt / 0.05).exp()
-        }),
-        0.35,
     )
 }
 
@@ -366,35 +304,6 @@ pub fn whistle() -> Vec<f32> {
     )
 }
 
-/// Fusil de cerrojo (Kar98k, Mosin, Lee-Enfield): el estampido más seco y potente.
-pub fn kar98k() -> Vec<f32> {
-    gunshot(Shot { seed: 13, crack: 1.2, boom_hz: 68.0, boom_decay: 0.06, body_cut: 4600.0, body_decay: 0.05, drive: 3.5, mech: 0.0, mech_at: 0.0, room: 0.6, tail: 1.3, far: 0.0 })
-}
-/// Subfusil de 9 mm (MP40, Sten): más agudo y seco que la Thompson.
-pub fn mp40() -> Vec<f32> {
-    gunshot(Shot { seed: 14, crack: 0.45, boom_hz: 120.0, boom_decay: 0.025, body_cut: 4200.0, body_decay: 0.024, drive: 2.6, mech: 0.7, mech_at: 0.025, room: 0.45, tail: 0.5, far: 0.0 })
-}
-/// Cerrojo del Kar98k tras el disparo.
-pub fn bolt() -> Vec<f32> {
-    clicks(15, &[0.0, 0.25, 0.45], 0.6, 0.35)
-}
-
-pub fn pistol() -> Vec<f32> {
-    gunshot(Shot { seed: 11, crack: 0.4, boom_hz: 140.0, boom_decay: 0.022, body_cut: 5000.0, body_decay: 0.02, drive: 2.4, mech: 0.8, mech_at: 0.02, room: 0.5, tail: 0.7, far: 0.0 })
-}
-/// Ametralladora ligera: más grave y con más cola que un subfusil.
-pub fn lmg() -> Vec<f32> {
-    gunshot(Shot { seed: 12, crack: 1.0, boom_hz: 72.0, boom_decay: 0.045, body_cut: 3800.0, body_decay: 0.04, drive: 3.2, mech: 0.7, mech_at: 0.035, room: 0.5, tail: 0.7, far: 0.0 })
-}
-/// Fusil de francotirador: un estampido largo que rebota en el valle.
-pub fn sniper() -> Vec<f32> {
-    gunshot(Shot { seed: 15, crack: 1.3, boom_hz: 64.0, boom_decay: 0.07, body_cut: 4800.0, body_decay: 0.055, drive: 3.6, mech: 0.0, mech_at: 0.0, room: 0.85, tail: 2.2, far: 0.1 })
-}
-
-/// Escopeta: golpe grave y ancho, y la corredera después.
-pub fn shotgun() -> Vec<f32> {
-    gunshot(Shot { seed: 16, crack: 0.5, boom_hz: 58.0, boom_decay: 0.08, body_cut: 3000.0, body_decay: 0.07, drive: 3.8, mech: 1.0, mech_at: 0.42, room: 0.6, tail: 1.2, far: 0.0 })
-}
 /// Lanzacohetes: un soplido fuerte y grave.
 pub fn rocket() -> Vec<f32> {
     gunshot(Shot { seed: 17, crack: 0.1, boom_hz: 48.0, boom_decay: 0.12, body_cut: 1800.0, body_decay: 0.22, drive: 2.2, mech: 0.0, mech_at: 0.0, room: 0.7, tail: 1.5, far: 0.0 })
@@ -415,22 +324,6 @@ pub fn heartbeat() -> Vec<f32> {
             beat(0.0, 1.0) + beat(0.22, 0.7)
         }),
         0.9,
-    )
-}
-
-/// Gruñido de zombi.
-pub fn growl() -> Vec<f32> {
-    let mut r = Rng::new(21);
-    let mut lp = Lp::new(500.0);
-    normalize(
-        gen(1.1, |t| {
-            let f = 85.0 + 25.0 * (t * 7.0).sin();
-            let voice = (TAU * f * t).sin().signum() * 0.4 + (TAU * f * 2.01 * t).sin() * 0.3;
-            let rasp = lp.run(r.f() * 2.0 - 1.0) * 1.6;
-            let env = (t / 0.1).min(1.0) * (1.0 - t / 1.1).max(0.0) * (0.7 + 0.3 * (t * 23.0).sin());
-            (voice + rasp) * env
-        }),
-        0.8,
     )
 }
 
@@ -515,25 +408,6 @@ pub fn to_wav_stereo(s: &[f32], pan: f32) -> Vec<u8> {
 // ----------------------------------------------------------------------
 // Pasos, saltos, impactos
 // ----------------------------------------------------------------------
-
-/// Paso sobre tierra y hierba (`k` cambia la pisada para que no suenen iguales).
-pub fn footstep(k: u64) -> Vec<f32> {
-    let mut r = Rng::new(100 + k);
-    let mut lp = Lp::new(900.0 + 250.0 * k as f32);
-    let mut lp2 = Lp::new(180.0);
-    let crunch = 0.5 + 0.15 * k as f32;
-    normalize(
-        gen(0.16, |t| {
-            let n = r.f() * 2.0 - 1.0;
-            // Talón y luego la punta
-            let heel = (-t / 0.018).exp();
-            let toe = (-(t - 0.05).max(0.0) / 0.03).exp() * if t > 0.05 { 0.6 } else { 0.0 };
-            let thump = lp2.run(n) * 3.0 * heel;
-            (lp.run(n) * crunch * (heel + toe) + thump) * (t / 0.002).min(1.0)
-        }),
-        0.5,
-    )
-}
 
 /// Salto: roce de la ropa y el equipo que tintinea.
 pub fn jump() -> Vec<f32> {
@@ -690,20 +564,6 @@ pub fn swing() -> Vec<f32> {
             hp.run(lp.run(r.f() * 2.0 - 1.0)) * env
         }),
         0.35,
-    )
-}
-
-/// Golpe seco del culatazo al dar.
-pub fn bash() -> Vec<f32> {
-    let mut r = Rng::new(151);
-    let mut lp = Lp::new(700.0);
-    normalize(
-        gen(0.3, |t| {
-            let thud = lp.run(r.f() * 2.0 - 1.0) * 3.0 * (-t / 0.04).exp();
-            let wood = (TAU * 260.0 * t).sin() * (-t / 0.03).exp();
-            (thud + wood) * (t / 0.001).min(1.0)
-        }),
-        0.8,
     )
 }
 

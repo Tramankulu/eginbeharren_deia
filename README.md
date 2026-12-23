@@ -67,8 +67,9 @@ pulsa *Más información › Ejecutar de todas formas*.
 **En la misma red (casa, LAN party):** uno pulsa *Crear partida* y los demás entran en
 *Unirse a una partida*, donde aparece automáticamente.
 
-**Por internet:** quien aloja (en Windows o en Ubuntu) pulsa *Crear partida* y ve un **código**, como
-`mendi-itsaso-haize-42`. Los demás lo escriben en *Unirse a una partida*. No hay que saber qué es
+**Por internet:** quien aloja (en Windows o en Ubuntu) pulsa *Crear partida* › *Generar código* y ve un **código**, como
+`mendi-itsaso-haize-42`. Los demás lo escriben en *Unirse a una partida* y pueden empezar
+aunque quien aloja todavía no haya entrado. No hay que saber qué es
 una IP ni tocar el router. La conexión va cifrada de extremo a extremo; quien tenga el código puede
 entrar mientras la partida siga abierta, así que dáselo solo a tus amigos. También se puede entrar
 con `IP:puerto` si se abre el puerto UDP 28960.
@@ -188,6 +189,7 @@ Son las de serie; se cambian en *Ajustes → Teclas*.
 | F junto a un nido | Usar / soltar la ametralladora montada |
 | Shift con la mira telescópica | Aguantar la respiración |
 | C o Ctrl | Agacharse · Espacio salta · Shift corre |
+| Z | Tumbarse: eres un blanco más pequeño y disparas con más pulso, pero solo puedes reptar |
 | Tab | Marcador |
 | T / Y | Chat a todos / a tu equipo |
 | M | Cambiar de equipo |
@@ -279,7 +281,9 @@ acierta 8 de 8 disparos con compensación, frente a 2 de 8 sin ella.
 | `src/geo.rs` | Piezas geométricas básicas y objetos sueltos |
 | `src/render.rs` | Texturas, escenario en la tarjeta gráfica y mapa de sombras |
 | `src/shader.rs` | Sombreadores: materiales, luz, humo, agua y contorno de tinta |
-| `src/sfx.rs` | Sonidos sintetizados |
+| `src/armas.rs` | Las armas: piezas móviles, recarga, casquillos |
+| `src/grabado.rs` | Sonidos reales: disparos, cerrojos, recargas, pasos, respiración y zombis (`assets/sonidos/CREDITOS.md`) |
+| `src/sfx.rs` | Sonidos sintetizados: explosiones, ambiente, avisos |
 | `src/config.rs` | Ajustes guardados |
 | `src/update.rs` | Aviso de versión nueva y actualización desde el menú |
 | `src/lang.rs` | Traducción de la interfaz (tabla en `assets/idiomas/textos.txt`) |

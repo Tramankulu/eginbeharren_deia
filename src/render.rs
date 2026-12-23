@@ -13,9 +13,10 @@ pub const SHADOW_SIZE: u32 = 4096;
 pub const TEXTURES: [&str; 11] = ["Ashlar", "Plaster", "Stone", "Cobble", "Dirt", "Grass", "Slate", "Wood", "Atlas", "Sky", "Shadow"];
 /// Textura de los soldados: solo para lo que se mueve
 pub const SOLDIER: &str = "Soldier";
+pub const WEAPON: &str = "Weapon";
 /// Las que usa lo que se mueve (macroquad admite pocas por material)
 pub const DYNAMIC: [usize; 6] = [0, 4, 7, 8, 9, 10];
-const FILES: [&[u8]; 11] = [
+const FILES: [&[u8]; 12] = [
     include_bytes!("../assets/texturas/silleria.jpg"),
     include_bytes!("../assets/texturas/revoco.jpg"),
     include_bytes!("../assets/texturas/mamposteria.jpg"),
@@ -27,6 +28,7 @@ const FILES: [&[u8]; 11] = [
     include_bytes!("../assets/texturas/atlas.png"),
     include_bytes!("../assets/texturas/cielo.jpg"),
     include_bytes!("../assets/texturas/soldados.jpg"),
+    include_bytes!("../assets/texturas/armas.jpg"),
 ];
 
 #[repr(C)]
@@ -58,6 +60,7 @@ pub struct Town {
     /// Texturas en el orden de `TEXTURES`
     pub textures: Vec<Texture2D>,
     pub soldier: Texture2D,
+    pub weapon: Texture2D,
     pub sun_proj: Mat4,
 }
 
@@ -115,6 +118,7 @@ impl Town {
         let gl = unsafe { get_internal_gl() };
         let ctx = gl.quad_context;
         let mut textures = load_textures(ctx);
+        let weapon = textures.pop().expect("falta la textura de las armas");
         let soldier = textures.pop().expect("falta la textura de los soldados");
         let attrs = [
             VertexAttribute::new("position", VertexFormat::Float3),
@@ -179,7 +183,7 @@ impl Town {
         for t in &mut tiles {
             t.bind.images = images.clone();
         }
-        Town { pipeline: main, tiles, textures, soldier, sun_proj }
+        Town { pipeline: main, tiles, textures, soldier, weapon, sun_proj }
     }
 
     /// Dibuja el escenario en la pasada `pass` (que conserva lo ya dibujado).

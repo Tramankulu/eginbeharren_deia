@@ -1,11 +1,13 @@
 //! Eginbeharraren deia: núcleo del juego (sin gráficos). Lo comparten el juego
 //! (`main.rs`) y el servidor dedicado (`bin/eginbeharraren-deia-server.rs`).
 
+pub mod armas;
 pub mod bots;
 pub mod client;
 pub mod config;
 pub mod figura;
 pub mod geo;
+pub mod grabado;
 pub mod lang;
 pub mod math;
 pub mod model;

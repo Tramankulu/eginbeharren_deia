@@ -11,16 +11,18 @@ mod teclas;
 use deia::client::{resolve, FrameInput, LanScanner, LocalFx, NetClient, Status};
 use deia::config::Settings;
 use deia::lang;
+use deia::armas;
+use deia::grabado::{self, Pieza};
 use deia::figura::{self, SoldierLook, ViewParams};
 use deia::geo::{self, Geo, Vtx};
 use deia::math::{lerp, v3, Rng, V3};
 use deia::net::*;
-use deia::server::{spawn_listen_server, ServerConfig, SITE_RADIUS};
+use deia::server::{spawn_listen_server, Live, ServerConfig, SITE_RADIUS};
 use deia::sfx;
 use deia::shader;
 use deia::tunel::{State as TunnelState, Tunnel};
 use teclas::{Action, Keys, ACTIONS};
-use deia::sim::{gun, TRAINING_GUNS, level_of, mounted_gun, MOUNT_RANGE, NO_TURRET, nation, nation_name, perk, perk_info, team_name, GunKind, Loadout, CLASSES, GUNS, MAX_HEALTH, RANKS, STAND_EYE};
+use deia::sim::{gun, TRAINING_GUNS, level_of, mounted_gun, MOUNT_RANGE, NO_TURRET, nation, nation_name, perk, perk_info, team_name, GunKind, Loadout, CLASSES, GUNS, MAX_HEALTH, RANKS, stance, STAND_EYE};
 use deia::world::{Aabb, World};
 use macroquad::audio::{load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
 use macroquad::miniquad::{BlendState, BlendValue, Equation};
@@ -135,44 +137,53 @@ async fn spatial(samples: Vec<f32>) -> Spatial {
     Spatial(v)
 }
 
-/// Familia de sonido de cada arma: 0 Garand y semiautomáticos, 1 subfusil
-/// americano, 2 fusil de cerrojo, 3 subfusil alemán, 4 pistola, 5 ametralladora, 6 francotirador,
-/// 7 escopeta, 8 lanzacohetes.
-fn gun_sound(g: u8) -> usize {
-    let d = gun(g);
-    match d.kind {
-        GunKind::Semi => 0,
-        GunKind::Rifle if d.name == "M1 Garand" => 0,
-        GunKind::Rifle => 2,
-        GunKind::Smg if d.nation == nation::DE || d.name == "Sten" => 3,
-        GunKind::Smg => 1,
-        GunKind::Pistol | GunKind::Melee => 4,
-        GunKind::Support | GunKind::Mounted => 5,
-        GunKind::Sniper => 6,
-        GunKind::Shotgun => 7,
-        GunKind::Rocket => 8,
+async fn spatials(v: &[&[u8]]) -> Vec<Spatial> {
+    let mut out = Vec::new();
+    for o in v {
+        out.push(spatial(grabado::muestras(o)).await);
     }
+    out
+}
+
+async fn oggs(v: &[&[u8]]) -> Vec<Option<Sound>> {
+    let mut out = Vec::new();
+    for o in v {
+        out.push(load_sound_from_bytes(o).await.ok());
+    }
+    out
 }
 
 struct Sounds {
-    guns: [Option<Sound>; 9],
-    guns_at: [Spatial; 9],
-    far_rifle: Spatial,
-    far_smg: Spatial,
+    /// Disparo de cada familia (`grabado::tiro`): tres tomas de cerca, una para
+    /// los demás, y el soplido de los lanzacohetes
+    guns: Vec<Vec<Option<Sound>>>,
+    guns_at: Vec<Spatial>,
+    rocket: Option<Sound>,
+    rocket_at: Spatial,
+    far_rifle: Vec<Spatial>,
+    far_smg: Vec<Spatial>,
     explosion: Spatial,
-    growl: Spatial,
+    zombie: Vec<Spatial>,
+    zombie_attack: Vec<Spatial>,
+    zombie_death: Vec<Spatial>,
+    /// Piezas del arma y equipo, en el orden de `Pieza`
+    parts: Vec<Option<Sound>>,
+    breath: Vec<Option<Sound>>,
+    weak: Vec<Option<Sound>>,
     claw: Option<Sound>,
     heartbeat: Option<Sound>,
     rank_up: Option<Sound>,
-    steps: [Option<Sound>; 4],
-    steps_at: [Spatial; 2],
+    walk: Vec<Option<Sound>>,
+    run: Vec<Option<Sound>>,
+    walk_at: Vec<Spatial>,
+    run_at: Vec<Spatial>,
     jump: Option<Sound>,
     land: Option<Sound>,
     impact: Spatial,
     whiz: Option<Sound>,
     pin: Option<Sound>,
     swing: Option<Sound>,
-    bash: Spatial,
+    bash: Vec<Spatial>,
     hiss: Spatial,
     /// Bucles de fondo: ambiente de batalla (en partida) y música (en los menús)
     ambience: Option<Sound>,
@@ -181,10 +192,6 @@ struct Sounds {
     bg: u8,
     bg_volume: f32,
     ping: Option<Sound>,
-    reload: Option<Sound>,
-    bolt: Option<Sound>,
-    dry: Option<Sound>,
-    switch: Option<Sound>,
     hit: Option<Sound>,
     hurt: Option<Sound>,
     bounce: Option<Sound>,
@@ -200,44 +207,39 @@ async fn snd(samples: Vec<f32>) -> Option<Sound> {
 impl Sounds {
     async fn load(volume: f32) -> Sounds {
         Sounds {
-            guns: [
-                snd(sfx::rifle()).await,
-                snd(sfx::smg()).await,
-                snd(sfx::kar98k()).await,
-                snd(sfx::mp40()).await,
-                snd(sfx::pistol()).await,
-                snd(sfx::lmg()).await,
-                snd(sfx::sniper()).await,
-                snd(sfx::shotgun()).await,
-                snd(sfx::rocket()).await,
-            ],
-            guns_at: [
-                spatial(sfx::rifle()).await,
-                spatial(sfx::smg()).await,
-                spatial(sfx::kar98k()).await,
-                spatial(sfx::mp40()).await,
-                spatial(sfx::pistol()).await,
-                spatial(sfx::lmg()).await,
-                spatial(sfx::sniper()).await,
-                spatial(sfx::shotgun()).await,
-                spatial(sfx::rocket()).await,
-            ],
-            far_rifle: spatial(sfx::enemy_rifle()).await,
-            far_smg: spatial(sfx::enemy_smg()).await,
+            guns: {
+                let mut v = Vec::new();
+                for t in grabado::TIROS {
+                    v.push(oggs(&t.1).await);
+                }
+                v
+            },
+            guns_at: spatials(&grabado::TIROS.iter().map(|t| t.1[1]).collect::<Vec<_>>()).await,
+            rocket: snd(sfx::rocket()).await,
+            rocket_at: spatial(sfx::rocket()).await,
+            far_rifle: spatials(&grabado::LEJOS_FUSIL).await,
+            far_smg: spatials(&grabado::LEJOS_SUBFUSIL).await,
             explosion: spatial(sfx::explosion()).await,
-            growl: spatial(sfx::growl()).await,
+            zombie: spatials(&grabado::ZOMBI_GIME).await,
+            zombie_attack: spatials(&grabado::ZOMBI_ATACA).await,
+            zombie_death: spatials(&grabado::ZOMBI_MUERE).await,
+            parts: oggs(grabado::PIEZAS).await,
+            breath: oggs(&grabado::JADEO).await,
+            weak: oggs(&grabado::DEBIL).await,
             claw: snd(sfx::claw()).await,
             heartbeat: snd(sfx::heartbeat()).await,
             rank_up: snd(sfx::rank_up()).await,
-            steps: [snd(sfx::footstep(0)).await, snd(sfx::footstep(1)).await, snd(sfx::footstep(2)).await, snd(sfx::footstep(3)).await],
-            steps_at: [spatial(sfx::footstep(1)).await, spatial(sfx::footstep(2)).await],
+            walk: oggs(&grabado::ANDA).await,
+            run: oggs(&grabado::CORRE).await,
+            walk_at: spatials(&grabado::ANDA[..3]).await,
+            run_at: spatials(&grabado::CORRE[..3]).await,
             jump: snd(sfx::jump()).await,
             land: snd(sfx::land()).await,
             impact: spatial(sfx::impact()).await,
             whiz: snd(sfx::whiz()).await,
             pin: snd(sfx::pin()).await,
             swing: snd(sfx::swing()).await,
-            bash: spatial(sfx::bash()).await,
+            bash: spatials(&grabado::CULATAZO).await,
             hiss: spatial(sfx::smoke_hiss()).await,
             ambience: snd(sfx::ambience()).await,
             // Himno original, compuesto y grabado por `tools/musica.py`
@@ -245,10 +247,6 @@ impl Sounds {
             bg: 0,
             bg_volume: -1.0,
             ping: snd(sfx::ping()).await,
-            reload: snd(sfx::reload()).await,
-            bolt: snd(sfx::bolt()).await,
-            dry: snd(sfx::dry()).await,
-            switch: snd(sfx::switch_gun()).await,
             hit: snd(sfx::hitmarker()).await,
             hurt: snd(sfx::hurt()).await,
             bounce: snd(sfx::bounce()).await,
@@ -257,6 +255,10 @@ impl Sounds {
             volume,
         }
     }
+    fn part(&self, p: Pieza, v: f32) {
+        self.play(&self.parts[p as usize], v);
+    }
+
     /// Sonido colocado en el espacio: izquierda o derecha según de dónde
     /// venga, y algo más bajo si viene de detrás.
     fn play_at(&self, s: &Spatial, v: f32, pos: V3, ear: V3, yaw: f32) {
@@ -309,6 +311,21 @@ impl Sounds {
 // ----------------------------------------------------------------------
 // Efectos visuales locales
 // ----------------------------------------------------------------------
+
+/// Vaina (o peine) que salta del arma, bota y se queda un rato en el suelo.
+struct Casing {
+    pos: V3,
+    vel: V3,
+    /// Hacia dónde mira y alrededor de qué gira
+    dir: V3,
+    axis: V3,
+    spin: f32,
+    floor: f32,
+    size: (f32, f32, bool),
+    /// Segundos que lleva fuera; negativo si aún no ha saltado
+    t: f32,
+    rebounds: u8,
+}
 
 struct Fx {
     pos: V3,
@@ -464,7 +481,7 @@ fn load_world_material(town: &render::Town, depth_test: bool, opaque: bool) -> M
                 UniformDesc::new("Time", UniformType::Float1),
                 UniformDesc::new("SunProj", UniformType::Mat4),
             ],
-            textures: render::DYNAMIC.iter().map(|&k| render::TEXTURES[k]).chain([render::SOLDIER]).map(String::from).collect(),
+            textures: render::DYNAMIC.iter().map(|&k| render::TEXTURES[k]).chain([render::SOLDIER, render::WEAPON]).map(String::from).collect(),
         },
     )
     .unwrap_or_else(|e| panic!("No se pudo compilar el sombreador: {e:?}"));
@@ -472,6 +489,7 @@ fn load_world_material(town: &render::Town, depth_test: bool, opaque: bool) -> M
         m.set_texture(render::TEXTURES[k], town.textures[k].clone());
     }
     m.set_texture(render::SOLDIER, town.soldier.clone());
+    m.set_texture(render::WEAPON, town.weapon.clone());
     m.set_uniform("SunProj", town.sun_proj);
     m
 }
@@ -966,10 +984,6 @@ fn any_char(_: char) -> bool {
 fn addr_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || ".:- ".contains(c)
 }
-fn digit_char(c: char) -> bool {
-    c.is_ascii_digit()
-}
-
 /// Ancho que ocupan los botones y el valor de un `stepper`.
 const STEPPER_W: f32 = 226.0;
 
@@ -1011,6 +1025,8 @@ struct Host {
     stop: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
     training: bool,
+    port: u16,
+    live: Arc<Live>,
 }
 
 struct App {
@@ -1032,14 +1048,26 @@ struct App {
     tunnel: Option<Tunnel>,
     /// Cuándo se copió el código por última vez
     copied: f64,
+    casings: Vec<Casing>,
+    /// Segundos desde mi último disparo, y si su casquillo ya ha saltado
+    shot_age: f32,
+    ejected: bool,
+    /// Sin aliento, y cuánto falta para la próxima respiración
+    winded: bool,
+    breath_t: f32,
+    /// Por dónde iba mi recarga en el cuadro anterior, y si el arma estaba vacía
+    reload_seen: (f32, bool),
     scanner: Option<LanScanner>,
     focus: u32,
-    port_text: String,
     /// Aviso de versión nueva (no se comprueba en el modo de capturas)
     updater: Option<deia::update::Updater>,
+    /// Aviso de versión nueva: ya ha sonado, y se ha dejado para luego
+    update_seen: bool,
+    update_later: bool,
     // En partida
     last_mouse: Option<Vec2>,
-    crouch: bool,
+    /// Postura elegida: 0 de pie, 1 agachado, 2 tumbado
+    stance: u8,
     pause: bool,
     team_menu: bool,
     chat: Option<(String, bool)>,
@@ -1089,7 +1117,8 @@ struct App {
     demo_step: usize,
     demo_view: usize,
     /// Arma que se enseña en las capturas: (índice, apuntando)
-    demo_gun: Option<(u8, f32)>,
+    demo_gun: Option<(u8, f32, armas::Motion)>,
+    demo_seen: usize,
     /// Suavizado de la cámara en los escalones: (altura anterior, retraso)
     stair: (f32, f32),
 }
@@ -1098,9 +1127,10 @@ impl App {
     fn new(settings: Settings, sounds: Sounds) -> App {
         let world = World::load();
         let r = Renderer::new(&world);
-        let port_text = settings.host_port.to_string();
         App {
             updater: if std::env::var_os("DEIA_CAPTURA").is_some() { None } else { Some(deia::update::Updater::start()) },
+            update_seen: false,
+            update_later: false,
             keys: Keys::new(&settings.keys),
             binding: None,
             kit_nation: nation::US,
@@ -1115,11 +1145,16 @@ impl App {
             host: None,
             tunnel: None,
             copied: -9.0,
+            casings: Vec::new(),
+            shot_age: 9.0,
+            ejected: true,
+            winded: false,
+            breath_t: 0.0,
+            reload_seen: (0.0, false),
             scanner: None,
             focus: 0,
-            port_text,
             last_mouse: None,
-            crouch: false,
+            stance: 0,
             pause: false,
             team_menu: false,
             chat: None,
@@ -1159,6 +1194,7 @@ impl App {
             demo_step: 0,
             demo_view: 0,
             demo_gun: None,
+            demo_seen: 0,
             stair: (0.0, 0.0),
         }
     }
@@ -1170,7 +1206,7 @@ impl App {
 
     fn reset_game_state(&mut self) {
         self.last_mouse = None;
-        self.crouch = false;
+        self.stance = 0;
         self.pause = false;
         self.team_menu = false;
         self.chat = None;
@@ -1212,7 +1248,20 @@ impl App {
                 c.disconnect();
             }
         }
+        // Al salir de una partida ajena, la que se tenga abierta sigue abierta
+        if self.client.is_none() || self.host.is_none() || self.in_own_game() {
+            self.close_host();
+        }
         self.client = None;
+        self.grab(false);
+        self.screen = match reason {
+            Some(r) => Screen::Error(r),
+            None => Screen::Main,
+        };
+    }
+
+    /// Cierra la partida que se aloja (o la llamada a la de otro).
+    fn close_host(&mut self) {
         if let Some(mut h) = self.host.take() {
             h.stop.store(true, Ordering::Relaxed);
             if let Some(t) = h.thread.take() {
@@ -1221,11 +1270,12 @@ impl App {
         }
         // Al final, para que lleguen las despedidas
         self.tunnel = None;
-        self.grab(false);
-        self.screen = match reason {
-            Some(r) => Screen::Error(r),
-            None => Screen::Main,
-        };
+    }
+
+    /// Se juega en la partida que se aloja, y no en la de otro.
+    fn in_own_game(&self) -> bool {
+        let (Some(c), Some(h)) = (&self.client, &self.host) else { return false };
+        c.server.ip().is_loopback() && c.server.port() == h.port
     }
 
     fn training(&self) -> bool {
@@ -1240,8 +1290,19 @@ impl App {
 
     /// Abre una partida en este equipo; con un modo, es un entrenamiento a solas.
     fn start_host(&mut self, training: Option<Mode>) {
+        if training.is_some() {
+            self.close_host();
+        }
+        if self.host.is_none() && !self.open_host(training) {
+            return;
+        }
+        let port = self.host.as_ref().map_or(0, |h| h.port);
+        self.connect_to((std::net::Ipv4Addr::LOCALHOST, port).into());
+    }
+
+    fn host_config(&self) -> ServerConfig {
         let modes: Vec<Mode> = self.settings.host_modes.iter().filter_map(|m| Mode::parse(m)).collect();
-        let mut cfg = ServerConfig {
+        ServerConfig {
             name: clean_name(&self.settings.host_name, 32),
             port: self.settings.host_port,
             max_players: self.settings.host_max as usize,
@@ -1251,24 +1312,31 @@ impl App {
             allied_nation: self.settings.host_nation,
             // Con bots se puede empezar a jugar solo
             min_players: if self.settings.host_bots > 0 { 1 } else { 2 },
+            wait_humans: true,
             ..Default::default()
-        };
+        }
+    }
+
+    /// Abre la partida sin entrar en ella: desde ese momento los amigos ya pueden
+    /// jugar con el código, esté o no dentro quien la aloja.
+    fn open_host(&mut self, training: Option<Mode>) -> bool {
+        let mut cfg = self.host_config();
         if let Some(m) = training {
             cfg = ServerConfig { training: true, port: 0, modes: vec![m], bots: 7, bot_skill: deia::server::bot_skill_of(0), min_players: 1, ..cfg };
             self.kit_nation = self.settings.host_nation;
         }
         match spawn_listen_server(cfg) {
-            Ok((port, stop, thread)) => {
-                self.host = Some(Host { stop, thread: Some(thread), training: training.is_some() });
+            Ok((port, stop, thread, live)) => {
+                self.host = Some(Host { stop, thread: Some(thread), training: training.is_some(), port, live });
                 self.tunnel = training.is_none().then(|| Tunnel::host(port, deia::tunel::new_code()));
-                let addr = format!("127.0.0.1:{port}").parse().unwrap();
-                self.connect_to(addr);
+                true
             }
             Err(e) => {
                 self.screen = Screen::Error(format!(
                     "No se pudo abrir el puerto {}: {e}\n¿Hay otro servidor abierto en este equipo? Prueba con otro puerto.",
                     self.settings.host_port
-                ))
+                ));
+                false
             }
         }
     }
@@ -1328,6 +1396,9 @@ impl App {
         self.menu_background();
         self.title();
         let cx = screen_width() / 2.0;
+        if self.update_card(cx) {
+            return;
+        }
         let w = 360.0;
         let mut y = 204.0;
         let mut b = |label: &str| {
@@ -1336,7 +1407,7 @@ impl App {
             button(r, label)
         };
         let join = b("Unirse a una partida");
-        let host = b("Crear partida");
+        let host = b(if self.host.is_some() { "Tu partida abierta" } else { "Crear partida" });
         let training = b("Entrenamiento");
         let opts = b("Ajustes");
         let quit = b("Salir");
@@ -1349,7 +1420,6 @@ impl App {
             self.screen = Screen::Join;
         }
         if host {
-            self.port_text = self.settings.host_port.to_string();
             self.focus = 0;
             self.screen = Screen::Host;
         }
@@ -1365,31 +1435,78 @@ impl App {
         }
     }
 
-    /// Aviso de versión nueva bajo el menú principal.
-    fn update_notice(&mut self, cx: f32, y: f32) {
+    /// Aviso de versión nueva en el centro del menú, nada más abrir el juego.
+    /// Tapa los botones hasta que se actualiza o se deja para luego.
+    fn update_card(&mut self, cx: f32) -> bool {
         use deia::update::State;
-        let Some(u) = self.updater.as_ref() else { return };
-        match u.get() {
+        let Some(u) = self.updater.as_ref() else { return false };
+        let state = u.get();
+        if self.update_later || matches!(state, State::Checking | State::UpToDate) {
+            return false;
+        }
+        if !self.update_seen {
+            self.update_seen = true;
+            self.sounds.play(&self.sounds.whistle, 0.45);
+        }
+        let r = Rect::new(cx - 340.0, 214.0, 680.0, 330.0);
+        // El marco late para que no pase desapercibido
+        let beat = 0.5 + 0.5 * (self.clock * 3.5).sin();
+        for k in 0..5 {
+            let g = k as f32 * 4.0;
+            round_rect(Rect::new(r.x - g, r.y - g, r.w + 2.0 * g, r.h + 2.0 * g), 14.0 + g, with_alpha(GOLD, 0.05 + 0.13 * beat));
+        }
+        round_rect(Rect::new(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0), 12.0, GOLD);
+        round_rect(r, 10.0, Color::new(0.07, 0.08, 0.07, 1.0));
+        let line = |t: &str, y: f32, size: f32, c: Color| txt_c(t, cx, y, fit(FontKind::Ui, t, size, r.w - 60.0), c);
+        let wide = Rect::new(cx - 290.0, r.y + 222.0, 360.0, 60.0);
+        let side = Rect::new(cx + 90.0, r.y + 222.0, 200.0, 60.0);
+        title_c("¡Nueva versión!", cx, r.y + 66.0, 46.0, GOLD);
+        match state {
             State::Available(v) => {
-                txt_c(&format!("Hay una versión nueva: v{v}"), cx, y, 22.0, GOLD);
-                if small_button(Rect::new(cx - 110.0, y + 12.0, 220.0, 36.0), "Actualizar") {
+                line(&format!("Tienes la v{} y ya está la v{v}", deia::update::VERSION), r.y + 116.0, 28.0, CREAM);
+                line("Para jugar en línea todos necesitáis la misma versión.", r.y + 154.0, 20.0, DIM);
+                line("Se descarga e instala sola en un momento.", r.y + 182.0, 20.0, DIM);
+                if button(wide, "Actualizar ahora") || is_key_pressed(KeyCode::Enter) {
                     u.install(v);
+                } else if button(side, "Más tarde") || is_key_pressed(KeyCode::Escape) {
+                    self.update_later = true;
                 }
             }
-            State::Working => txt_c("Descargando e instalando la versión nueva…", cx, y, 22.0, GOLD),
+            State::Working => {
+                line("Descargando e instalando la versión nueva…", r.y + 130.0, 26.0, CREAM);
+                let bar = Rect::new(cx - 240.0, r.y + 180.0, 480.0, 14.0);
+                round_rect(bar, 7.0, Color::new(1.0, 1.0, 1.0, 0.12));
+                let at = (self.clock * 0.45).fract() * (bar.w - 120.0);
+                round_rect(Rect::new(bar.x + at, bar.y, 120.0, bar.h), 7.0, GOLD);
+            }
             State::Installed => {
-                txt_c("Actualizado: vuelve a abrir el juego", cx, y, 22.0, GOLD);
-                if small_button(Rect::new(cx - 110.0, y + 12.0, 220.0, 36.0), "Salir") {
+                line("Actualizado: vuelve a abrir el juego", r.y + 140.0, 28.0, CREAM);
+                if button(Rect::new(cx - 150.0, wide.y, 300.0, 60.0), "Salir") {
                     std::process::exit(0);
                 }
             }
             // El instalador de Windows necesita que el juego esté cerrado
             State::Handed => std::process::exit(0),
             State::Failed(how) => {
-                txt_c("No se pudo actualizar. Hazlo a mano:", cx, y, 20.0, Color::new(1.0, 0.6, 0.4, 1.0));
-                txt_c(&how, cx, y + 24.0, 18.0, DIM);
+                line("No se pudo actualizar. Hazlo a mano:", r.y + 120.0, 26.0, Color::new(1.0, 0.6, 0.4, 1.0));
+                line(&how, r.y + 164.0, 20.0, CREAM);
+                if button(Rect::new(cx - 150.0, wide.y, 300.0, 60.0), "Volver") || is_key_pressed(KeyCode::Escape) {
+                    self.update_later = true;
+                }
             }
             State::Checking | State::UpToDate => {}
+        }
+        true
+    }
+
+    /// Si se dejó para luego, un botón que late bajo el menú principal.
+    fn update_notice(&mut self, cx: f32, y: f32) {
+        let Some(deia::update::State::Available(v)) = self.updater.as_ref().map(|u| u.get()) else { return };
+        let beat = 0.5 + 0.5 * (self.clock * 3.5).sin();
+        let r = Rect::new(cx - 210.0, y - 12.0, 420.0, 50.0);
+        round_rect(Rect::new(r.x - 5.0, r.y - 5.0, r.w + 10.0, r.h + 10.0), 12.0, with_alpha(GOLD, 0.25 + 0.65 * beat));
+        if button(r, &format!("Hay una versión nueva: v{v}")) {
+            self.update_later = false;
         }
     }
 
@@ -1440,6 +1557,7 @@ impl App {
                 self.settings.last_address = code.clone();
                 self.settings.save();
                 self.scanner = None;
+                self.close_host();
                 self.tunnel = Some(Tunnel::join(code));
                 self.screen = Screen::Calling;
                 return;
@@ -1473,7 +1591,27 @@ impl App {
         let x2 = x + col + 40.0;
         panel(Rect::new(x - 20.0, 180.0, w + 40.0, 500.0), 0.8);
         text_field(Rect::new(x, 220.0, col, 40.0), "Nombre de la partida", &mut self.settings.host_name, 3, &mut self.focus, 32, any_char);
-        text_field(Rect::new(x2, 220.0, 150.0, 40.0), "Puerto UDP", &mut self.port_text, 4, &mut self.focus, 5, digit_char);
+        // El código para los amigos, antes incluso de empezar
+        txt("Código para tus amigos", x2, 212.0, 18.0, DIM);
+        let before = self.host_config();
+        match self.tunnel.as_ref().map(|t| t.code.clone()) {
+            None => {
+                if button(Rect::new(x2, 220.0, col, 40.0), "Generar código") {
+                    self.open_host(None);
+                }
+            }
+            Some(code) => {
+                round_rect(Rect::new(x2, 220.0, col - 214.0, 40.0), 6.0, Color::new(0.0, 0.0, 0.0, 0.45));
+                txt(&code, x2 + 10.0, 247.0, fit(FontKind::Ui, &code, 20.0, col - 234.0), GOLD);
+                if small_button(Rect::new(x2 + col - 206.0, 224.0, 100.0, 32.0), if get_time() - self.copied < 2.0 { "Copiado" } else { "Copiar" }) {
+                    macroquad::miniquad::window::clipboard_set(&code);
+                    self.copied = get_time();
+                }
+                if small_button(Rect::new(x2 + col - 98.0, 224.0, 98.0, 32.0), "Cerrar") {
+                    self.close_host();
+                }
+            }
+        }
         let d = stepper(x, 272.0, col, "Jugadores máximos", &self.settings.host_max.to_string());
         self.settings.host_max = (self.settings.host_max as i32 + d).clamp(2, MAX_PLAYERS as i32) as u8;
         let bots = if self.settings.host_bots == 0 { "Sin bots".to_string() } else { format!("Hasta {}", self.settings.host_bots) };
@@ -1501,20 +1639,28 @@ impl App {
                 }
             }
         }
-        let port: Option<u16> = self.port_text.parse().ok().filter(|p| *p > 0);
-        line("Por internet: al entrar verás un código. Pásaselo a tus amigos y ya pueden unirse.", 500.0, 18.0, DIM);
+        // Lo que se cambie con la partida abierta le llega al momento
+        let now = self.host_config();
+        if let Some(h) = self.host.as_ref().filter(|_| now != before) {
+            *h.live.news.lock().unwrap() = Some(now);
+        }
+        match (&self.host, self.tunnel.as_ref().map(|t| t.state())) {
+            (Some(h), Some(state)) => {
+                let s = match state {
+                    TunnelState::Ready(_) => format!("Partida abierta. Jugadores dentro: {}. Pueden empezar sin ti.", h.live.humans.load(Ordering::Relaxed)),
+                    TunnelState::Waiting => "Preparando el código para jugar por internet…".to_string(),
+                    TunnelState::Failed => "Sin conexión a internet: solo se puede entrar desde tu red local.".to_string(),
+                };
+                line(&s, 500.0, 18.0, GOLD);
+            }
+            _ => line("Al generar el código se abre la partida: tus amigos ya pueden entrar y jugar, aunque tú no hayas entrado.", 500.0, 18.0, DIM),
+        }
         line("En la misma red local te verán automáticamente en «Unirse a una partida».", 522.0, 18.0, DIM);
-        let go = button(Rect::new(x, 560.0, 300.0, 52.0), "Crear y entrar");
+        let go = button(Rect::new(x, 560.0, 300.0, 52.0), if self.host.is_some() { "Entrar en la partida" } else { "Crear y entrar" });
         let back = button(Rect::new(x + w - 200.0, 560.0, 200.0, 52.0), "Volver") || is_key_pressed(KeyCode::Escape);
         if go {
-            match port {
-                Some(p) => {
-                    self.settings.host_port = p;
-                    self.settings.save();
-                    self.start_host(None);
-                }
-                None => self.screen = Screen::Error("El puerto debe ser un número entre 1 y 65535".into()),
-            }
+            self.settings.save();
+            self.start_host(None);
         } else if back {
             self.settings.save();
             self.screen = Screen::Main;
@@ -1694,17 +1840,20 @@ impl App {
         i.fwd = k.down(Forward) as i32 as f32 - k.down(Back) as i32 as f32;
         i.strafe = k.down(Right) as i32 as f32 - k.down(Left) as i32 as f32;
         if k.pressed(Crouch) {
-            self.crouch = !self.crouch;
+            self.stance = (self.stance != 1) as u8;
+        }
+        if k.pressed(Prone) {
+            self.stance = if self.stance == 2 { 0 } else { 2 };
         }
         i.jump = k.pressed(Jump);
         if i.jump {
-            self.crouch = false;
+            self.stance = 0;
         }
         i.sprint = k.down(Sprint);
         if i.sprint && i.fwd > 0.5 {
-            self.crouch = false;
+            self.stance = 0;
         }
-        i.crouch = self.crouch;
+        (i.crouch, i.prone) = (self.stance == 1, self.stance == 2);
         i.fire = k.down(Fire);
         i.fire_pressed = k.pressed(Fire);
         i.ads = k.down(Aim);
@@ -1811,10 +1960,22 @@ impl App {
             // Un paso cada media zancada del balanceo al andar
             let n = (p.bob / std::f32::consts::PI).floor() as i64;
             if n != self.step_n && p.grounded && p.moving > 0.15 {
-                let v = if p.crouching { 0.15 } else if p.sprinting { 0.5 } else { 0.32 };
-                self.sounds.play(&self.sounds.steps[(n.rem_euclid(4)) as usize], v);
+                let v = if p.prone { 0.05 } else if p.crouching { 0.10 } else if p.sprinting { 0.5 } else { 0.28 };
+                let set = if p.sprinting { &self.sounds.run } else { &self.sounds.walk };
+                self.sounds.play(&set[(self.rng.range(0.0, set.len() as f32) as usize).min(set.len() - 1)], v);
             }
             self.step_n = n;
+            // Jadea al quedarse sin aliento, hasta que lo recupera; herido,
+            // respira despacio y ronco
+            let (air, hurt) = (p.stamina / p.max_stamina(), client.snap.as_ref().is_some_and(|s| s.my_alive && s.health < 45.0));
+            self.winded = air < if self.winded { 0.65 } else { 0.30 };
+            self.breath_t -= dt;
+            if self.breath_t <= 0.0 && (self.winded || hurt) {
+                let k = (self.rng.range(0.0, 3.0) as usize).min(2);
+                let (set, v, every) = if hurt { (&self.sounds.weak, 0.55, 1.75) } else { (&self.sounds.breath, 0.25 + 0.3 * (1.0 - air), 0.95 + 0.5 * air) };
+                self.sounds.play(&set[k], v);
+                self.breath_t = every;
+            }
             if self.was_grounded && !p.grounded && p.vel.y > 1.0 {
                 self.sounds.play(&self.sounds.jump, 0.45);
             }
@@ -1860,6 +2021,47 @@ impl App {
         }
     }
 
+    /// Hace saltar una vaina hacia la derecha y arriba.
+    fn eject(&mut self, pos: V3, fwd: V3, right: V3, up: V3, size: (f32, f32, bool), wait: f32) {
+        if self.casings.len() >= 80 {
+            self.casings.remove(0);
+        }
+        let floor = self.world.raycast(pos, -V3::UP, 12.0).map_or(0.0, |h| pos.y - h.t);
+        let mut n = |a: f32, b: f32| self.rng.range(a, b);
+        let vel = right * n(1.3, 2.1) + up * n(1.2, 2.0) - fwd * n(0.1, 0.6);
+        let (axis, spin) = ((V3::UP + right * n(-0.6, 0.6) + fwd * n(-0.6, 0.6)).norm(), n(14.0, 30.0));
+        self.casings.push(Casing { pos, vel, dir: fwd, axis, spin, floor, size, t: -wait, rebounds: 0 });
+    }
+
+    /// Los ruidos de mi arma, al compás de lo que se ve: cerrojo y recarga.
+    fn reload_noises(&mut self, c: &NetClient, dt: f32) {
+        let Some(p) = c.pred.as_ref() else { return };
+        let g = p.gun_id();
+        for (t, part) in armas::cycle_noises(g) {
+            if self.shot_age - dt < t && self.shot_age >= t {
+                self.sounds.part(part, 0.55);
+            }
+        }
+        let now = p.reloading().unwrap_or(0.0);
+        let last = self.reload_seen.0;
+        if now > 0.0 && last == 0.0 {
+            self.reload_seen.1 = p.ammo[p.slot as usize].mag == 0;
+        }
+        self.reload_seen.0 = now;
+        let crossed = |t: f32| now > 0.0 && last < t && now >= t;
+        for (t, part) in armas::reload_noises(g, self.reload_seen.1) {
+            if crossed(t) {
+                self.sounds.part(part, 0.6);
+            }
+        }
+        if armas::dumps_brass(g).is_some_and(crossed) {
+            let (f, r) = (V3::from_yaw(c.view_yaw), V3::right_of_yaw(c.view_yaw));
+            for _ in 0..p.gun().mag {
+                self.eject(p.eye() + f * 0.45 - V3::UP * 0.15, f, r * 0.15, V3::UP * 0.4, armas::casing_of(g), 0.0);
+            }
+        }
+    }
+
     fn process_events(&mut self, c: &NetClient, dt: f32) {
         let me = c.my_id;
         let snap = c.snap.as_ref();
@@ -1873,21 +2075,34 @@ impl App {
         for fx in &c.local {
             match *fx {
                 LocalFx::Shot { gun: g } => {
-                    self.sounds.play(&self.sounds.guns[gun_sound(g)], 0.75);
-                    if matches!(gun(g).kind, GunKind::Rifle | GunKind::Sniper) && gun(g).name != "M1 Garand" {
-                        self.sounds.play(&self.sounds.bolt, 0.35);
+                    let take = (self.rng.range(0.0, 3.0) as usize).min(2);
+                    self.sounds.play(grabado::tiro(g).map_or(&self.sounds.rocket, |k| &self.sounds.guns[k][take]), 0.75);
+                    self.shot_age = 0.0;
+                    self.ejected = false;
+                }
+                LocalFx::Reload { .. } => {}
+                LocalFx::Ping => {
+                    self.sounds.play(&self.sounds.ping, 0.7);
+                    // El peine del Garand salta con la última vaina
+                    if let Some(p) = c.pred.as_ref() {
+                        let (f, r) = (p.forward(), p.right());
+                        self.eject(p.eye() + f * 0.4 + r * 0.06 - V3::UP * 0.05, f, r * 0.4, V3::UP * 1.4, (0.008, 0.03, false), 0.03);
                     }
                 }
-                LocalFx::Reload { .. } => self.sounds.play(&self.sounds.reload, 0.6),
-                LocalFx::Ping => self.sounds.play(&self.sounds.ping, 0.7),
-                LocalFx::Dry => self.sounds.play(&self.sounds.dry, 0.6),
+                LocalFx::Dry => {
+                    let pistol = c.pred.as_ref().is_some_and(|p| p.gun().kind == GunKind::Pistol);
+                    self.sounds.part(if pistol { Pieza::SecoPistola } else { Pieza::SecoFusil }, 0.6)
+                }
                 LocalFx::Throw => {
                     self.sounds.play(&self.sounds.pin, 0.5);
                     self.sounds.play(&self.sounds.throw, 0.6);
                 }
-                LocalFx::Switch => self.sounds.play(&self.sounds.switch, 0.5),
+                LocalFx::Switch => {
+                    self.shot_age = 9.0;
+                    self.sounds.part(Pieza::CambiaArma, 0.5)
+                }
                 LocalFx::Melee => self.sounds.play(&self.sounds.swing, 0.6),
-                LocalFx::Mount => self.sounds.play(&self.sounds.reload, 0.5),
+                LocalFx::Mount => self.sounds.part(Pieza::MontaFusil, 0.6),
             }
         }
 
@@ -1928,11 +2143,18 @@ impl App {
                         self.flash.insert(*shooter, 0.05);
                         self.fired.insert(*shooter, 0.0);
                         let d = from.dist(ear);
-                        let g = gun_sound(*gun);
-                        if d < 25.0 || g == 6 {
-                            self.sounds.play_at(&self.sounds.guns_at[g], 0.55 * near(*from, if g == 6 { 220.0 } else { 60.0 }).max(0.3), *from, ear, yaw);
+                        if let Some(wait) = armas::eject_delay(*gun).filter(|_| d < 18.0) {
+                            let f = (*to - *from).norm();
+                            let r = f.cross(V3::UP).norm();
+                            self.eject(*from + f * 0.40 + r * 0.12 - V3::UP * 0.12, f, r, V3::UP, armas::casing_of(*gun), wait);
+                        }
+                        let long = kind == GunKind::Sniper;
+                        if d < 25.0 || long {
+                            let s = grabado::tiro(*gun).map_or(&self.sounds.rocket_at, |k| &self.sounds.guns_at[k]);
+                            self.sounds.play_at(s, 0.55 * near(*from, if long { 220.0 } else { 60.0 }).max(0.3), *from, ear, yaw);
                         } else {
                             let far = if deia::sim::gun(*gun).auto { &self.sounds.far_smg } else { &self.sounds.far_rifle };
+                            let far = &far[*shooter as usize % far.len()];
                             self.sounds.play_at(far, 0.6 * near(*from, 160.0).max(0.08), *from, ear, yaw);
                         }
                     }
@@ -1983,7 +2205,14 @@ impl App {
                 }
                 Ev::Bounce { pos } => self.sounds.play(&self.sounds.bounce, 0.5 * near(*pos, 30.0)),
                 Ev::Throw { who, pos } if *who != me => self.sounds.play(&self.sounds.throw, 0.4 * near(*pos, 25.0)),
-                Ev::Reload { who, pos } if *who != me => self.sounds.play(&self.sounds.reload, 0.35 * near(*pos, 20.0)),
+                Ev::Reload { who, pos } if *who != me => {
+                    // De los demás se oye meter la munición
+                    if let Some(p) = c.remotes().iter().find(|p| p.id == *who) {
+                        if let Some(&(_, part)) = armas::reload_noises(p.gun, false).get(1) {
+                            self.sounds.part(part, 0.35 * near(*pos, 20.0));
+                        }
+                    }
+                }
                 Ev::Ping { who, pos } if *who != me => self.sounds.play(&self.sounds.ping, 0.6 * near(*pos, 40.0)),
                 Ev::Throw { .. } | Ev::Reload { .. } | Ev::Ping { .. } => {}
                 Ev::Chat { from, team_only, name, text } => {
@@ -2038,14 +2267,15 @@ impl App {
                 Ev::Melee { who, pos, hit } => {
                     self.bash.insert(*who, 0.0);
                     if *hit {
-                        self.sounds.play_at(&self.sounds.bash, 0.8 * near(*pos, 25.0), *pos, ear, yaw);
+                        let k = (self.rng.range(0.0, 3.0) as usize).min(2);
+                        self.sounds.play_at(&self.sounds.bash[k], 0.9 * near(*pos, 25.0), *pos, ear, yaw);
                     } else if *who != me {
                         self.sounds.play(&self.sounds.swing, 0.4 * near(*pos, 12.0));
                     }
                 }
                 Ev::Pickup { who, pos, gun: g, weapon } => {
                     if *who == me {
-                        self.sounds.play(&self.sounds.switch, 0.6);
+                        self.sounds.part(if *weapon { Pieza::CogeArma } else { Pieza::Municion }, 0.7);
                         let t = if *g == deia::sim::AMMO_BOX {
                             "Munición y una granada".to_string()
                         } else if *weapon {
@@ -2055,7 +2285,7 @@ impl App {
                         };
                         self.xp_pops.push((t, 2.0));
                     } else {
-                        self.sounds.play_at(&self.sounds.impact, 0.2 * near(*pos, 15.0), *pos, ear, yaw);
+                        self.sounds.part(Pieza::Municion, 0.25 * near(*pos, 12.0));
                     }
                 }
                 Ev::Smoke { pos } => {
@@ -2065,7 +2295,9 @@ impl App {
                     if *attack && pos.dist(ear) < 3.0 {
                         self.sounds.play(&self.sounds.claw, 0.8);
                     }
-                    self.sounds.play_at(&self.sounds.growl, 0.6 * near(*pos, 35.0), *pos, ear, yaw);
+                    let set = if *attack { &self.sounds.zombie_attack } else { &self.sounds.zombie };
+                    let k = (self.rng.range(0.0, 4.0) as usize).min(3);
+                    self.sounds.play_at(&set[k], 0.65 * near(*pos, 35.0), *pos, ear, yaw);
                 }
             }
         }
@@ -2075,7 +2307,10 @@ impl App {
         for p in &remotes {
             let was = self.alive_prev.insert(p.id, p.alive).unwrap_or(p.alive);
             if was && !p.alive {
-                self.corpses.push(Corpse { id: p.id, pos: p.pos, yaw: p.yaw, side: p.side, nation: p.nation, gun: p.gun, t: 0.0 });
+                if p.nation == nation::ZOMBIE {
+                    self.sounds.play_at(&self.sounds.zombie_death[p.id as usize % 3], 0.6 * near(p.pos, 35.0), p.pos, ear, yaw);
+                }
+                self.corpses.push(Corpse { id: p.id, pos: p.pos, yaw: p.yaw, side: p.side, nation: p.nation, gun: p.gun, t: if p.crouch > 1.5 { 0.5 } else { 0.0 } });
             }
             if p.alive {
                 self.corpses.retain(|k| k.id != p.id);
@@ -2091,8 +2326,8 @@ impl App {
             let last = self.remote_steps.insert(p.id, n).unwrap_or(n);
             if n != last && p.alive && p.pos.dist(ear) < 28.0 {
                 let v = if p.crouch > 0.5 { 0.12 } else if p.sprint { 0.45 } else { 0.3 } * near(p.pos, 28.0);
-                let k = (n.rem_euclid(2)) as usize;
-                self.sounds.play_at(&self.sounds.steps_at[k], v, p.pos, ear, yaw);
+                let set = if p.sprint { &self.sounds.run_at } else { &self.sounds.walk_at };
+                self.sounds.play_at(&set[n.rem_euclid(3) as usize], v, p.pos, ear, yaw);
             }
         }
         // Mi propia muerte
@@ -2131,6 +2366,32 @@ impl App {
             f.ttl -= dt;
         }
         self.fx.retain(|f| f.ttl > 0.0);
+        self.shot_age += dt;
+        for k in self.casings.iter_mut() {
+            k.t += dt;
+            if k.t <= 0.0 || k.rebounds > 3 {
+                continue;
+            }
+            k.vel.y -= 9.8 * dt;
+            k.pos += k.vel * dt;
+            let (sin, cos) = (k.spin * dt).sin_cos();
+            k.dir = (k.dir * cos + k.axis.cross(k.dir) * sin).norm();
+            if k.pos.y < k.floor + k.size.0 && k.vel.y < 0.0 {
+                k.pos.y = k.floor + k.size.0;
+                if k.rebounds == 0 {
+                    self.sounds.part(Pieza::Casquillo, 0.18 * near(k.pos, 9.0));
+                }
+                k.rebounds += 1;
+                k.vel = v3(k.vel.x * 0.45, -k.vel.y * 0.35, k.vel.z * 0.45);
+                k.spin *= 0.6;
+                if k.rebounds > 3 {
+                    // Se queda tumbada
+                    k.dir = v3(k.dir.x, 0.0, k.dir.z + 1e-3).norm();
+                }
+            }
+        }
+        self.casings.retain(|k| k.t < 8.0);
+        self.reload_noises(c, dt);
         for t in self.tracers.iter_mut() {
             t.2 -= dt;
         }
@@ -2338,7 +2599,7 @@ impl App {
             pg.blob_shadow(p.pos, 0.55, 0.35);
             if self.flash.get(&p.id).copied().unwrap_or(-1.0) > 0.0 {
                 let f = V3::from_yaw_pitch(p.yaw, p.pitch);
-                let m = p.pos + V3::UP * (lerp(1.3, 0.85, p.crouch)) + f * 1.05 + V3::right_of_yaw(p.yaw) * 0.08;
+                let m = p.pos + V3::UP * (stance(1.3, 0.85, 0.36, p.crouch)) + f * 1.05 + V3::right_of_yaw(p.yaw) * 0.08;
                 muzzle_flash(&mut pg, m, right, up, 0.3, self.clock);
             }
         }
@@ -2358,7 +2619,7 @@ impl App {
                 let id = k + 18 * (view as u8 - 4);
                 if (id as usize) < deia::sim::GUNS.len() {
                     let at = v3(1.45 - (k % 3) as f32 * 1.2, 2.2 - (k / 3) as f32 * 0.34, 29.0);
-                    figura::gun_model(&mut dg, id, at, [-V3::Z, V3::UP, -V3::X]);
+                    armas::gun_model(&mut dg, id, at, [-V3::Z, V3::UP, -V3::X], &Default::default(), true);
                 }
             }
             for k in 0..if !(4..7).contains(&view) { 5u8 } else { 0 } {
@@ -2369,7 +2630,7 @@ impl App {
                 let look = SoldierLook {
                     nation: nat,
                     gun: deia::sim::nation_gun(nat.min(3), kind),
-                    crouch: (pose == 3) as u8 as f32,
+                    crouch: [0.0, 0.0, 2.0, 1.0, 2.0][pose as usize],
                     pitch: 0.0,
                     has_flag: None,
                     aim: (pose == 0 && view == 3 || pose >= 2) as u8 as f32,
@@ -2379,7 +2640,7 @@ impl App {
                     shout: view >= 2 && k % 2 == 0,
                 };
                 let yaw = if view == 1 { 1.9 } else { -1.15 } + if view == 3 { 0.8 } else { 0.0 };
-                figura::soldier(&mut dg, pos, yaw, None, 0.9, if view == 7 && k >= 2 { 1.0 } else { (pose == 1) as u8 as f32 }, &look);
+                figura::soldier(&mut dg, pos, yaw, None, 0.9, if view == 7 && k >= 2 { 1.0 } else { matches!(pose, 1 | 4) as u8 as f32 }, &look);
                 pg.blob_shadow(pos, 0.55, 0.35);
             }
         }
@@ -2438,19 +2699,23 @@ impl App {
             geo::grenade_of(&mut dg, g.pos, self.clock * 8.0 + g.id as f32, g.nation, g.smoke);
         }
         planes(&mut dg, self.clock);
+        for c in self.casings.iter().filter(|c| c.t > 0.0) {
+            armas::cartridge(&mut dg, c.pos, c.dir, c.size, false);
+        }
+        dg.set(geo::m::PLAIN);
         self.r.opaque(&dg);
 
         // Arma en primera persona (encima de todo lo demás)
         let override_cam = self.demo_camera(self.demo_step).is_some();
         if self.demo_step == 8 && self.demo_view == 7 {
             dg.clear();
-            let vp = ViewParams { gun: 0, nation: nation::US, melee: 0.5, ads: 0.0, bob: 0.0, moving: 0.0, recoil: 0.0, lowered: 0.0, sprint: false };
+            let vp = ViewParams { gun: 0, nation: nation::US, melee: 0.5, ads: 0.0, bob: 0.0, moving: 0.0, recoil: 0.0, lowered: 0.0, sprint: false, motion: Default::default() };
             figura::viewmodel(&mut dg, cam.eye, cam.fwd, right, up, &vp);
             self.r.opaque(&dg);
         }
-        if let Some((g, ads)) = self.demo_gun {
+        if let Some((g, ads, motion)) = self.demo_gun {
             dg.clear();
-            let vp = ViewParams { gun: g, nation: gun(g).nation, melee: 0.0, ads, bob: 0.0, moving: 0.0, recoil: 0.0, lowered: 0.0, sprint: false };
+            let vp = ViewParams { gun: g, nation: gun(g).nation, melee: 0.0, ads, bob: 0.0, moving: 0.0, recoil: 0.0, lowered: 0.0, sprint: false, motion };
             figura::viewmodel(&mut dg, cam.eye, cam.fwd, right, up, &vp);
             self.r.opaque(&dg);
         } else if let (Some(p), false) = (c.pred.as_ref(), override_cam) {
@@ -2468,7 +2733,10 @@ impl App {
                 recoil: c.recoil,
                 lowered: p.lowered(),
                 sprint: p.sprinting,
+                motion: armas::motion(p.gun_id(), self.shot_age, if p.reloading().is_some() { self.reload_seen.1 } else { p.ammo[p.slot as usize].mag == 0 }, p.reloading()),
             };
+            let due = !self.ejected && armas::eject_delay(p.gun_id()).is_some_and(|t| self.shot_age >= t);
+            let mut port = cam.eye + cam.fwd * 0.35 + right * 0.08 - up * 0.08;
             let gi = p.gun_id() as usize;
             let scoped_in = p.gun().scoped() && p.ads > 0.85;
             if scoped_in {
@@ -2495,11 +2763,16 @@ impl App {
                     }
                 }
             } else {
-                let tip = figura::viewmodel(&mut dg, cam.eye, cam.fwd, right, up, &vp);
+                let held = figura::viewmodel(&mut dg, cam.eye, cam.fwd, right, up, &vp);
+                port = held.port;
                 self.r.opaque(&dg);
                 if c.muzzle > 0.0 {
-                    muzzle_flash(&mut pg, tip + cam.fwd * 0.05, right, up, 0.13, self.clock);
+                    muzzle_flash(&mut pg, held.tip + cam.fwd * 0.05, right, up, 0.13, self.clock);
                 }
+            }
+            if due {
+                self.ejected = true;
+                self.eject(port, cam.fwd, right, up, armas::casing_of(p.gun_id()), 0.0);
             }
         }
 
@@ -2583,7 +2856,7 @@ impl App {
         // Nombres sobre las cabezas
         let remotes = c.remotes();
         for p in remotes.iter().filter(|p| p.alive) {
-            let head = p.pos + V3::UP * (lerp(2.05, 1.5, p.crouch));
+            let head = p.pos + V3::UP * (stance(2.05, 1.5, 0.8, p.crouch));
             let mate = teams && p.team == s.my_team;
             let Some(sp) = project(cam, head) else { continue };
             let dist = head.dist(cam.eye);
@@ -2696,7 +2969,7 @@ impl App {
                 }
                 txt_c(&format!("{use_k} o salto: soltar la ametralladora"), cx, sh - 40.0, 16.0, DIM);
             } else {
-                hud_ammo(sw, sh, a.mag, a.reserve, def.mag, p.grenades, matches!(def.kind, GunKind::Smg | GunKind::Pistol), def.name);
+                hud_ammo(sw, sh, a.mag, a.reserve, def.mag, p.grenades, (&self.r.town.weapon, p.gun_id()), def.name);
                 if p.smokes > 0 {
                     txt_r(&format!("Humo ×{} ({})", p.smokes, self.keys.label(Action::Smoke)), sw - 24.0, sh - 112.0, 15.0, DIM);
                 }
@@ -3199,7 +3472,7 @@ impl App {
         txt("Ventaja", cols[2], top, 21.0, CREAM);
         let mouse: Vec2 = mouse_position().into();
         let click = is_mouse_button_pressed(MouseButton::Left);
-        let item = |r: Rect, sel: bool, title: &str, sub: &str| -> bool {
+        let item = |r: Rect, sel: bool, title: &str, sub: &str, side: f32| -> bool {
             let hover = r.contains(mouse);
             let bg = if sel {
                 Color::new(0.62, 0.5, 0.28, 0.95)
@@ -3212,7 +3485,7 @@ impl App {
             let big = (r.h * 0.42).clamp(15.0, 21.0);
             txt(title, r.x + 10.0, r.y + r.h * 0.48, big, CREAM);
             if r.h >= 38.0 {
-                txt(sub, r.x + 10.0, r.y + r.h * 0.86, 13.0, DIM);
+                txt(sub, r.x + 10.0, r.y + r.h * 0.86, fit(FontKind::Ui, sub, 13.0, r.w - side - 18.0), DIM);
             }
             hover && click
         };
@@ -3228,24 +3501,30 @@ impl App {
             GunKind::Rocket => "lanzacohetes",
             _ => "",
         };
+        let mut pictures = Vec::new();
         for (k, &g) in primaries.iter().enumerate() {
             let d = gun(g);
             let r = Rect::new(cols[0], top + 10.0 + k as f32 * row, col_w, row - 6.0);
-            if item(r, g == cur[0], d.name, &format!("{} · cargador {}", kind_name(d), d.mag)) {
+            pictures.push((g, Rect::new(r.x + r.w - 104.0, r.y + 3.0, 98.0, r.h - 6.0)));
+            if item(r, g == cur[0], d.name, &format!("{} · cargador {}", kind_name(d), d.mag), 104.0) {
                 self.set_primary(g);
             }
         }
         for (k, &g) in secondaries.iter().enumerate() {
             let d = gun(g);
             let r = Rect::new(cols[1], top + 10.0 + k as f32 * row, col_w, row - 6.0);
-            if item(r, g == cur[1], d.name, &format!("{} · cargador {}", kind_name(d), d.mag)) {
+            pictures.push((g, Rect::new(r.x + r.w - 104.0, r.y + 3.0, 98.0, r.h - 6.0)));
+            if item(r, g == cur[1], d.name, &format!("{} · cargador {}", kind_name(d), d.mag), 104.0) {
                 self.settings.secondary = g;
             }
+        }
+        for (g, b) in pictures {
+            gun_picture(&self.r.town.weapon, g, b);
         }
         for k in 0..perk::COUNT {
             let (name, desc, _) = perk_info(k);
             let r = Rect::new(cols[2], top + 10.0 + k as f32 * row, col_w, row - 6.0);
-            if item(r, self.settings.perk == k, name, desc) {
+            if item(r, self.settings.perk == k, name, desc, 0.0) {
                 self.settings.perk = k;
             }
         }
@@ -3274,7 +3553,7 @@ impl App {
         if is_key_pressed(KeyCode::Up) {
             self.settings.perk = (self.settings.perk + perk::COUNT - 1) % perk::COUNT;
         }
-        if self.host.is_some() {
+        if self.in_own_game() {
             self.code_strip(sw / 2.0, (y + h + 12.0).min(sh - 46.0));
         }
         let ok = button(Rect::new(sw / 2.0 - 120.0, by + 20.0, 240.0, 40.0), "Aceptar") || is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) || is_key_pressed(KeyCode::Space);
@@ -3328,7 +3607,7 @@ impl App {
         let cx = sw / 2.0;
         panel(Rect::new(cx - 220.0, sh * 0.25 - 50.0, 440.0, 420.0), 0.9);
         txt_c("MENÚ", cx, sh * 0.25 - 10.0, 34.0, CREAM);
-        let hosting = self.host.is_some();
+        let hosting = self.in_own_game();
         if hosting {
             self.code_strip(cx, sh * 0.25 + 308.0);
         }
@@ -3511,24 +3790,33 @@ fn hud_health(h: f32, sh: f32) {
     }
 }
 
-/// Silueta del arma: fusil largo o subfusil.
-fn gun_silhouette(x: f32, y: f32, smg: bool, col: Color) {
-    if smg {
-        draw_rectangle(x - 62.0, y - 4.0, 40.0, 7.0, col); // cajón
-        draw_rectangle(x - 22.0, y - 2.0, 22.0, 3.0, col); // cañón
-        draw_rectangle(x - 50.0, y + 3.0, 5.0, 15.0, col); // cargador
-        draw_triangle(vec2(x - 62.0, y - 3.0), vec2(x - 88.0, y + 2.0), vec2(x - 62.0, y + 6.0), col); // culata plegable
-        draw_rectangle(x - 60.0, y + 3.0, 4.0, 8.0, col);
-    } else {
-        draw_rectangle(x - 76.0, y - 2.5, 76.0, 3.0, col); // cañón
-        draw_rectangle(x - 96.0, y - 3.0, 52.0, 6.0, col); // madera
-        draw_triangle(vec2(x - 96.0, y - 3.0), vec2(x - 120.0, y + 1.0), vec2(x - 120.0, y + 9.0), col);
-        draw_triangle(vec2(x - 96.0, y - 3.0), vec2(x - 120.0, y + 9.0), vec2(x - 94.0, y + 3.0), col);
-        draw_rectangle(x - 80.0, y - 6.0, 10.0, 3.0, col); // cerrojo
+/// El arma, tal y como está dibujada, en el rectángulo `b` (pegada a la derecha).
+fn gun_picture(tex: &Texture2D, idx: u8, b: Rect) {
+    let Some((v, i)) = armas::profile(idx) else { return };
+    let (mut lo, mut hi) = ([9.0f32; 2], [-9.0f32; 2]);
+    for (p, _) in &v {
+        for k in 0..2 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    let drum = armas::profile_drum(idx);
+    if let Some([z, y, hz, hy]) = drum {
+        (lo[0], lo[1]) = (lo[0].min(z - hz), lo[1].min(y - hy));
+        (hi[0], hi[1]) = (hi[0].max(z + hz), hi[1].max(y + hy));
+    }
+    let k = (b.w / (hi[0] - lo[0])).min(b.h / (hi[1] - lo[1]));
+    let y0 = b.y + (b.h - (hi[1] - lo[1]) * k) / 2.0;
+    let vertices = v.iter().map(|(p, t)| macroquad::models::Vertex::new(b.x + b.w - (hi[0] - p[0]) * k, y0 + (hi[1] - p[1]) * k, 0.0, t[0], t[1], WHITE)).collect();
+    draw_mesh(&Mesh { vertices, indices: i, texture: Some(tex.clone()) });
+    if let Some([z, y, hz, hy]) = drum {
+        let r = Rect::new(b.x + b.w - (hi[0] - z + hz) * k, y0 + (hi[1] - y - hy) * k, 2.0 * hz * k, 2.0 * hy * k);
+        round_rect(r, 3.0, Color::new(0.10, 0.10, 0.11, 1.0));
+        round_rect(Rect::new(r.x + 1.0, r.y + 1.0, r.w - 2.0, r.h - 2.0), 2.0, Color::new(0.28, 0.29, 0.31, 1.0));
     }
 }
 
-fn hud_ammo(sw: f32, sh: f32, mag: u32, reserve: u32, mag_size: u32, grenades: u8, smg: bool, name: &str) {
+fn hud_ammo(sw: f32, sh: f32, mag: u32, reserve: u32, mag_size: u32, grenades: u8, art: (&Texture2D, u8), name: &str) {
     let y = sh - 24.0;
     let low = mag * 4 <= mag_size;
     let big_col = if low { Color::new(1.0, 0.45, 0.35, 1.0) } else { WHITE };
@@ -3555,8 +3843,8 @@ fn hud_ammo(sw: f32, sh: f32, mag: u32, reserve: u32, mag_size: u32, grenades: u
     let wb = text_w(&big, 46.0);
     txt(&big, x - wb, y + 2.0, 46.0, big_col);
     // Silueta y nombre del arma encima
-    gun_silhouette(sw - 26.0, y - 56.0, smg, WHITE);
-    txt_r(name, sw - 26.0, y - 72.0, 16.0, with_alpha(CREAM, 0.8));
+    gun_picture(art.0, art.1, Rect::new(sw - 226.0, y - 92.0, 200.0, 50.0));
+    txt_r(name, sw - 26.0, y - 100.0, 16.0, with_alpha(CREAM, 0.8));
 }
 
 fn c_name(c: &Option<NetClient>) -> String {
@@ -3566,6 +3854,9 @@ fn c_name(c: &Option<NetClient>) -> String {
 // ----------------------------------------------------------------------
 // Capturas automáticas (solo para desarrollo)
 // ----------------------------------------------------------------------
+
+/// Posturas de cada arma en las capturas
+const DEMO_POSES: usize = 6;
 
 /// Con la variable de entorno `DEIA_CAPTURA=carpeta`, el juego abre una
 /// partida local con bots, coloca la cámara en varios sitios y guarda
@@ -3682,9 +3973,9 @@ impl App {
                     shot(&format!("modelos_{}", self.demo_view), &demo.dir);
                     self.demo_view += 1;
                     demo.t = 0.0;
-                    if self.demo_view == if std::env::var_os("DEIA_SOLDADOS").is_some() { 8 } else { 4 } {
+                    if self.demo_view == if std::env::var_os("DEIA_SOLDADOS").is_some() { std::env::var("DEIA_VISTAS").map_or(8, |v| v.parse().unwrap_or(8)) } else { 4 } {
                         // Con DEIA_SOLDADOS=n solo se revisan los soldados y las armas desde la n
-                        demo.step = std::env::var("DEIA_SOLDADOS").map_or(9, |v| 13 + 2 * v.parse().unwrap_or(0));
+                        demo.step = std::env::var("DEIA_SOLDADOS").map_or(9, |v| 13 + DEMO_POSES * v.parse::<usize>().unwrap_or(0));
                     }
                 }
             }
@@ -3720,13 +4011,17 @@ impl App {
                 }
             }
             // Todas las armas, en la mano y apuntando
-            k @ 13.. if (k - 13) / 2 < deia::sim::GUNS.len() => {
-                let (g, ads) = (((k - 13) / 2) as u8, ((k - 13) % 2) as f32);
-                if self.demo_gun == Some((g, ads)) {
-                    shot(&format!("arma_{g:02}_{ads}"), &demo.dir);
+            k @ 13.. if (k - 13) / DEMO_POSES < deia::sim::GUNS.len() => {
+                let (g, pose) = (((k - 13) / DEMO_POSES) as u8, (k - 13) % DEMO_POSES);
+                if self.demo_seen == k {
+                    shot(&format!("arma_{g:02}_{pose}"), &demo.dir);
                     demo.step += 1;
                 } else {
-                    self.demo_gun = Some((g, ads));
+                    let at = |t: f32| armas::motion(g, 9.0, true, Some(t));
+                    // Cadera, apuntando, cerrojo atrás y tres momentos de la recarga
+                    let m = [Default::default(), Default::default(), armas::motion(g, armas::eject_delay(g).unwrap_or(9.0), false, None), at(0.27), at(0.52), at(0.80)][pose];
+                    self.demo_gun = Some((g, (pose == 1) as u8 as f32, m));
+                    self.demo_seen = k;
                 }
             }
             _ => {

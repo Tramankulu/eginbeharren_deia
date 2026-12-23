@@ -3,7 +3,7 @@
 use crate::math::*;
 use crate::sim::{Ammo, Cmd, PState};
 
-pub const PROTOCOL: u16 = 8;
+pub const PROTOCOL: u16 = 9;
 pub const DEFAULT_PORT: u16 = 28960;
 pub const MAGIC: [u8; 2] = *b"ED";
 /// Una instantánea cada 3 ticks = 20 por segundo.
@@ -482,7 +482,7 @@ pub fn write_pstate(w: &mut W, p: &PState) {
     w.f32(p.yaw);
     w.f32(p.pitch);
     w.u8(p.side);
-    let flags = p.grounded as u8 | (p.crouching as u8) << 1 | (p.sprinting as u8) << 2 | (p.busy as u8) << 3;
+    let flags = p.grounded as u8 | (p.crouching as u8) << 1 | (p.sprinting as u8) << 2 | (p.busy as u8) << 3 | (p.prone as u8) << 4;
     w.u8(flags);
     w.f32(p.crouch);
     w.f32(p.stamina);
@@ -552,6 +552,7 @@ pub fn read_pstate(r: &mut R) -> Option<PState> {
         crouching: flags & 2 != 0,
         sprinting: flags & 4 != 0,
         busy: flags & 8 != 0,
+        prone: flags & 16 != 0,
         crouch,
         stamina,
         ammo,
@@ -610,7 +611,7 @@ impl PlayerInfo {
         w.u8(self.side);
         let f = self.alive as u8 | (self.ads as u8) << 1 | (self.sprint as u8) << 2 | (self.has_flag as u8) << 3 | (self.bot as u8) << 4;
         w.u8(f);
-        w.u8((self.crouch.clamp(0.0, 1.0) * 255.0) as u8);
+        w.u8((self.crouch.clamp(0.0, 2.0) * 100.0).round() as u8);
         w.u8(self.slot);
         w.u8(self.gun);
         w.u8(self.nation);
@@ -642,7 +643,7 @@ impl PlayerInfo {
             sprint: f & 4 != 0,
             has_flag: f & 8 != 0,
             bot: f & 16 != 0,
-            crouch: r.u8()? as f32 / 255.0,
+            crouch: (r.u8()? as f32 / 100.0).min(2.0),
             slot: r.u8()?,
             gun: r.u8()?,
             nation: r.u8()?,

@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ServerConfig {
     pub name: String,
     pub port: u16,
@@ -36,6 +36,18 @@ pub struct ServerConfig {
     /// Entrenamiento: las personas no mueren, tienen munición sin fin y pueden
     /// llevar cualquier arma. Solo para jugar en este mismo equipo
     pub training: bool,
+    /// La aloja un jugador: no se juega (ni entre bots) hasta que alguien, sea
+    /// quien sea, haya entrado y elegido sus armas
+    pub wait_humans: bool,
+}
+
+/// Lo que comparte una partida en marcha con el menú de quien la aloja.
+#[derive(Default)]
+pub struct Live {
+    /// Ajustes cambiados con la partida ya abierta
+    pub news: std::sync::Mutex<Option<ServerConfig>>,
+    /// Personas dentro
+    pub humans: std::sync::atomic::AtomicUsize,
 }
 
 impl Default for ServerConfig {
@@ -53,6 +65,7 @@ impl Default for ServerConfig {
             bot_skill: 0.5,
             allied_nation: nation::US,
             training: false,
+            wait_humans: false,
         }
     }
 }
@@ -122,7 +135,7 @@ pub struct Slot {
     pub score: i16,
     pub ping: f32,
     pub last_chat: u16,
-    pub history: VecDeque<(u32, V3, f32)>,
+    pub history: VecDeque<(u32, Body)>,
     pub use_held: bool,
     pub progress: f32,
     pub loadout: Loadout,
@@ -190,6 +203,7 @@ pub struct Server {
     /// Armas en el suelo: (información, munición en cargador, en reserva, tiempo que les queda)
     pub drops: Vec<(DropInfo, u32, u32, f32)>,
     next_drop: u16,
+    pub live: Arc<Live>,
 }
 
 impl Server {
@@ -241,6 +255,7 @@ impl Server {
             smokes: Vec::new(),
             drops: Vec::new(),
             next_drop: 1,
+            live: Arc::default(),
             cfg,
         };
         s.hq_spots = hq_spots(&s.world);
@@ -273,7 +288,12 @@ impl Server {
         let step = Duration::from_nanos(1_000_000_000 / TICK_HZ as u64);
         let mut next = Instant::now();
         while !stop.load(Ordering::Relaxed) {
+            let news = self.live.news.lock().unwrap().take();
+            if let Some(cfg) = news {
+                self.reconfigure(cfg);
+            }
             self.update();
+            self.live.humans.store(self.human_count(), Ordering::Relaxed);
             next += step;
             let now = Instant::now();
             if next > now {
@@ -283,6 +303,26 @@ impl Server {
             }
         }
         self.shutdown("El servidor se ha cerrado");
+    }
+
+    /// Cambia los ajustes sin cerrar. El modo se aplica ya si nadie ha empezado
+    /// a jugar; si no, en la siguiente partida.
+    pub fn reconfigure(&mut self, cfg: ServerConfig) {
+        let modes = std::mem::replace(&mut self.cfg, cfg).modes;
+        self.cfg.max_players = self.cfg.max_players.clamp(2, MAX_PLAYERS);
+        if self.cfg.modes.is_empty() {
+            self.cfg.modes.push(Mode::Tdm);
+        }
+        if self.cfg.modes == modes {
+            return;
+        }
+        if self.phase == Phase::Warmup && !self.any_human_ready() {
+            self.mode_idx = 0;
+            self.mode = self.cfg.modes[0];
+            self.setup_mode();
+        } else {
+            self.mode_idx = self.cfg.modes.iter().position(|&m| m == self.mode).unwrap_or(self.cfg.modes.len() - 1);
+        }
     }
 
     pub fn shutdown(&mut self, reason: &str) {
@@ -806,14 +846,14 @@ impl Server {
         true
     }
 
-    fn history_at(s: &Slot, tick: u32) -> (V3, f32) {
-        let mut best = (s.ps.pos, s.ps.crouch);
+    fn history_at(s: &Slot, tick: u32) -> Body {
+        let mut best = (s.ps.pos, s.ps.yaw, s.ps.crouch);
         let mut bd = u32::MAX;
-        for &(t, p, c) in s.history.iter() {
+        for &(t, b) in s.history.iter() {
             let d = t.abs_diff(tick);
             if d < bd {
                 bd = d;
-                best = (p, c);
+                best = b;
             }
         }
         best
@@ -827,21 +867,15 @@ impl Server {
         // Hasta dónde llega una bala en esa dirección y a quién da
         let trace = |dir: V3| {
             let mut max_t = self.world.raycast(eye, dir, 250.0).map_or(250.0, |h| h.t);
-            let mut hit: Option<(usize, bool)> = None;
+            let mut hit: Option<(usize, bool, f32)> = None;
             for (i, s) in self.slots.iter().enumerate() {
                 let Some(s) = s else { continue };
                 if i == shooter || !s.alive || (teams && s.team == my_team) {
                     continue;
                 }
-                let (pos, crouch) = Self::history_at(s, rewind);
-                let (body, head) = hitboxes(pos, crouch);
-                for (b, is_head) in [(head, true), (body, false)] {
-                    if let Some((t, _)) = b.ray(eye, dir, max_t) {
-                        if t < max_t {
-                            max_t = t;
-                            hit = Some((i, is_head));
-                        }
-                    }
+                if let Some((t, part)) = struck(Self::history_at(s, rewind), eye, dir, max_t) {
+                    max_t = t;
+                    hit = Some((i, part == Part::Head, match part { Part::Head => def.head_mult, Part::Body => 1.0, Part::Legs => LEG_MULT }));
                 }
             }
             (max_t, hit)
@@ -857,8 +891,8 @@ impl Server {
             for _ in 0..PELLETS {
                 let (a, r) = (rng.range(0.0, std::f32::consts::TAU), PELLET_CONE * rng.f().sqrt());
                 let (t, hit) = trace((dir + right * (r * a.cos()) + up * (r * a.sin())).norm());
-                if let Some((victim, head)) = hit {
-                    let dmg = def.damage * if head { def.head_mult } else { 1.0 } * lerp(1.0, def.falloff, ((t - 8.0) / 20.0).clamp(0.0, 1.0));
+                if let Some((victim, head, part)) = hit {
+                    let dmg = def.damage * part * lerp(1.0, def.falloff, ((t - 8.0) / 20.0).clamp(0.0, 1.0));
                     match hits.iter_mut().find(|h| h.0 == victim) {
                         Some(h) => {
                             h.1 |= head;
@@ -871,8 +905,8 @@ impl Server {
             reach = trace(dir).0;
         } else {
             let (t, hit) = trace(dir);
-            if let Some((victim, head)) = hit {
-                hits.push((victim, head, def.damage * if head { def.head_mult } else { 1.0 } * if t > 35.0 { def.falloff } else { 1.0 }));
+            if let Some((victim, head, part)) = hit {
+                hits.push((victim, head, def.damage * part * if t > 35.0 { def.falloff } else { 1.0 }));
             }
             reach = t;
         }
@@ -1260,16 +1294,20 @@ impl Server {
         self.log(&format!("Modo: {}", self.mode.name()));
     }
 
-    /// La partida no empieza mientras quien la aloja (juega en este mismo equipo)
-    /// elige sus armas, ni mientras no haya elegido ninguna persona.
+    fn any_human_ready(&self) -> bool {
+        self.slots.iter().flatten().any(|s| !s.is_bot() && s.ready)
+    }
+
+    /// La partida no empieza hasta que alguna persona haya elegido sus armas. No
+    /// hace falta que sea quien la aloja: los amigos pueden ir empezando.
     fn waiting_for_humans(&self) -> bool {
-        let humans = || self.slots.iter().flatten().filter(|s| !s.is_bot());
-        self.phase == Phase::Warmup
-            && humans().next().is_some()
-            && (humans().any(|s| !s.ready && s.addr.ip() == std::net::Ipv4Addr::LOCALHOST) || !humans().any(|s| s.ready))
+        self.phase == Phase::Warmup && (self.cfg.wait_humans || self.human_count() > 0) && !self.any_human_ready()
     }
 
     fn enough_players(&self) -> bool {
+        if self.cfg.wait_humans && !self.any_human_ready() {
+            return false;
+        }
         if self.mode == Mode::Zombies {
             return self.human_count() > 0;
         }
@@ -1659,8 +1697,7 @@ impl Server {
                 let wall = self.world.raycast(g.pos, dir, d).map_or(d, |h| h.t);
                 let direct = self.slots.iter().enumerate().filter_map(|(i, s)| {
                     let s = s.as_ref().filter(|s| s.alive && i != g.owner as usize)?;
-                    let (body, head) = hitboxes(s.ps.pos, s.ps.crouch);
-                    [body, head].iter().filter_map(|b| b.ray(g.pos, dir, wall)).map(|h| h.0).reduce(f32::min)
+                    struck((s.ps.pos, s.ps.yaw, s.ps.crouch), g.pos, dir, wall).map(|h| h.0)
                 }).reduce(f32::min);
                 if let Some(t) = direct {
                     g.pos += dir * (t - 0.1).max(0.0);
@@ -1795,7 +1832,7 @@ impl Server {
 
         let tick = self.tick;
         for s in self.slots.iter_mut().flatten() {
-            s.history.push_back((tick, s.ps.pos, s.ps.crouch));
+            s.history.push_back((tick, (s.ps.pos, s.ps.yaw, s.ps.crouch)));
             while s.history.len() > TICK_HZ as usize + 10 {
                 s.history.pop_front();
             }
@@ -2334,13 +2371,14 @@ impl Server {
 
 /// Lanza un servidor en un hilo (para "Crear partida"). Devuelve el puerto
 /// real y la bandera para detenerlo.
-pub fn spawn_listen_server(cfg: ServerConfig) -> std::io::Result<(u16, Arc<AtomicBool>, std::thread::JoinHandle<()>)> {
+pub fn spawn_listen_server(cfg: ServerConfig) -> std::io::Result<(u16, Arc<AtomicBool>, std::thread::JoinHandle<()>, Arc<Live>)> {
     let server = Server::bind(cfg)?;
     let port = server.local_port();
+    let live = server.live.clone();
     let stop = Arc::new(AtomicBool::new(false));
     let s2 = stop.clone();
     let h = std::thread::Builder::new().name("servidor".into()).spawn(move || server.run(s2))?;
-    Ok((port, stop, h))
+    Ok((port, stop, h, live))
 }
 
 #[cfg(test)]
@@ -2379,6 +2417,37 @@ mod tests {
         shoot(&mut far);
         let foe = far.slots[1].as_ref().unwrap();
         assert!(foe.alive && foe.health > 50.0, "a 32 m no debe matar: {}", foe.health);
+    }
+
+    #[test]
+    fn en_las_piernas_duele_menos() {
+        let hit = |pitch: f32| {
+            let mut s = duel("M1903 Springfield", 5.0);
+            s.slots[0].as_mut().unwrap().ps.pitch = pitch;
+            shoot(&mut s);
+            let foe = s.slots[1].as_ref().unwrap();
+            (foe.alive, foe.health)
+        };
+        assert!(!hit(-0.08).0, "en el pecho mata");
+        let (alive, health) = hit(-0.25);
+        assert!(alive && health < 10.0, "en las piernas deja malherido: {health}");
+    }
+
+    #[test]
+    fn tumbado_es_un_blanco_bajo_y_largo() {
+        let shot = |pitch: f32, prone: bool| {
+            let mut s = duel("M1 Garand", 8.0);
+            let foe = &mut s.slots[1].as_mut().unwrap().ps;
+            // Mira hacia quien dispara: el cuerpo queda detrás de la cabeza
+            foe.yaw = -std::f32::consts::FRAC_PI_2;
+            foe.crouch = if prone { 2.0 } else { 0.0 };
+            s.slots[0].as_mut().unwrap().ps.pitch = pitch;
+            shoot(&mut s);
+            s.slots[1].as_ref().unwrap().health
+        };
+        assert!(shot(-0.06, false) < MAX_HEALTH, "de pie, al pecho");
+        assert_eq!(shot(-0.06, true), MAX_HEALTH, "tumbado, la bala pasa por encima");
+        assert!(shot(-(1.30f32 / 8.0).atan(), true) < MAX_HEALTH, "apuntando al suelo sí da");
     }
 
     #[test]

@@ -31,6 +31,7 @@ pub struct FrameInput {
     pub ads: bool,
     pub jump: bool,
     pub crouch: bool,
+    pub prone: bool,
     pub sprint: bool,
     pub reload: bool,
     pub grenade: bool,
@@ -391,6 +392,9 @@ impl NetClient {
             if inp.crouch {
                 b |= btn::CROUCH;
             }
+            if inp.prone {
+                b |= btn::PRONE;
+            }
             if inp.sprint {
                 b |= btn::SPRINT;
             }
@@ -634,7 +638,7 @@ mod tests {
         let mut rng = Rng::new(5);
         for mode in Mode::ALL {
             let cfg = ServerConfig { port: 0, bots: 8, min_players: 1, modes: vec![mode], ..Default::default() };
-            let (port, stop, thread) = spawn_listen_server(cfg).unwrap();
+            let (port, stop, thread, _) = spawn_listen_server(cfg).unwrap();
             let mut c = NetClient::connect_map(format!("127.0.0.1:{port}").parse().unwrap(), "Uno", world.map_id).unwrap();
             c.ready = true;
             let mut good: Vec<Vec<u8>> = Vec::new();

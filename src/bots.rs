@@ -101,6 +101,8 @@ pub struct Brain {
     strafe: f32,
     strafe_t: f32,
     crouch_t: f32,
+    /// Segundos que le quedan tumbado
+    prone_t: f32,
     nade_cd: f32,
     say_cd: f32,
     stuck_t: f32,
@@ -149,6 +151,7 @@ impl Brain {
             strafe: 0.0,
             strafe_t: 0.0,
             crouch_t: 0.0,
+            prone_t: 0.0,
             nade_cd: rng.range(4.0, 10.0),
             say_cd: rng.range(2.0, 8.0),
             stuck_t: 0.0,
@@ -232,7 +235,7 @@ impl Brain {
         };
         let mut best: Option<(u8, f32, V3, f32)> = None;
         for p in v.players.iter().filter(|p| is_enemy(p)) {
-            let chest = p.pos + V3::UP * lerp(1.25, 0.8, p.crouch);
+            let chest = p.pos + V3::UP * stance(1.25, 0.8, 0.25, p.crouch);
             let d = eye.dist(chest);
             if d > max_d {
                 continue;
@@ -242,7 +245,7 @@ impl Brain {
             if !in_fov {
                 continue;
             }
-            let pts = [p.eye, chest, p.pos + V3::UP * lerp(0.85, 0.55, p.crouch)];
+            let pts = [p.eye, chest, p.pos + V3::UP * stance(0.85, 0.55, 0.2, p.crouch)];
             let vis = pts.iter().filter(|&&q| world.sight(eye, q) && !v.smoke_blocks(eye, q)).count();
             if vis == 0 {
                 continue;
@@ -251,7 +254,7 @@ impl Brain {
             let ease = (vis as f32 / 3.0)
                 * (1.5 - d / 32.0).clamp(0.06, 1.5)
                 * (0.55 + 0.45 * p.moving.max(if shooting { 1.0 } else { 0.0 }) + if shooting { 0.8 } else { 0.0 })
-                * lerp(1.0, 0.6, p.crouch);
+                * stance(1.0, 0.6, 0.35, p.crouch);
             // Preferir al más cercano y al que ya teníamos
             let score = d - if Some(p.id) == self.target { 8.0 } else { 0.0 };
             if best.map(|b| score < b.1).unwrap_or(true) {
@@ -396,7 +399,7 @@ impl Brain {
             let d = eye.dist(t.eye);
             // La cabeza a veces, si es bueno
             let head = self.skill > 0.6 && d < 40.0 && (self.seq / 90) % 3 == 0;
-            let aim_at = if head { t.eye + V3::UP * 0.02 } else { t.pos + V3::UP * lerp(1.15, 0.75, t.crouch) };
+            let aim_at = if head { t.eye + V3::UP * 0.02 } else { t.pos + V3::UP * stance(1.15, 0.75, 0.22, t.crouch) };
             self.aim_err = self.aim_err * (1.0 - dt * (0.5 + 1.6 * self.skill)).max(0.0);
             // Pulso: nadie apunta perfecto, y menos a lo lejos
             let jit = (1.0 - 0.8 * self.skill) * 0.012 * d;
@@ -438,6 +441,13 @@ impl Brain {
                 self.strafe_t = self.rng.range(0.5, 1.4);
                 self.strafe = [-1.0, 0.0, 1.0][self.rng.index(3)];
                 self.crouch_t = if self.rng.chance(0.25) { self.rng.range(1.0, 2.5) } else { 0.0 };
+                // De lejos y con un arma larga, a veces se tumba si desde el suelo lo sigue viendo
+                let long = matches!(def.kind, GunKind::Rifle | GunKind::Semi | GunKind::Sniper | GunKind::Support);
+                if let Some(t) = target.as_ref().filter(|t| long && self.prone_t <= 0.0 && t.pos.dist(ps.pos) > 20.0) {
+                    if self.rng.chance(0.4) && world.sight(ps.pos + V3::UP * PRONE_EYE, t.eye) {
+                        self.prone_t = self.rng.range(3.0, 6.0);
+                    }
+                }
             }
             let d = target.as_ref().map(|t| t.pos.dist(ps.pos)).unwrap_or(30.0);
             // A distancia, no avanzar en campo abierto: disparar. Salvo si hay
@@ -454,6 +464,16 @@ impl Brain {
             self.turn_to(move_dir.yaw(), 0.0, 4.0);
         }
         self.crouch_t -= dt;
+        self.prone_t -= dt;
+        // Se levanta si se queda sin blanco, si se le echan encima o si hay que huir
+        if target.as_ref().map_or(true, |t| t.pos.dist(ps.pos) < 12.0) || matches!(self.plan, Plan::Evade { .. }) {
+            self.prone_t = 0.0;
+        }
+        let prone = self.prone_t > 0.0;
+        if prone {
+            move_dir = V3::ZERO;
+            self.stuck_t = 0.0;
+        }
         let crouch = in_cover && ps.reload_t > 0.0 || in_cover && target.is_none() || self.crouch_t > 0.0 || ps.busy;
 
         // Atascado: saltar y probar otro camino
@@ -486,6 +506,9 @@ impl Brain {
         }
         if crouch {
             cmd.buttons |= btn::CROUCH;
+        }
+        if prone {
+            cmd.buttons |= btn::PRONE;
         }
 
         // Objetivos de modo que piden mantener «usar»

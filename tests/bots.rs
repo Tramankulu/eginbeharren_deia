@@ -211,11 +211,13 @@ fn los_bots_no_disparan_desde_lejos_con_subfusil() {
 fn los_caidos_dejan_su_arma() {
     let mut s = server(vec![Mode::Tdm], 10, Some(200));
     let mut most = 0;
+    let mut prone = 0;
     let mut picked = false;
     let mut prev: Vec<u16> = Vec::new();
     for _ in 0..(3 * 60 * TICK_HZ) {
         s.update();
         most = most.max(s.drops.len());
+        prone += s.slots.iter().flatten().filter(|p| p.alive && p.ps.prone).count();
         let ids: Vec<u16> = s.drops.iter().map(|d| d.0.id).collect();
         // Alguna desaparece antes de caducar: alguien ha cogido su munición
         if prev.iter().any(|id| !ids.contains(id)) && s.drops.iter().all(|d| d.3 > 1.0) {
@@ -225,6 +227,8 @@ fn los_caidos_dejan_su_arma() {
     }
     println!("armas en el suelo: hasta {most}, recogida alguna: {picked}");
     assert!(most >= 3);
+    println!("segundos tumbados entre todos: {}", prone as u32 / TICK_HZ);
+    assert!(prone > 0, "ningún bot se tumba nunca");
 }
 
 #[test]
@@ -262,25 +266,34 @@ fn no_aparece_hasta_elegir_armas() {
 }
 
 #[test]
-fn la_partida_espera_a_quien_la_crea() {
+fn los_amigos_empiezan_sin_quien_la_crea() {
     for mode in [Mode::Dm, Mode::Tdm, Mode::Sd, Mode::Ctf, Mode::Hq, Mode::Zombies] {
         let mut s = server(vec![mode], 6, None);
         s.cfg.min_players = 1;
+        s.cfg.wait_humans = true;
         let addr: SocketAddr = format!("127.0.0.1:{}", s.local_port()).parse().unwrap();
         let world = World::village();
-        let mut cs = [NetClient::connect(addr, "Anfitrión").unwrap(), NetClient::connect(addr, "Amigo").unwrap()];
-        cs[0].ready = false;
         let mut run = |s: &mut Server, cs: &mut [NetClient], secs: u32| {
             for _ in 0..secs * TICK_HZ {
                 cs.iter_mut().for_each(|c| c.update(&FrameInput::default(), DT, &world));
                 s.update();
             }
         };
-        run(&mut s, &mut cs, 20);
-        assert_eq!(s.phase, Phase::Warmup, "{mode:?} ha empezado sin el anfitrión");
+        run(&mut s, &mut [], 10);
+        assert_eq!(s.phase, Phase::Warmup, "{mode:?}: los bots han empezado solos");
+        // Entra un amigo y todavía elige armas
+        let mut cs = vec![NetClient::connect(addr, "Amigo").unwrap()];
+        cs[0].ready = false;
+        run(&mut s, &mut cs, 10);
+        assert_eq!(s.phase, Phase::Warmup, "{mode:?} ha empezado sin nadie listo");
         cs[0].ready = true;
         run(&mut s, &mut cs, 7);
-        assert_eq!(s.phase, Phase::Playing, "{mode:?} no empieza tras elegir");
-        assert!(cs[0].pred.is_some(), "{mode:?}: el anfitrión no aparece");
+        assert_eq!(s.phase, Phase::Playing, "{mode:?} no empieza sin el anfitrión");
+        assert!(cs[0].pred.is_some(), "{mode:?}: el amigo no aparece");
+        // Quien la aloja llega después, con la partida en marcha
+        cs.push(NetClient::connect(addr, "Anfitrión").unwrap());
+        run(&mut s, &mut cs, 5);
+        assert_eq!(s.phase, Phase::Playing, "{mode:?} se ha parado al llegar el anfitrión");
+        assert!(s.human_count() == 2 && cs[1].snap.is_some(), "{mode:?}: el anfitrión no entra");
     }
 }

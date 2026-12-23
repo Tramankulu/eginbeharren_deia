@@ -14,6 +14,13 @@ pub const STAND_H: f32 = 1.8;
 pub const CROUCH_H: f32 = 1.2;
 pub const STAND_EYE: f32 = 1.65;
 pub const CROUCH_EYE: f32 = 1.05;
+pub const PRONE_H: f32 = 0.55;
+pub const PRONE_EYE: f32 = 0.40;
+
+/// Medida según la postura: 0 de pie, 1 agachado, 2 tumbado.
+pub fn stance(stand: f32, crouch: f32, prone: f32, c: f32) -> f32 {
+    if c <= 1.0 { lerp(stand, crouch, c) } else { lerp(crouch, prone, c - 1.0) }
+}
 pub const MAX_HEALTH: f32 = 100.0;
 pub const START_GRENADES: u8 = 2;
 
@@ -162,17 +169,17 @@ use nation::{DE, RU, UK, US};
 
 /// Arsenal completo. Los cuatro primeros conservan su número de siempre.
 pub const GUNS: [GunDef; 43] = [
-    gun!("M1 Garand", Rifle, US, mag 8, res 48, int 0.2, auto false, dmg 105.0, head 2.0, hip 0.045, ads 0.0015, mov 0.03, bloom 0.0, kick 0.045, side 0.012, rel 2.3, rele 2.0, fall 1.0, fov 45.0, lvl 1),
-    gun!("Thompson", Smg, US, mag 30, res 120, int 0.086, auto true, dmg 34.0, head 2.2, hip 0.04, ads 0.012, mov 0.025, bloom 0.004, kick 0.012, side 0.010, rel 2.6, rele 3.0, fall 0.7, fov 55.0, lvl 1),
+    gun!("M1 Garand", Rifle, US, mag 8, res 48, int 0.2, auto false, dmg 80.0, head 2.0, hip 0.045, ads 0.0015, mov 0.03, bloom 0.0, kick 0.045, side 0.012, rel 2.3, rele 2.0, fall 1.0, fov 45.0, lvl 1),
+    gun!("Thompson", Smg, US, mag 30, res 120, int 0.086, auto true, dmg 35.0, head 2.2, hip 0.04, ads 0.012, mov 0.025, bloom 0.004, kick 0.012, side 0.010, rel 2.6, rele 3.0, fall 0.7, fov 55.0, lvl 1),
     gun!("Kar98k", Rifle, DE, mag 5, res 30, int 1.15, auto false, dmg 125.0, head 2.0, hip 0.06, ads 0.0008, mov 0.035, bloom 0.0, kick 0.07, side 0.014, rel 2.4, rele 2.8, fall 1.0, fov 40.0, lvl 1),
-    gun!("MP40", Smg, DE, mag 32, res 128, int 0.105, auto true, dmg 31.0, head 2.2, hip 0.037, ads 0.011, mov 0.024, bloom 0.0035, kick 0.011, side 0.008, rel 2.5, rele 2.9, fall 0.7, fov 55.0, lvl 1),
+    gun!("MP40", Smg, DE, mag 32, res 128, int 0.105, auto true, dmg 34.0, head 2.2, hip 0.037, ads 0.011, mov 0.024, bloom 0.0035, kick 0.011, side 0.008, rel 2.5, rele 2.9, fall 0.7, fov 55.0, lvl 1),
     gun!("Lee-Enfield", Rifle, UK, mag 10, res 50, int 0.95, auto false, dmg 120.0, head 2.0, hip 0.058, ads 0.0009, mov 0.034, bloom 0.0, kick 0.066, side 0.014, rel 2.6, rele 3.2, fall 1.0, fov 40.0, lvl 1),
-    gun!("Sten", Smg, UK, mag 32, res 128, int 0.11, auto true, dmg 30.0, head 2.2, hip 0.042, ads 0.013, mov 0.026, bloom 0.004, kick 0.012, side 0.010, rel 2.4, rele 2.8, fall 0.7, fov 55.0, lvl 1),
+    gun!("Sten", Smg, UK, mag 32, res 128, int 0.11, auto true, dmg 34.0, head 2.2, hip 0.042, ads 0.013, mov 0.026, bloom 0.004, kick 0.012, side 0.010, rel 2.4, rele 2.8, fall 0.7, fov 55.0, lvl 1),
     gun!("Mosin-Nagant", Rifle, RU, mag 5, res 30, int 1.25, auto false, dmg 130.0, head 2.0, hip 0.062, ads 0.0008, mov 0.036, bloom 0.0, kick 0.075, side 0.016, rel 2.5, rele 3.0, fall 1.0, fov 40.0, lvl 1),
-    gun!("PPSh-41", Smg, RU, mag 71, res 142, int 0.067, auto true, dmg 27.0, head 2.1, hip 0.046, ads 0.016, mov 0.028, bloom 0.005, kick 0.010, side 0.012, rel 3.2, rele 3.6, fall 0.65, fov 55.0, lvl 1),
-    gun!("BAR", Support, US, mag 20, res 100, int 0.13, auto true, dmg 48.0, head 2.0, hip 0.055, ads 0.009, mov 0.04, bloom 0.006, kick 0.026, side 0.012, rel 2.8, rele 3.2, fall 0.85, fov 50.0, lvl 3),
+    gun!("PPSh-41", Smg, RU, mag 71, res 142, int 0.067, auto true, dmg 30.0, head 2.1, hip 0.046, ads 0.016, mov 0.028, bloom 0.005, kick 0.010, side 0.012, rel 3.2, rele 3.6, fall 0.65, fov 55.0, lvl 1),
+    gun!("BAR", Support, US, mag 20, res 100, int 0.13, auto true, dmg 46.0, head 2.0, hip 0.055, ads 0.009, mov 0.04, bloom 0.006, kick 0.026, side 0.012, rel 2.8, rele 3.2, fall 0.85, fov 50.0, lvl 3),
     gun!("Bren", Support, UK, mag 30, res 90, int 0.12, auto true, dmg 46.0, head 2.0, hip 0.055, ads 0.008, mov 0.04, bloom 0.006, kick 0.022, side 0.010, rel 3.0, rele 3.4, fall 0.85, fov 50.0, lvl 3),
-    gun!("DP-28", Support, RU, mag 47, res 94, int 0.11, auto true, dmg 44.0, head 2.0, hip 0.06, ads 0.010, mov 0.042, bloom 0.006, kick 0.022, side 0.012, rel 3.6, rele 4.0, fall 0.85, fov 50.0, lvl 3),
+    gun!("DP-28", Support, RU, mag 47, res 94, int 0.11, auto true, dmg 46.0, head 2.0, hip 0.06, ads 0.010, mov 0.042, bloom 0.006, kick 0.022, side 0.012, rel 3.6, rele 4.0, fall 0.85, fov 50.0, lvl 3),
     gun!("StG 44", Smg, DE, mag 30, res 120, int 0.1, auto true, dmg 40.0, head 2.0, hip 0.048, ads 0.008, mov 0.032, bloom 0.005, kick 0.019, side 0.011, rel 2.6, rele 3.0, fall 0.8, fov 50.0, lvl 4),
     gun!("M1 Carbine", Semi, US, mag 15, res 75, int 0.14, auto false, dmg 55.0, head 2.0, hip 0.04, ads 0.004, mov 0.028, bloom 0.004, kick 0.024, side 0.010, rel 2.0, rele 2.3, fall 0.8, fov 50.0, lvl 6),
     gun!("Gewehr 43", Semi, DE, mag 10, res 60, int 0.2, auto false, dmg 80.0, head 2.0, hip 0.048, ads 0.0025, mov 0.03, bloom 0.004, kick 0.04, side 0.012, rel 2.6, rele 3.0, fall 0.95, fov 45.0, lvl 6),
@@ -182,21 +189,21 @@ pub const GUNS: [GunDef; 43] = [
     gun!("Lee-Enfield (mira)", Sniper, UK, mag 10, res 30, int 1.1, auto false, dmg 135.0, head 3.0, hip 0.09, ads 0.0, mov 0.05, bloom 0.0, kick 0.085, side 0.012, rel 3.0, rele 3.6, fall 1.0, fov 16.0, lvl 5),
     gun!("Mosin-Nagant (mira)", Sniper, RU, mag 5, res 25, int 1.4, auto false, dmg 145.0, head 3.0, hip 0.09, ads 0.0, mov 0.05, bloom 0.0, kick 0.095, side 0.014, rel 2.9, rele 3.5, fall 1.0, fov 16.0, lvl 5),
     gun!("Colt M1911", Pistol, US, mag 7, res 28, int 0.17, auto false, dmg 45.0, head 2.0, hip 0.035, ads 0.012, mov 0.02, bloom 0.006, kick 0.03, side 0.012, rel 1.6, rele 1.9, fall 0.6, fov 62.0, lvl 1),
-    gun!("Webley", Pistol, UK, mag 6, res 24, int 0.28, auto false, dmg 55.0, head 2.0, hip 0.035, ads 0.012, mov 0.02, bloom 0.006, kick 0.04, side 0.014, rel 2.4, rele 2.6, fall 0.6, fov 62.0, lvl 1),
+    gun!("Webley", Pistol, UK, mag 6, res 24, int 0.28, auto false, dmg 50.0, head 2.0, hip 0.035, ads 0.012, mov 0.02, bloom 0.006, kick 0.04, side 0.014, rel 2.4, rele 2.6, fall 0.6, fov 62.0, lvl 1),
     gun!("Tokarev TT-33", Pistol, RU, mag 8, res 32, int 0.16, auto false, dmg 40.0, head 2.0, hip 0.034, ads 0.011, mov 0.02, bloom 0.006, kick 0.028, side 0.012, rel 1.6, rele 1.9, fall 0.6, fov 62.0, lvl 1),
     gun!("Luger P08", Pistol, DE, mag 8, res 32, int 0.15, auto false, dmg 40.0, head 2.0, hip 0.033, ads 0.011, mov 0.02, bloom 0.006, kick 0.026, side 0.010, rel 1.6, rele 1.9, fall 0.6, fov 62.0, lvl 1),
     gun!("Garras", Melee, nation::ZOMBIE, mag 0, res 0, int 1.0, auto false, dmg 0.0, head 1.0, hip 0.0, ads 0.0, mov 0.0, bloom 0.0, kick 0.0, side 0.0, rel 1.0, rele 1.0, fall 1.0, fov 70.0, lvl 1),
-    gun!("Walther P38", Pistol, DE, mag 8, res 32, int 0.16, auto false, dmg 42.0, head 2.0, hip 0.034, ads 0.011, mov 0.02, bloom 0.006, kick 0.028, side 0.011, rel 1.7, rele 2.0, fall 0.6, fov 62.0, lvl 1),
-    gun!("M3 Grease Gun", Smg, US, mag 30, res 120, int 0.133, auto true, dmg 36.0, head 2.2, hip 0.036, ads 0.010, mov 0.022, bloom 0.003, kick 0.009, side 0.007, rel 2.7, rele 3.1, fall 0.7, fov 55.0, lvl 4),
-    gun!("Sten Mk V", Smg, UK, mag 32, res 128, int 0.11, auto true, dmg 31.0, head 2.2, hip 0.038, ads 0.011, mov 0.024, bloom 0.0035, kick 0.010, side 0.008, rel 2.5, rele 2.9, fall 0.7, fov 55.0, lvl 4),
-    gun!("PPS-43", Smg, RU, mag 35, res 140, int 0.086, auto true, dmg 29.0, head 2.1, hip 0.04, ads 0.012, mov 0.025, bloom 0.004, kick 0.011, side 0.010, rel 2.4, rele 2.8, fall 0.68, fov 55.0, lvl 4),
-    gun!("FG 42", Support, DE, mag 20, res 100, int 0.08, auto true, dmg 44.0, head 2.0, hip 0.058, ads 0.009, mov 0.04, bloom 0.007, kick 0.028, side 0.016, rel 2.7, rele 3.1, fall 0.85, fov 48.0, lvl 8),
+    gun!("Walther P38", Pistol, DE, mag 8, res 32, int 0.16, auto false, dmg 40.0, head 2.0, hip 0.034, ads 0.011, mov 0.02, bloom 0.006, kick 0.028, side 0.011, rel 1.7, rele 2.0, fall 0.6, fov 62.0, lvl 1),
+    gun!("M3 Grease Gun", Smg, US, mag 30, res 120, int 0.133, auto true, dmg 35.0, head 2.2, hip 0.036, ads 0.010, mov 0.022, bloom 0.003, kick 0.009, side 0.007, rel 2.7, rele 3.1, fall 0.7, fov 55.0, lvl 4),
+    gun!("Sten Mk V", Smg, UK, mag 32, res 128, int 0.11, auto true, dmg 34.0, head 2.2, hip 0.038, ads 0.011, mov 0.024, bloom 0.0035, kick 0.010, side 0.008, rel 2.5, rele 2.9, fall 0.7, fov 55.0, lvl 4),
+    gun!("PPS-43", Smg, RU, mag 35, res 140, int 0.086, auto true, dmg 30.0, head 2.1, hip 0.04, ads 0.012, mov 0.025, bloom 0.004, kick 0.011, side 0.010, rel 2.4, rele 2.8, fall 0.68, fov 55.0, lvl 4),
+    gun!("FG 42", Support, DE, mag 20, res 100, int 0.08, auto true, dmg 46.0, head 2.0, hip 0.058, ads 0.009, mov 0.04, bloom 0.007, kick 0.028, side 0.016, rel 2.7, rele 3.1, fall 0.85, fov 48.0, lvl 8),
     gun!("M1903 Springfield", Rifle, US, mag 5, res 30, int 1.1, auto false, dmg 125.0, head 2.0, hip 0.06, ads 0.0008, mov 0.035, bloom 0.0, kick 0.07, side 0.014, rel 2.4, rele 2.8, fall 1.0, fov 40.0, lvl 2),
-    gun!("MG42", Mounted, DE, mag 999, res 0, int 0.05, auto true, dmg 45.0, head 2.0, hip 0.014, ads 0.008, mov 0.0, bloom 0.002, kick 0.006, side 0.008, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
-    gun!("M1919 Browning", Mounted, US, mag 999, res 0, int 0.11, auto true, dmg 48.0, head 2.0, hip 0.012, ads 0.007, mov 0.0, bloom 0.002, kick 0.005, side 0.006, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
-    gun!("Vickers", Mounted, UK, mag 999, res 0, int 0.12, auto true, dmg 48.0, head 2.0, hip 0.012, ads 0.007, mov 0.0, bloom 0.002, kick 0.005, side 0.006, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
-    gun!("Maxim", Mounted, RU, mag 999, res 0, int 0.1, auto true, dmg 48.0, head 2.0, hip 0.012, ads 0.007, mov 0.0, bloom 0.002, kick 0.005, side 0.006, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
-    gun!("Nagant M1895", Pistol, RU, mag 7, res 28, int 0.27, auto false, dmg 50.0, head 2.0, hip 0.033, ads 0.010, mov 0.02, bloom 0.006, kick 0.034, side 0.012, rel 2.8, rele 3.0, fall 0.6, fov 62.0, lvl 1),
+    gun!("MG42", Mounted, DE, mag 999, res 0, int 0.05, auto true, dmg 46.0, head 2.0, hip 0.014, ads 0.008, mov 0.0, bloom 0.002, kick 0.006, side 0.008, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
+    gun!("M1919 Browning", Mounted, US, mag 999, res 0, int 0.11, auto true, dmg 46.0, head 2.0, hip 0.012, ads 0.007, mov 0.0, bloom 0.002, kick 0.005, side 0.006, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
+    gun!("Vickers", Mounted, UK, mag 999, res 0, int 0.12, auto true, dmg 46.0, head 2.0, hip 0.012, ads 0.007, mov 0.0, bloom 0.002, kick 0.005, side 0.006, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
+    gun!("Maxim", Mounted, RU, mag 999, res 0, int 0.1, auto true, dmg 46.0, head 2.0, hip 0.012, ads 0.007, mov 0.0, bloom 0.002, kick 0.005, side 0.006, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
+    gun!("Nagant M1895", Pistol, RU, mag 7, res 28, int 0.27, auto false, dmg 40.0, head 2.0, hip 0.033, ads 0.010, mov 0.02, bloom 0.006, kick 0.034, side 0.012, rel 2.8, rele 3.0, fall 0.6, fov 62.0, lvl 1),
     gun!("Winchester M1897", Shotgun, US, mag 6, res 24, int 0.85, auto false, dmg 21.0, head 1.5, hip 0.012, ads 0.004, mov 0.012, bloom 0.0, kick 0.085, side 0.016, rel 2.8, rele 3.4, fall 0.35, fov 58.0, lvl 1),
     gun!("Winchester M1897", Shotgun, UK, mag 6, res 24, int 0.85, auto false, dmg 21.0, head 1.5, hip 0.012, ads 0.004, mov 0.012, bloom 0.0, kick 0.085, side 0.016, rel 2.8, rele 3.4, fall 0.35, fov 58.0, lvl 1),
     gun!("Winchester M1897", Shotgun, RU, mag 6, res 24, int 0.85, auto false, dmg 21.0, head 1.5, hip 0.012, ads 0.004, mov 0.012, bloom 0.0, kick 0.085, side 0.016, rel 2.8, rele 3.4, fall 0.35, fov 58.0, lvl 1),
@@ -407,6 +414,7 @@ pub mod btn {
     pub const SMOKE: u16 = 1024;
     /// Coger o soltar una ametralladora montada (flanco)
     pub const MOUNT: u16 = 2048;
+    pub const PRONE: u16 = 4096;
 }
 
 /// Un paso de entrada del jugador (uno por tick de 1/60 s).
@@ -454,6 +462,8 @@ pub struct PState {
     pub side: u8,
     pub grounded: bool,
     pub crouching: bool,
+    pub prone: bool,
+    /// Postura, con sus pasos intermedios: 0 de pie, 1 agachado, 2 tumbado
     pub crouch: f32,
     pub sprinting: bool,
     pub stamina: f32,
@@ -534,6 +544,7 @@ impl PState {
             side,
             grounded: true,
             crouching: false,
+            prone: false,
             crouch: 0.0,
             sprinting: false,
             stamina: 4.0,
@@ -577,10 +588,10 @@ impl PState {
         }
     }
     pub fn eye(&self) -> V3 {
-        self.pos + V3::UP * lerp(STAND_EYE, CROUCH_EYE, self.crouch)
+        self.pos + V3::UP * stance(STAND_EYE, CROUCH_EYE, PRONE_EYE, self.crouch)
     }
     pub fn height(&self) -> f32 {
-        lerp(STAND_H, CROUCH_H, self.crouch)
+        stance(STAND_H, CROUCH_H, PRONE_H, self.crouch)
     }
     pub fn forward(&self) -> V3 {
         V3::from_yaw_pitch(self.yaw, self.pitch)
@@ -599,17 +610,19 @@ impl PState {
         if !self.grounded {
             s += 0.06;
         }
-        if self.crouching {
+        if self.prone {
+            s *= 0.5;
+        } else if self.crouching {
             s *= 0.75;
         }
         s
     }
+    /// Avance de la recarga (0..1), si se está recargando.
+    pub fn reloading(&self) -> Option<f32> {
+        (self.reload_t > 0.0).then(|| 1.0 - self.reload_t / self.reload_total)
+    }
     pub fn lowered(&self) -> f32 {
         let mut l = 0.0f32;
-        if self.reload_t > 0.0 {
-            let p = 1.0 - self.reload_t / self.reload_total;
-            l = l.max((p * PI).sin());
-        }
         if self.switch_t > 0.0 {
             l = l.max((self.switch_t / 0.5 * PI).sin().abs());
         }
@@ -677,6 +690,7 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
             p.mounted = k as u8;
             p.reload_t = 0.0;
             p.crouching = false;
+            p.prone = false;
             p.switch_t = 0.35;
             out.mount = Some(true);
         }
@@ -729,12 +743,20 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
     } else if p.crouching && can_stand {
         p.crouching = false;
     }
-    p.crouch = approach(p.crouch, if p.crouching { 1.0 } else { 0.0 }, dt * 7.0);
+    // Tumbarse cuesta más que agacharse; para levantarse hace falta sitio
+    if cmd.has(btn::PRONE) && p.grounded {
+        p.prone = true;
+    } else if p.prone && !cmd.has(btn::PRONE) && world.body_free(p.pos, PLAYER_R, CROUCH_H) {
+        p.prone = false;
+    }
+    let low = if p.prone { 2.0 } else if p.crouching || !can_stand && p.crouch > 1.0 { 1.0 } else { 0.0 };
+    p.crouch = approach(p.crouch, low, dt * if p.prone || p.crouch > 1.0 { 3.5 } else { 7.0 });
 
     // Correr
     p.sprinting = cmd.has(btn::SPRINT)
         && fwd_in > 0.5
         && !p.crouching
+        && p.crouch < 1.0
         && p.stamina > 0.05
         && p.reload_t <= 0.0
         && !cmd.has(btn::ADS)
@@ -760,6 +782,8 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
     }
     let speed = if p.sprinting {
         6.8
+    } else if p.crouch > 1.0 {
+        1.0
     } else if p.crouching {
         2.4
     } else {
@@ -774,7 +798,7 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
     let k = ((if p.grounded { 14.0 } else { 2.5 }) * dt).min(1.0);
     p.vel.x += (target.x - p.vel.x) * k;
     p.vel.z += (target.z - p.vel.z) * k;
-    if cmd.has(btn::JUMP) && p.grounded && !p.busy {
+    if cmd.has(btn::JUMP) && p.grounded && !p.busy && p.crouch < 1.0 + 1e-3 && !p.prone {
         if p.crouching {
             if can_stand {
                 p.crouching = false;
@@ -856,7 +880,7 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
             let rr = spread * rng.f().sqrt();
             let dir = (f + r * (rr * a.cos()) + up * (rr * a.sin())).norm();
             out.shot = Some((p.eye(), dir));
-            out.kick = def.kick * (1.0 - 0.4 * p.ads) * if p.crouching { 0.8 } else { 1.0 };
+            out.kick = def.kick * (1.0 - 0.4 * p.ads) * if p.prone { 0.6 } else if p.crouching { 0.8 } else { 1.0 };
             if def.name == "M1 Garand" && p.ammo[p.slot as usize].mag == 0 {
                 out.ping = true;
             }
@@ -891,14 +915,44 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
     out
 }
 
-/// (cuerpo, cabeza) de un jugador en una posición dada.
-pub fn hitboxes(pos: V3, crouch: f32) -> (Aabb, Aabb) {
-    let body_h = lerp(1.45, 0.95, crouch);
-    let head_y = lerp(1.62, 1.12, crouch);
-    (
-        Aabb::cs(pos + V3::UP * (body_h * 0.5), v3(0.6, body_h, 0.6)),
-        Aabb::cs(pos + V3::UP * head_y, v3(0.32, 0.34, 0.32)),
-    )
+/// Dónde da una bala.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Part {
+    Head,
+    Body,
+    Legs,
+}
+
+/// Dónde está cada jugador, para dispararle: sitio, giro y postura.
+pub type Body = (V3, f32, f32);
+
+/// Primer punto de un jugador que toca un rayo, a menos de `max` metros.
+pub fn struck(body: Body, eye: V3, dir: V3, max: f32) -> Option<(f32, Part)> {
+    let (pos, yaw, crouch) = body;
+    let mut best: Option<(f32, Part)> = None;
+    let mut test = |b: Aabb, part: Part| {
+        if let Some((t, _)) = b.ray(eye, dir, best.map_or(max, |b| b.0)) {
+            if t < best.map_or(max, |b| b.0) {
+                best = Some((t, part));
+            }
+        }
+    };
+    if crouch > 1.5 {
+        // Tumbado: la cabeza delante y el cuerpo hacia atrás, a ras de suelo
+        let f = V3::from_yaw(yaw);
+        test(Aabb::cs(pos + f * 0.05 + V3::UP * 0.34, v3(0.32, 0.32, 0.32)), Part::Head);
+        for (back, h, part) in [(0.35, 0.42, Part::Body), (0.80, 0.34, Part::Body), (1.30, 0.28, Part::Legs)] {
+            test(Aabb::cs(pos - f * back + V3::UP * (h * 0.5), v3(0.52, h, 0.52)), part);
+        }
+        return best;
+    }
+    let h = stance(1.45, 0.95, 0.55, crouch);
+    test(Aabb::cs(pos + V3::UP * stance(1.62, 1.12, 0.60, crouch), v3(0.32, 0.34, 0.32)), Part::Head);
+    test(Aabb::cs(pos + V3::UP * (h * 0.5), v3(0.6, h, 0.6)), Part::Body);
+    best.map(|(t, part)| {
+        let low = part == Part::Body && eye.y + dir.y * t < pos.y + stance(0.78, 0.35, 0.0, crouch);
+        (t, if low { Part::Legs } else { part })
+    })
 }
 
 pub struct Grenade {
@@ -918,6 +972,8 @@ pub struct Grenade {
 
 /// Perdigones por disparo de escopeta y cuánto se abren (radianes)
 pub const PELLETS: usize = 9;
+/// Un tiro en las piernas hace menos daño.
+pub const LEG_MULT: f32 = 0.75;
 pub const PELLET_CONE: f32 = 0.05;
 pub const ROCKET_SPEED: f32 = 42.0;
 
@@ -969,6 +1025,37 @@ pub fn grenade_step(world: &World, g: &mut Grenade, dt: f32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// La misma bala hace el mismo daño la dispare quien la dispare, y ningún
+    /// ejército tiene un arma que mate mucho antes que las de su clase.
+    #[test]
+    fn el_dano_es_justo() {
+        let by = |n: &str| GUNS.iter().find(|g| g.name == n).unwrap_or_else(|| panic!("{n}"));
+        let shots = |g: &GunDef, k: f32| (MAX_HEALTH / (g.damage * k)).ceil() as i32;
+        for same in [
+            &["Thompson", "M3 Grease Gun"][..],
+            &["MP40", "Sten", "Sten Mk V"],
+            &["PPSh-41", "PPS-43"],
+            &["Luger P08", "Walther P38"],
+            &["M1 Garand", "Gewehr 43", "SVT-40"],
+            &["BAR", "Bren", "DP-28", "FG 42", "MG42", "M1919 Browning", "Vickers", "Maxim"],
+        ] {
+            assert!(same.iter().all(|n| by(n).damage == by(same[0]).damage), "{same:?}");
+        }
+        for g in GUNS.iter() {
+            let (body, leg) = (shots(g, 1.0), shots(g, LEG_MULT));
+            let ttk = (body - 1) as f32 * g.interval;
+            match g.kind {
+                GunKind::Rifle if g.interval > 0.5 => assert!(body == 1 && leg == 2, "{}", g.name),
+                GunKind::Sniper => assert!(body == 1 && leg == 1, "{}", g.name),
+                GunKind::Rifle | GunKind::Semi => assert!(body == 2 && shots(g, g.head_mult) == 1, "{}", g.name),
+                GunKind::Smg => assert!((3..=4).contains(&body) && (0.16..0.27).contains(&ttk), "{}: {ttk}", g.name),
+                GunKind::Pistol => assert!((2..=3).contains(&body), "{}", g.name),
+                GunKind::Support | GunKind::Mounted => assert!(body == 3, "{}", g.name),
+                GunKind::Shotgun | GunKind::Rocket | GunKind::Melee => {}
+            }
+        }
+    }
 
     #[test]
     fn al_cambiar_de_bando_se_conserva_el_tipo_de_arma() {

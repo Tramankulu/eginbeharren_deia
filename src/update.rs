@@ -139,6 +139,10 @@ pub struct Updater {
 impl Updater {
     /// Empieza a comprobar en segundo plano (no bloquea el arranque).
     pub fn start() -> Updater {
+        // Para ver el aviso sin esperar a una versión de verdad
+        if let Ok(v) = std::env::var("DEIA_NUEVA") {
+            return Updater { state: Arc::new(Mutex::new(State::Available(v))) };
+        }
         let state = Arc::new(Mutex::new(State::Checking));
         let s = state.clone();
         let _ = std::thread::Builder::new().name("actualizaciones".into()).spawn(move || {

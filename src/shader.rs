@@ -83,6 +83,7 @@ uniform sampler2D Atlas;
 uniform sampler2D Sky;
 uniform sampler2D Shadow;
 uniform sampler2D Soldier;
+uniform sampler2D Weapon;
 uniform vec3 SunDir;
 uniform vec3 CamPos;
 uniform float Time;
@@ -232,7 +233,8 @@ void main() {
         if (t.a < 0.5) discard;
         base *= t.rgb;
     } else if (mat > 17.5) {
-        base = texture2D(Soldier, vec2(info.x, nrm.w)).rgb;
+        vec2 st = vec2(info.x, nrm.w);
+        base = mat > 18.5 ? texture2D(Weapon, st).rgb : texture2D(Soldier, st).rgb;
         ao = 0.9;
         if (color.g > 0.5) {
             // Zombi: carne verdosa, ropa podrida y sangre seca

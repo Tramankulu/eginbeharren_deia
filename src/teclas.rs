@@ -30,6 +30,7 @@ actions! {
     Right "derecha" "Derecha" Key(D), [Key(KeyCode::Right)];
     Jump "saltar" "Saltar" Key(Space), [];
     Crouch "agacharse" "Agacharse" Key(C), [Key(LeftControl)];
+    Prone "tumbarse" "Tumbarse" Key(Z), [];
     Sprint "correr" "Correr / aguantar el pulso" Key(LeftShift), [];
     Fire "disparar" "Disparar" L, [];
     Aim "apuntar" "Apuntar" R, [];
