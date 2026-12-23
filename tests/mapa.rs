@@ -26,7 +26,7 @@ fn walk(w: &World, a: V3, b: V3, secs: f32) -> V3 {
 
 #[test]
 fn se_sube_al_primer_piso_sin_saltar() {
-    for (w, floors) in [(World::village(), 6), (World::farm(), 4)] {
+    for (w, floors) in [(World::village(), 6), (World::farm(), 4), (World::tunis(), 20)] {
         let up: Vec<V3> = w.waypoints.iter().copied().filter(|p| p.y > 2.5).collect();
         assert!(up.len() >= floors, "faltan puntos en los primeros pisos: {}", up.len());
         let start = w.allied_spawns[6];
@@ -52,7 +52,7 @@ fn se_sale_del_canal_andando() {
 
 #[test]
 fn todas_las_salidas_llegan_a_los_objetivos() {
-    for w in [World::village(), World::farm()] {
+    for w in [World::village(), World::farm(), World::tunis()] {
         for s in w.allied_spawns.iter().chain(&w.axis_spawns) {
             assert!(w.body_free(*s, 0.4, 1.8), "salida tapada: {s:?}");
             for goal in w.bomb_sites.into_iter().chain(w.flag_bases) {
@@ -105,7 +105,7 @@ fn la_partida_cambia_de_mapa() {
 
 #[test]
 fn veinte_bots_caben_en_el_presupuesto() {
-    for map in [0, FARM] {
+    for map in 0..MAPS.len() as u32 {
         twenty(map);
     }
 }
@@ -125,17 +125,30 @@ fn twenty(map: u32) {
     assert!(kills > 5);
 }
 
-/// En la granja hay pelea en todos los modos (el de zombis, en `bots.rs`: pide una persona).
+/// En los mapas abiertos hay pelea en todos los modos (el de zombis, en `bots.rs`: pide una persona).
 #[test]
-fn todos_los_modos_en_la_granja() {
-    for mode in Mode::ALL.into_iter().filter(|&m| m != Mode::Zombies) {
-        let mut s = Server::bind(ServerConfig { port: 0, modes: vec![mode], maps: vec![FARM], min_players: 1, max_players: 12, bots: 12, ..Default::default() }).unwrap();
-        let mut kills = 0;
-        for _ in 0..120 * TICK_HZ {
-            s.update();
-            kills = kills.max(s.slots.iter().flatten().map(|p| p.kills as u32).sum());
+fn todos_los_modos_en_todos_los_mapas() {
+    for map in 0..MAPS.len() as u32 {
+        for mode in Mode::ALL.into_iter().filter(|&m| m != Mode::Zombies) {
+            let mut s = Server::bind(ServerConfig { port: 0, modes: vec![mode], maps: vec![map], min_players: 1, max_players: 12, bots: 12, ..Default::default() }).unwrap();
+            let mut kills = 0;
+            for _ in 0..120 * TICK_HZ {
+                s.update();
+                kills = kills.max(s.slots.iter().flatten().map(|p| p.kills as u32).sum());
+            }
+            println!("{} {mode:?}: {kills} bajas, marcador {:?}", MAPS[map as usize], s.team_scores);
+            assert!(kills >= 5, "{} {mode:?}: solo {kills} bajas en dos minutos", MAPS[map as usize]);
         }
-        println!("{mode:?} en la granja: {kills} bajas, marcador {:?}", s.team_scores);
-        assert!(kills >= 5, "{mode:?}: solo {kills} bajas en dos minutos");
+    }
+}
+
+/// De la calle se baja al patio excavado y se sale por el otro túnel.
+#[test]
+fn se_cruza_por_los_tuneles() {
+    let w = World::tunis();
+    let (south, den, north) = (v3(-6.5, 0.0, -27.5), v3(0.0, deia::tunez::DEN_Y, 0.0), v3(6.5, 0.0, 27.5));
+    for (a, b) in [(south, den), (den, north), (north, den), (den, south)] {
+        let end = walk(&w, a, b, 60.0);
+        assert!(end.dist(b) < 1.0, "de {a:?} a {b:?} se queda en {end:?}");
     }
 }

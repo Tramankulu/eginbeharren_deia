@@ -90,6 +90,7 @@ fn bots_juegan_captura_la_bandera() {
 fn zombis_por_oleadas() {
     waves(0);
     waves(deia::world::FARM);
+    waves(deia::world::TUNIS);
 }
 
 fn waves(map: u32) {

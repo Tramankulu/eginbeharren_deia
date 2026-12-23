@@ -1,4 +1,4 @@
-//! Los mapas (Carentan, aquí; la granja, en `granja.rs`), hechos de cajas alineadas a los ejes,
+//! Los mapas (Carentan, aquí; la granja, en `granja.rs`; Túnez, en `tunez.rs`), hechos de cajas alineadas a los ejes,
 //! con colisiones, trazado de rayos y línea de visión.
 
 use crate::math::*;
@@ -159,7 +159,7 @@ pub enum Prop {
     Arch { x0: f32, x1: f32, z0: f32, z1: f32 },
     /// Montón de cascotes
     Rubble { c: V3, r: f32, h: f32 },
-    /// Rótulo o cartel en una fachada (0 Carentan, 1-3 comercios, 4-5 carteles)
+    /// Rótulo o cartel en una fachada (0 Carentan, 1-3 comercios, 4-5 carteles; de Túnez, 6 puerta, 7 celosía y 8 alfombra)
     Sign { c: V3, n: V3, kind: u8, w: f32 },
     Lamp(V3),
     Tree { pos: V3, size: f32 },
@@ -174,6 +174,15 @@ pub enum Prop {
     Hedge(Aabb),
     /// Almiar: pajar redondo al aire libre
     Stack { c: V3, r: f32, h: f32 },
+    /// Caja de color liso: telas, vigas y marcos pintados
+    Cloth { b: Aabb, col: [f32; 3] },
+    /// Tinaja de barro
+    Jar(V3),
+    Palm { pos: V3, h: f32 },
+    /// Media esfera encalada
+    Dome { c: V3, r: f32 },
+    /// Bóveda de cañón de `a` a `b`
+    Vault { a: V3, b: V3, r: f32 },
     /// Vidriera: rectángulo de `a` a `b` en el plano del muro, mirando a `n`.
     Glass { a: V3, b: V3, n: V3 },
 }
@@ -340,7 +349,7 @@ pub struct World {
     /// deben coincidir.
     pub map_id: u32,
     /// Escenario hecho en Blender (si lo hay): se dibuja en vez del pueblo.
-    pub scene: Option<std::path::PathBuf>,
+    pub scene: Option<(std::path::PathBuf, f32)>,
 }
 
 impl World {
@@ -678,7 +687,7 @@ impl World {
         self.props.push(Prop::Tank(t));
     }
 
-    fn sign(&mut self, c: V3, n: V3, kind: u8, w: f32) {
+    pub(crate) fn sign(&mut self, c: V3, n: V3, kind: u8, w: f32) {
         self.props.push(Prop::Sign { c, n, kind, w });
     }
 
@@ -1061,10 +1070,11 @@ impl World {
         })
     }
 
-    /// Como `walk_clear`, con el ancho del cuerpo.
+    /// Como `walk_clear`, con el ancho del cuerpo. Las líneas van lo bastante
+    /// juntas para no saltarse el palo de un toldo o de una valla.
     fn walk_wide(&self, a: V3, b: V3) -> bool {
         let side = (b - a).flat().cross(V3::UP).norm() * 0.34;
-        self.walk_clear(a, b) && self.walk_clear(a + side, b + side) && self.walk_clear(a - side, b - side)
+        [0.0f32, 1.0, -1.0, 0.5, -0.5].iter().all(|&k| self.walk_clear(a + side * k, b + side * k))
     }
 
     /// Siguiente punto hacia el que caminar para llegar a `goal`
@@ -1164,8 +1174,9 @@ impl World {
 
 /// Mapas del juego; su número es el `map_id`. Los escenarios de Blender llevan
 /// como número la huella del archivo.
-pub const MAPS: [&str; 2] = ["Carentan", "La granja"];
+pub const MAPS: [&str; 3] = ["Carentan", "La granja", "Túnez"];
 pub const FARM: u32 = 1;
+pub const TUNIS: u32 = 2;
 
 pub fn builtin(map_id: u32) -> bool {
     (map_id as usize) < MAPS.len()
@@ -1186,7 +1197,16 @@ impl World {
                 Err(err) => eprintln!("Escenario no válido, se usa el pueblo: {err}"),
             }
         }
-        if map_id == FARM { World::farm() } else { World::village() }
+        World::base(map_id)
+    }
+
+    /// Uno de los mapas del juego, aunque haya un escenario propio.
+    pub fn base(map_id: u32) -> World {
+        match map_id {
+            FARM => World::farm(),
+            TUNIS => World::tunis(),
+            _ => World::village(),
+        }
     }
 
     /// Construye el mapa a partir de los nombres de los objetos:
@@ -1199,7 +1219,7 @@ impl World {
     pub fn from_scene(path: &std::path::Path, scale: f32) -> Result<World, String> {
         use crate::model::*;
         let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let m = Model::from_bytes(&bytes, path.parent()).map_err(|e| format!("{}: {e}", path.display()))?;
+        let m = Model::from_bytes(&bytes, folder(path)).map_err(|e| format!("{}: {e}", path.display()))?;
         let g = m.rest_globals();
         let mut posed = Vec::new();
         m.pose(&g, &mut posed);
@@ -1221,7 +1241,7 @@ impl World {
             waypoints: Vec::new(),
             links: Vec::new(),
             map_id: fingerprint(&bytes) ^ (scale.to_bits()),
-            scene: Some(path.to_path_buf()),
+            scene: Some((path.to_path_buf(), scale)),
         };
         // Geometría por nodo (para las cajas de colisión)
         let mut per_node: Vec<Vec<usize>> = vec![Vec::new(); m.nodes.len()];
@@ -1300,6 +1320,10 @@ impl World {
         if extent <= 10.0 {
             let (lo, hi) = Model::bounds(&posed);
             extent = [lo[0], lo[2], hi[0], hi[2]].iter().map(|v| v.abs() * s).fold(10.0, f32::max);
+        }
+        // Más grande no cabe en las sombras, y los puntos de paso no se acabarían nunca
+        if !(extent <= 300.0) || w.blocks.len() > 20_000 || w.waypoints.len() + w.allied_spawns.len() + w.axis_spawns.len() > 3000 {
+            return Err("el mapa es demasiado grande".into());
         }
         w.half = extent;
         let mean = |v: &Vec<V3>| v.iter().fold(V3::ZERO, |a, b| a + *b) / v.len() as f32;

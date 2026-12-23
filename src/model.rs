@@ -27,6 +27,14 @@ static NULL: Json = Json::Null;
 impl Json {
     pub fn parse(s: &str) -> Result<Json, String> {
         let b = s.as_bytes();
+        // Demasiados niveles desbordarían la pila (y eso no se puede atajar)
+        let mut depth = 0i32;
+        for c in b {
+            depth += matches!(c, b'{' | b'[') as i32 - matches!(c, b'}' | b']') as i32;
+            if depth > 200 {
+                return Err("JSON: demasiados niveles".into());
+            }
+        }
         let mut i = 0;
         let v = parse_value(b, &mut i)?;
         skip_ws(b, &mut i);
@@ -461,9 +469,21 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// Vectores que puede tener un modelo entre todas sus listas: un archivo pequeño
+/// podría decir que son miles de millones y llenar la memoria.
+const MAX_VECTORS: usize = 24_000_000;
+const MAX_IMAGES: usize = 256 << 20;
+
+/// Carpeta de donde un modelo puede leer sus otros archivos. Los mapas que
+/// manda un anfitrión no pueden leer nada de este equipo.
+pub fn folder(path: &Path) -> Option<&Path> {
+    path.parent().filter(|d| d.file_name() != Some(std::ffi::OsStr::new(crate::mapas::FOLDER)))
+}
+
 struct Reader<'a> {
     j: &'a Json,
     buffers: Vec<Vec<u8>>,
+    vectors: std::cell::Cell<usize>,
 }
 
 impl<'a> Reader<'a> {
@@ -519,6 +539,11 @@ impl<'a> Reader<'a> {
                 _ => f32::from_le_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]]),
             }
         };
+        let total = count.saturating_mul(if ncomp == 16 { 4 } else { 1 }).saturating_add(self.vectors.get());
+        if total > MAX_VECTORS {
+            return Err("el modelo es demasiado grande".into());
+        }
+        self.vectors.set(total);
         let mut out = vec![[0.0f32; 4]; if ncomp == 16 { count * 4 } else { count }];
         if let Some(bv) = a.get("bufferView").u() {
             let (data, stride) = self.view(bv)?;
@@ -581,8 +606,7 @@ impl Model {
     /// Lee un `.glb` o un `.gltf` (con sus `.bin` e imágenes al lado).
     pub fn load(path: &Path) -> Result<Model, String> {
         let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let dir = path.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
-        Model::from_bytes(&bytes, Some(&dir)).map_err(|e| format!("{}: {e}", path.display()))
+        Model::from_bytes(&bytes, folder(path)).map_err(|e| format!("{}: {e}", path.display()))
     }
 
     pub fn from_bytes(bytes: &[u8], dir: Option<&Path>) -> Result<Model, String> {
@@ -622,10 +646,11 @@ impl Model {
                 None => buffers.push(Vec::new()),
             }
         }
-        let r = Reader { j: &j, buffers };
+        let r = Reader { j: &j, buffers, vectors: Default::default() };
 
         // Imágenes
         let mut images = Vec::new();
+        let mut weight = 0;
         for im in j.get("images").arr() {
             let data = if let Some(bv) = im.get("bufferView").u() {
                 r.view(bv)?.0.to_vec()
@@ -634,6 +659,10 @@ impl Model {
             } else {
                 Vec::new()
             };
+            weight += data.len();
+            if weight > MAX_IMAGES {
+                return Err("las imágenes del modelo ocupan demasiado".into());
+            }
             images.push(data);
         }
         let tex_image = |t: usize| -> Option<usize> {

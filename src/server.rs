@@ -5,6 +5,7 @@ use crate::bots::{BotView, Brain, PView};
 use crate::math::*;
 use crate::net::*;
 use crate::sim::*;
+use crate::mapas::{self, Info};
 use crate::world::{builtin, World};
 use std::collections::VecDeque;
 use std::io::ErrorKind;
@@ -182,6 +183,10 @@ pub struct Server {
     mode_idx: usize,
     /// Partidas jugadas: decide el mapa
     played: usize,
+    /// Mapa propio del anfitrión y los trozos que se han pedido
+    map_file: Option<Vec<u8>>,
+    map_queue: VecDeque<(SocketAddr, u32)>,
+    secret: std::hash::RandomState,
     pub phase: Phase,
     pub phase_t: f32,
     pub team_scores: [u16; 2],
@@ -221,6 +226,12 @@ pub struct Server {
     pub live: Arc<Live>,
 }
 
+/// El mapa propio, para mandarlo: solo si va entero en un archivo.
+fn map_file(w: &World) -> Option<Vec<u8>> {
+    let bytes = std::fs::read(&w.scene.as_ref()?.0).ok()?;
+    (bytes.len() <= mapas::MAX_SIZE && crate::model::Model::from_bytes(&bytes, None).is_ok()).then_some(bytes)
+}
+
 impl Server {
     pub fn bind(cfg: ServerConfig) -> std::io::Result<Server> {
         let sock = UdpSocket::bind(("0.0.0.0", cfg.port))?;
@@ -233,6 +244,9 @@ impl Server {
             .unwrap_or(1);
         let mut s = Server {
             sock,
+            map_file: map_file(&world),
+            map_queue: VecDeque::new(),
+            secret: Default::default(),
             world,
             slots: (0..MAX_PLAYERS).map(|_| None).collect(),
             tick: 0,
@@ -466,6 +480,7 @@ impl Server {
                     self.on_cmds(id, &mut r);
                 }
             }
+            c2s::MAP_GET => self.send_map(addr, &mut r),
             c2s::DISCONNECT => {
                 if let Some(id) = self.slot_of(addr) {
                     self.remove(id, "se ha desconectado");
@@ -485,6 +500,40 @@ impl Server {
         let _ = self.sock.send_to(&w.0, s.addr);
     }
 
+    fn map_info(&self, addr: SocketAddr) -> Option<Info> {
+        use std::hash::BuildHasher;
+        let scale = self.world.scene.as_ref()?.1;
+        let size = self.map_file.as_ref()?.len() as u32;
+        Some(Info { id: self.world.map_id, scale, size, cookie: self.secret.hash_one(addr) as u32 })
+    }
+
+    /// Manda los trozos que se piden. Sin la clave que recibió esa dirección no se
+    /// contesta: si no, cualquiera podría usar el servidor para inundar a otro.
+    fn send_map(&mut self, addr: SocketAddr, r: &mut R) {
+        let (Some(cookie), Some(n)) = (r.u32(), r.u8()) else { return };
+        let Some(info) = self.map_info(addr).filter(|i| i.cookie == cookie) else { return };
+        for _ in 0..(n as usize).min(mapas::PER_REQUEST) {
+            let Some(k) = r.u32() else { return };
+            // Lo que no quepa ahora espera en la cola
+            if k < info.size.div_ceil(mapas::CHUNK as u32) && self.map_queue.len() < 4096 {
+                self.map_queue.push_back((addr, k));
+            }
+        }
+    }
+
+    fn feed_maps(&mut self) {
+        let Some(bytes) = &self.map_file else { return };
+        for _ in 0..mapas::PER_TICK {
+            let Some((addr, k)) = self.map_queue.pop_front() else { return };
+            let from = k as usize * mapas::CHUNK;
+            let mut w = W::new(s2c::MAP_DATA);
+            w.u32(self.world.map_id);
+            w.u32(k);
+            w.0.extend_from_slice(&bytes[from..(from + mapas::CHUNK).min(bytes.len())]);
+            let _ = self.sock.send_to(&w.0, addr);
+        }
+    }
+
     fn on_connect(&mut self, addr: SocketAddr, proto: u16, name: &str, map: u32) {
         if let Some(id) = self.slot_of(addr) {
             self.send_welcome(id);
@@ -499,13 +548,21 @@ impl Server {
             reject(self, "Versión del juego distinta a la del servidor");
             return;
         }
-        // Los mapas del juego los tienen todos: el cliente cambia al que diga la instantánea
-        if map != self.world.map_id && !(builtin(map) && builtin(self.world.map_id)) {
-            reject(self, "El servidor usa otro escenario: instala los mismos modelos que el servidor");
-            return;
-        }
         if self.human_count() >= self.cfg.max_players {
             reject(self, "El servidor está lleno");
+            return;
+        }
+        // Los mapas del juego los tienen todos: el cliente cambia al que diga la
+        // instantánea. Uno propio hay que mandárselo antes a quien no lo tenga
+        if map != self.world.map_id && !builtin(self.world.map_id) {
+            match self.map_info(addr) {
+                Some(info) => {
+                    let mut w = W::new(s2c::MAP_INFO);
+                    info.write(&mut w);
+                    let _ = self.sock.send_to(&w.0, addr);
+                }
+                None => reject(self, "El mapa del anfitrión no se puede enviar: tiene que ser un solo archivo .glb de menos de 64 MB"),
+            }
             return;
         }
         // Un bot cede su sitio al jugador
@@ -1794,6 +1851,7 @@ impl Server {
     pub fn update(&mut self) {
         let dt = DT;
         self.recv_all();
+        self.feed_maps();
         self.tick += 1;
 
         let now = Instant::now();

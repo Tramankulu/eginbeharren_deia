@@ -1,10 +1,12 @@
 //! Cliente de red: conexión, predicción del propio jugador, reconciliación
 //! con el servidor e interpolación del resto. Rust puro (sin gráficos).
 
+use crate::mapas::{Download, Info};
 use crate::math::*;
 use crate::net::*;
 use crate::sim::*;
 use crate::world::World;
+use std::path::PathBuf;
 use std::collections::VecDeque;
 use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket};
@@ -110,6 +112,10 @@ pub struct NetClient {
     pub bytes_in: usize,
     /// Huella del escenario local (se envía al conectar)
     map_id: u32,
+    /// El anfitrión juega en un mapa suyo: se está bajando…
+    pub download: Option<Download>,
+    /// …o ya está en el disco y hay que abrirlo (ver `map_ready`)
+    pub fetched: Option<(Info, PathBuf)>,
 }
 
 impl NetClient {
@@ -129,6 +135,8 @@ impl NetClient {
             server_name: String::new(),
             name: clean_name(name, 20),
             map_id,
+            download: None,
+            fetched: None,
             started: now,
             last_connect: now,
             last_recv: now,
@@ -177,6 +185,38 @@ impl NetClient {
         w.u32(self.map_id);
         self.send(&w);
         self.last_connect = Instant::now();
+    }
+
+    /// Ya se ha abierto el mapa del anfitrión: se vuelve a pedir la entrada.
+    pub fn map_ready(&mut self, map_id: u32) {
+        self.map_id = map_id;
+        self.fetched = None;
+        self.started = Instant::now();
+        self.send_connect();
+    }
+
+    fn on_map_info(&mut self, info: Info) {
+        if self.status != Status::Connecting || info.id == self.map_id || self.download.is_some() || self.fetched.is_some() {
+            return;
+        }
+        match info.find() {
+            Some(p) => self.fetched = Some((info, p)),
+            None => self.download = Some(Download::new(info)),
+        }
+    }
+
+    fn on_map_data(&mut self, r: &mut R) {
+        let Some(d) = self.download.as_mut() else { return };
+        if d.receive(r) == Some(true) {
+            self.started = Instant::now();
+        }
+        if d.complete() {
+            match d.save() {
+                Ok(p) => self.fetched = Some((d.info, p)),
+                Err(e) => self.status = Status::Failed(format!("No se ha podido guardar el mapa del anfitrión: {e}")),
+            }
+            self.download = None;
+        }
     }
 
     pub fn disconnect(&mut self) {
@@ -245,6 +285,12 @@ impl NetClient {
                     self.status = Status::Connected;
                 }
             }
+            s2c::MAP_INFO => {
+                if let Some(info) = Info::read(&mut r) {
+                    self.on_map_info(info);
+                }
+            }
+            s2c::MAP_DATA => self.on_map_data(&mut r),
             s2c::REJECT | s2c::KICKED => {
                 let why = r.str().unwrap_or_else(|| "Rechazado por el servidor".into());
                 self.status = Status::Failed(why);
@@ -334,8 +380,15 @@ impl NetClient {
 
         match self.status {
             Status::Connecting => {
+                if self.fetched.is_some() {
+                    return;
+                }
                 if self.started.elapsed().as_secs_f32() > 8.0 {
                     self.status = Status::Failed("No se ha podido conectar con el servidor".into());
+                } else if let Some(d) = self.download.as_mut() {
+                    for w in d.requests() {
+                        let _ = self.sock.send_to(&w.0, self.server);
+                    }
                 } else if self.last_connect.elapsed().as_secs_f32() > 0.5 {
                     self.send_connect();
                 }

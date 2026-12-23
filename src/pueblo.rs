@@ -3,6 +3,7 @@
 
 use crate::geo::*;
 use crate::granja;
+use crate::tunez;
 use crate::math::*;
 use crate::world::*;
 use std::f32::consts::TAU;
@@ -22,14 +23,18 @@ const WINDOW: [[f32; 4]; 2] = [px(1537.0, 1.0, 254.0, 510.0), px(1793.0, 1.0, 25
 const SHUTTER: [f32; 4] = px(1537.0, 513.0, 126.0, 510.0);
 const DOOR: [f32; 4] = px(1665.0, 513.0, 254.0, 510.0);
 const WHEAT: [f32; 4] = px(1044.0, 516.0, 488.0, 246.0);
+const FROND: [f32; 4] = px(544.0, 868.0, 488.0, 150.0);
 const GRASS: [f32; 4] = px(1044.0, 774.0, 488.0, 246.0);
-const SIGNS: [([f32; 4], f32); 6] = [
+const SIGNS: [([f32; 4], f32); 9] = [
     (px(0.0, 512.0, 512.0, 192.0), 0.375),
     (px(0.0, 712.0, 512.0, 100.0), 0.195),
     (px(0.0, 816.0, 512.0, 100.0), 0.195),
     (px(0.0, 920.0, 512.0, 100.0), 0.195),
     (px(540.0, 540.0, 240.0, 320.0), 1.333),
     (px(796.0, 540.0, 240.0, 320.0), 1.333),
+    (px(1921.0, 513.0, 126.0, 246.0), 1.952),
+    (px(1921.0, 765.0, 126.0, 126.0), 1.0),
+    (px(1921.0, 897.0, 126.0, 126.0), 1.0),
 ];
 
 fn material(mt: Mat) -> (f32, Col) {
@@ -114,6 +119,27 @@ pub fn build(w: &World, skip: &[&str]) -> Vec<(Aabb, Geo)> {
                 g.cylinder(*c + V3::UP * (h * 0.42), *c + V3::UP * (h * 0.78), r * 1.06, r * 0.6, 24, col, false);
                 g.cylinder(*c + V3::UP * (h * 0.77), *c + V3::UP * *h, r * 0.62, 0.08, 24, col, false);
             }
+            Prop::Cloth { b, col } => {
+                g.set(m::CLOTH).aabb(b, [col[0], col[1], col[2], 1.0]);
+            }
+            Prop::Jar(p) => {
+                g.set(m::PLAIN);
+                let id = g.id;
+                for (y0, y1, r0, r1) in [(0.0, 0.42, 0.14, 0.29), (0.42, 0.68, 0.29, 0.17), (0.68, 0.76, 0.17, 0.12), (0.76, 0.85, 0.12, 0.18)] {
+                    g.id = id;
+                    g.auto = false;
+                    g.cylinder(*p + V3::UP * y0, *p + V3::UP * y1, r0, r1, 14, [0.72, 0.42, 0.27, 1.0], y0 > 0.7);
+                }
+                g.auto = true;
+            }
+            Prop::Palm { pos, h } => palm(&mut g, *pos, *h, &mut rng),
+            Prop::Dome { c, r } => {
+                g.set(m::PLASTER).sphere_hi(*c, v3(*r, *r, *r), WHITE);
+                g.set(m::METAL).cylinder(*c + V3::UP * (r * 0.98), *c + V3::UP * (r + 0.7), 0.06, 0.02, 6, [0.62, 0.48, 0.24, 1.0], false);
+            }
+            Prop::Vault { a, b, r } => {
+                g.set(m::PLASTER).cylinder(*a, *b, *r, *r, 20, WHITE, true);
+            }
             Prop::Tank(c) => tank(&mut g, *c),
             Prop::Glass { a, b, n } => glass(&mut g, *a, *b, *n),
             Prop::Cart(c) => cart(&mut g, *c),
@@ -156,6 +182,11 @@ fn side_of(n: V3) -> V3 {
 fn ground_mix(w: &World, x: f32, z: f32) -> (f32, f32) {
     if w.map_id == FARM {
         return farm_mix(w, x, z);
+    }
+    if w.map_id == TUNIS {
+        let [x0, x1, z0, z1] = tunez::SQUARE;
+        let square = (x - x0).min(x1 - x).min(z - z0).min(z1 - z) * 0.25;
+        return ((square + 1.6 * (noise2(x * 0.14, z * 0.14 + 9.0) - 0.5)).clamp(0.0, 1.0), 0.0);
     }
     let green = [(-33.0, -20.0, -47.0, -41.0), (20.0, 33.0, -46.0, -40.0), (-33.0, -20.0, 6.0, 11.0), (20.0, 33.0, 5.0, 14.0), (-40.0, -11.0, 45.5, 58.0), (11.0, 40.0, 45.5, 58.0), (-60.0, -53.0, 44.0, 58.0), (52.0, 60.0, 44.0, 58.0)];
     let n = noise2(x * 0.16 + 5.0, z * 0.16) - 0.5;
@@ -275,6 +306,10 @@ fn ground(g: &mut Geo, w: &World) {
     g.set(m::GROUND);
     let id = 0.42;
     let half = 76i32;
+    if w.map_id == TUNIS {
+        dug_ground(g, w, half);
+        return;
+    }
     // Una franja a cada lado del canal, y el fondo
     let strips: Vec<(i32, i32, f32)> = if w.pits.is_empty() { vec![(-half, half, 0.0)] } else { vec![(-half, -24, 0.0), (-24, -12, CANAL_Y), (-12, half, 0.0)] };
     for (z0, z1, y) in strips {
@@ -298,6 +333,73 @@ fn ground(g: &mut Geo, w: &World) {
         g.set(m::WATER);
         g.quad_grid(v3(p.min.x - 14.0, -1.55, p.min.z), V3::X * (p.size().x + 28.0), V3::Z * p.size().z, V3::UP, [0.26, 0.34, 0.34, 1.0], 60, 6);
     }
+}
+
+/// Suelo con hoyos sueltos: se quitan las baldosas de encima y se pone el fondo.
+fn dug_ground(g: &mut Geo, w: &World, half: i32) {
+    let mut sheet = |x0: i32, x1: i32, z0: i32, z1: i32, y: f32| {
+        let base = g.v.len() as u32;
+        let wn = (x1 - x0 + 1) as u32;
+        for j in z0..=z1 {
+            for i in x0..=x1 {
+                let (x, z) = (i as f32, j as f32);
+                let c = if y < 0.0 { 0.0 } else { ground_mix(w, x, z).0 };
+                g.push(v3(x, y, z), V3::UP, [c, 0.0, 0.92 + 0.16 * noise2(x * 0.2, z * 0.2), 0.42]);
+            }
+        }
+        for j in z0..z1 {
+            for i in x0..x1 {
+                if y == 0.0 && w.floor_at(v3(i as f32 + 0.5, 0.0, j as f32 + 0.5)) < 0.0 {
+                    continue;
+                }
+                let a = base + (j - z0) as u32 * wn + (i - x0) as u32;
+                g.i.extend_from_slice(&[a, a + wn + 1, a + 1, a, a + wn, a + wn + 1]);
+            }
+        }
+    };
+    sheet(-half, half, -half, half, 0.0);
+    for p in &w.pits {
+        sheet(p.min.x as i32, p.max.x as i32, p.min.z as i32, p.max.z as i32, p.min.y);
+    }
+}
+
+/// Palmera: tronco a anillos, un poco vencido, y penacho de hojas caídas.
+fn palm(g: &mut Geo, pos: V3, h: f32, rng: &mut Rng) {
+    let lean = v3(rng.range(-0.5, 0.5), 0.0, rng.range(-0.5, 0.5));
+    let on = |t: f32| pos + V3::UP * (h * t) + lean * (t * t);
+    g.set(m::WOOD);
+    let id = g.id;
+    for k in 0..9 {
+        g.id = id;
+        g.auto = false;
+        let (a, b) = (k as f32 / 9.0, (k + 1) as f32 / 9.0);
+        g.cylinder(on(a), on(b), 0.19 - 0.05 * a, 0.23 - 0.05 * a, 9, [0.74, 0.60, 0.46, 1.0], false);
+    }
+    let top = on(1.0);
+    g.set(m::CARD);
+    for k in 0..15 {
+        // Las de dentro, más tiesas y claras
+        let inner = k >= 9;
+        let a = k as f32 * 2.4 + rng.range(-0.2, 0.2);
+        let out = v3(a.cos(), 0.0, a.sin());
+        let side = V3::UP.cross(out);
+        let mut up = if inner { 0.95 } else { 0.35 };
+        let mut p = top;
+        let l = rng.range(0.92, 1.12) * if inner { 0.8 } else { 1.0 };
+        let c = if inner { 1.1 } else { 0.92 };
+        g.id = (id + 0.2 + k as f32 * 0.13).fract();
+        for s in 0..4 {
+            let d = (out + V3::UP * up).norm() * (0.72 * l);
+            let n = side.cross(d).norm();
+            let n = if n.y < 0.0 { -n } else { n };
+            let [u0, v0, u1, v1] = FROND;
+            let uv = [lerp(u0, u1, s as f32 / 4.0), v0, lerp(u0, u1, (s + 1) as f32 / 4.0), v1];
+            g.card(p + d * 0.5, d * 0.5, side * 0.46, n, uv, [c, c, c, 1.0]);
+            p += d;
+            up -= 0.55;
+        }
+    }
+    g.auto = true;
 }
 
 fn blocks(g: &mut Geo, w: &World) {
@@ -813,6 +915,9 @@ fn litter(g: &mut Geo, w: &World, rng: &mut Rng) {
 
 /// Matas al pie de los muros y entre las piedras.
 fn weeds(g: &mut Geo, w: &World, rng: &mut Rng) {
+    if w.map_id == TUNIS {
+        return;
+    }
     let mut n = 0;
     for _ in 0..9000 {
         let p = v3(rng.range(-62.0, 62.0), 0.0, rng.range(-62.0, 62.0));
@@ -845,8 +950,44 @@ fn weeds(g: &mut Geo, w: &World, rng: &mut Rng) {
     }
 }
 
+/// Arena, lomas peladas y palmerales hasta el horizonte.
+fn desert(g: &mut Geo, rng: &mut Rng) {
+    g.set(m::GROUND);
+    g.id = 0.42;
+    let far = 1500.0;
+    for (x0, x1, z0, z1) in [(-far, far, 76.0, far), (-far, far, -far, -76.0), (76.0, far, -76.0, 76.0), (-far, -76.0, -76.0, 76.0)] {
+        g.quad_grid(v3(x0, -0.05, z0), V3::X * (x1 - x0), V3::Z * (z1 - z0), V3::UP, [0.0, 0.0, 1.0, 0.42], 8, 8);
+    }
+    for k in 0..34 {
+        let a = k as f32 * 2.4;
+        let d = rng.range(230.0, 620.0);
+        let r = rng.range(50.0, 130.0);
+        let c = v3(a.cos() * d, -6.0, a.sin() * d);
+        g.set(m::PLAIN).sphere_hi(c, v3(r, rng.range(24.0, 62.0), r * rng.range(0.6, 1.2)), shade([0.80, 0.62, 0.44, 1.0], rng.range(0.88, 1.08)));
+    }
+    for _ in 0..70 {
+        let a = rng.range(0.0, TAU);
+        let d = rng.range(108.0, 210.0);
+        let h = rng.range(6.0, 9.0);
+        palm(g, v3(a.cos() * d, 0.0, a.sin() * d), h, rng);
+    }
+    for _ in 0..60 {
+        let a = rng.range(0.0, TAU);
+        let d = rng.range(106.0, 190.0);
+        let (c, s, h) = (v3(a.cos() * d, 0.0, a.sin() * d), rng.range(3.0, 6.0), rng.range(3.0, 7.0));
+        g.set(m::PLASTER).aabb(&Aabb::new(c - v3(s, 0.0, s), c + v3(s, h, s)), WHITE);
+        if rng.chance(0.3) {
+            g.sphere_hi(c + V3::UP * h, v3(s * 0.6, s * 0.6, s * 0.6), WHITE);
+        }
+    }
+}
+
 /// Tejados y arboledas a lo lejos: el resto de la ciudad.
 fn distance(g: &mut Geo, w: &World, rng: &mut Rng) {
+    if w.map_id == TUNIS {
+        desert(g, rng);
+        return;
+    }
     let farm = w.map_id == FARM;
     g.set(m::GROUND);
     g.id = 0.42;

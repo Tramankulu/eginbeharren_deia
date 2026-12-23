@@ -16,7 +16,7 @@ pub const SOLDIER: &str = "Soldier";
 pub const WEAPON: &str = "Weapon";
 /// Las que usa lo que se mueve (macroquad admite pocas por material)
 pub const DYNAMIC: [usize; 6] = [0, 4, 7, 8, 9, 10];
-const FILES: [&[u8]; 12] = [
+const FILES: [&[u8]; 14] = [
     include_bytes!("../assets/texturas/silleria.jpg"),
     include_bytes!("../assets/texturas/revoco.jpg"),
     include_bytes!("../assets/texturas/mamposteria.jpg"),
@@ -27,6 +27,8 @@ const FILES: [&[u8]; 12] = [
     include_bytes!("../assets/texturas/madera.jpg"),
     include_bytes!("../assets/texturas/atlas.png"),
     include_bytes!("../assets/texturas/cielo.jpg"),
+    include_bytes!("../assets/texturas/cal.jpg"),
+    include_bytes!("../assets/texturas/arena.jpg"),
     include_bytes!("../assets/texturas/soldados.jpg"),
     include_bytes!("../assets/texturas/materiales.png"),
 ];
@@ -61,6 +63,8 @@ pub struct Town {
     tiles: Vec<Tile>,
     /// Texturas en el orden de `TEXTURES`
     pub textures: Vec<Texture2D>,
+    /// Cal y arena: en el desierto van en vez del revoco y de tierra y hierba
+    desert: [Texture2D; 2],
     pub soldier: Texture2D,
     pub weapon: Texture2D,
     pub sun_proj: Mat4,
@@ -116,12 +120,13 @@ pub fn deepen(pass: RenderPass, w: u32, h: u32, samples: i32) -> u32 {
 }
 
 impl Town {
-    pub fn new(geos: &[(Aabb, Geo)]) -> Town {
+    pub fn new(geos: &[(Aabb, Geo)], arid: bool) -> Town {
         let gl = unsafe { get_internal_gl() };
         let ctx = gl.quad_context;
         let mut textures = load_textures(ctx);
         let weapon = textures.pop().expect("falta la textura de las armas");
         let soldier = textures.pop().expect("falta la textura de los soldados");
+        let desert: [Texture2D; 2] = textures.split_off(textures.len() - 2).try_into().expect("faltan las texturas del desierto");
         let attrs = [
             VertexAttribute::new("position", VertexFormat::Float3),
             VertexAttribute::new("normal", VertexFormat::Float4),
@@ -158,13 +163,13 @@ impl Town {
         let zbuf = ctx.new_render_texture(tp(TextureFormat::Depth));
         let shadow_pass = ctx.new_render_pass(color, Some(zbuf));
         textures.push(Texture2D::from_miniquad_texture(color));
-        let mut town = Town { pipeline: main, depth, shadow_pass, tiles: Vec::new(), textures, soldier, weapon, sun_proj };
-        town.rebuild(geos);
+        let mut town = Town { pipeline: main, depth, shadow_pass, tiles: Vec::new(), textures, desert, soldier, weapon, sun_proj };
+        town.rebuild(geos, arid);
         town
     }
 
     /// Sube otro escenario a la tarjeta gráfica y suelta el que hubiera.
-    pub fn rebuild(&mut self, geos: &[(Aabb, Geo)]) {
+    pub fn rebuild(&mut self, geos: &[(Aabb, Geo)], arid: bool) {
         let gl = unsafe { get_internal_gl() };
         let ctx = gl.quad_context;
         for t in self.tiles.drain(..) {
@@ -192,7 +197,13 @@ impl Town {
             ctx.draw(0, t.count, 1);
         }
         ctx.end_render_pass();
-        let images: Vec<TextureId> = self.textures.iter().map(|t| t.raw_miniquad_id()).collect();
+        let mut images: Vec<TextureId> = self.textures.iter().map(|t| t.raw_miniquad_id()).collect();
+        if arid {
+            let [lime, sand] = &self.desert;
+            for (k, t) in [(1, lime), (4, sand), (5, sand)] {
+                images[k] = t.raw_miniquad_id();
+            }
+        }
         for t in &mut self.tiles {
             t.bind.images = images.clone();
         }

@@ -40,6 +40,8 @@ Usa siempre `--release`: sin optimizar, las pruebas con bots no llegan a tiempo.
   `assets/idiomas/textos.txt`, una fila con todos los idiomas. `tests/idiomas.rs` lo comprueba.
 - **Red:** si cambias lo que se escribe o se lee en `src/net.rs`, sube `PROTOCOL`. Todo lo que llega
   de la red puede venir mal: se lee con `?` y nunca con `unwrap`.
+- **Mapas del anfitrión** (`src/mapas.rs`): llegan de un desconocido. Lo que lea un `.glb` tiene límites
+  y no puede abrir otros archivos; `tests/modelos.rs` lo ataca con archivos rotos.
 - **El servidor manda:** daño, munición y aciertos se deciden en `src/server.rs`. El cliente solo
   predice su movimiento, con el mismo `sim::step`.
 - **Avisos al jugador** (aciertos, impactos, chat…) son `Ev`. Con la partida llena no caben en la
@@ -60,7 +62,7 @@ Son **archivos generados**: no edites a mano `assets/figuras/*.bin`, `soldados.j
 | Cabezas, cascos, botas | `tools/figuras.py` | `python3 tools/figuras.py` |
 | Cuerpos y ropa | `tools/laminas.py` y `tools/laminas/` | `python3 tools/figuras.py` |
 | Calles, cielo y suelos | `tools/texturas.py`, `src/pueblo.rs` | `python3 tools/texturas.py` |
-| Un mapa | `village()` en `src/world.rs` o `farm()` en `src/granja.rs`; uno nuevo se añade a `MAPS` | compilar; `DEIA_MAPA=1` en las capturas |
+| Un mapa | `village()` en `src/world.rs` , `src/granja.rs` o `src/tunez.rs`; uno nuevo se añade a `MAPS` | compilar; `DEIA_MAPA=1` en las capturas |
 | Sonidos grabados | `tools/sonidos.py` (hacen falta las grabaciones originales); lo fuerte que suena cada uno, en `FUERZA` | `python3 tools/sonidos.py CARPETA` |
 | Movimiento de cerrojo y recarga | `motion()` en `src/armas.rs` | compilar |
 | Dónde se ve el arma | `viewmodel()` en `src/figura.rs` | compilar |

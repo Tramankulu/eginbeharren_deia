@@ -37,10 +37,10 @@ fn cube() -> (Vec<u8>, usize, usize) {
     (buf, ioff, idx.len())
 }
 
-#[test]
-fn escenario_desde_nombres() {
+/// Escenario mínimo: una casa con su caja, las salidas y el límite.
+fn scene() -> String {
     let (buf, ioff, icount) = cube();
-    let json = format!(
+    format!(
         r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0,1,2,3,4,5]}}],
         "nodes":[
           {{"name":"Casa","mesh":0,"translation":[10,0,0],"scale":[4,3,4]}},
@@ -58,7 +58,12 @@ fn escenario_desde_nombres() {
         buf.len() - ioff,
         buf.len(),
         b64(&buf)
-    );
+    )
+}
+
+#[test]
+fn escenario_desde_nombres() {
+    let json = scene();
     let dir = std::env::temp_dir().join(format!("deia-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("mapa.gltf");
@@ -176,4 +181,136 @@ fn json_basico() {
     assert_eq!(j.get("b").s(), Some("hóla \"x\""));
     assert_eq!(j.get("c").b(), Some(true));
     assert!(j.get("d").is_null() && j.get("zz").is_null());
+}
+
+/// El anfitrión juega en un mapa suyo: quien entra lo recibe, aunque se pierdan
+/// paquetes, y la siguiente vez ya lo tiene.
+#[test]
+fn el_anfitrion_manda_su_mapa() {
+    use deia::client::*;
+    use deia::server::*;
+    use std::net::{SocketAddr, UdpSocket};
+    let dir = std::env::temp_dir().join(format!("deia-mapa-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // Relleno que no se comprime ni se repite: así un trozo mal puesto se nota
+    let pad: String = (0..60_000u64).map(|k| format!("{:016x}", k.wrapping_mul(0x9E37_79B9_7F4A_7C15))).collect();
+    std::fs::write(dir.join("mapa.gltf"), scene().replacen('{', &format!("{{\"extras\":\"{pad}\","), 1)).unwrap();
+    std::fs::write(dir.join("modelos.txt"), "escenario = mapa.gltf escala=1").unwrap();
+    std::env::set_var("DEIA_MODELOS", &dir);
+    let mut s = Server::bind(ServerConfig { port: 0, ..Default::default() }).unwrap();
+    // Quien entra no tiene ese mapa en su catálogo
+    std::fs::remove_file(dir.join("modelos.txt")).unwrap();
+    std::env::set_var("XDG_CONFIG_HOME", &dir);
+    std::env::set_var("APPDATA", &dir);
+    let server: SocketAddr = format!("127.0.0.1:{}", s.local_port()).parse().unwrap();
+
+    // Una red que pierde uno de cada ocho paquetes
+    let (near, far) = (UdpSocket::bind("127.0.0.1:0").unwrap(), UdpSocket::bind("127.0.0.1:0").unwrap());
+    near.set_nonblocking(true).unwrap();
+    far.set_nonblocking(true).unwrap();
+    let mut peer = None;
+    let mut n = 0u32;
+    let mut relay = || {
+        let mut buf = [0u8; 2048];
+        while let Ok((k, from)) = near.recv_from(&mut buf) {
+            peer = Some(from);
+            n += 1;
+            if n % 8 != 0 {
+                let _ = far.send_to(&buf[..k], server);
+            }
+        }
+        while let Ok((k, _)) = far.recv_from(&mut buf) {
+            n += 1;
+            if let Some(p) = peer.filter(|_| n % 8 != 0) {
+                let _ = near.send_to(&buf[..k], p);
+            }
+        }
+    };
+    let village = World::base(0);
+    let addr = near.local_addr().unwrap();
+    let mut c = NetClient::connect(addr, "Uno").unwrap();
+    let start = std::time::Instant::now();
+    let mut seen = false;
+    while c.fetched.is_none() {
+        assert!(start.elapsed().as_secs() < 30 && c.status == Status::Connecting, "no llega: {:?}", c.status);
+        relay();
+        s.update();
+        c.update(&Default::default(), 1.0 / 60.0, &village);
+        seen |= c.download.as_ref().is_some_and(|d| d.progress() > 0.2 && d.progress() < 0.9);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert!(seen, "la barra no avanza");
+    let (info, path) = c.fetched.clone().unwrap();
+    let w = info.load(&path).unwrap();
+    assert_eq!((w.blocks.len(), w.map_id), (1, info.id));
+    c.map_ready(info.id);
+    for _ in 0..400 {
+        relay();
+        s.update();
+        c.update(&Default::default(), 1.0 / 60.0, &w);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(c.status, Status::Connected);
+
+    // Otro día: no se vuelve a bajar
+    let mut c = NetClient::connect(server, "Dos").unwrap();
+    for _ in 0..100 {
+        s.update();
+        c.update(&Default::default(), 1.0 / 60.0, &village);
+        assert!(c.download.is_none(), "lo baja otra vez");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(c.fetched.is_some());
+
+    // Sin la clave de su dirección, a nadie se le manda nada
+    let spy = UdpSocket::bind("127.0.0.1:0").unwrap();
+    spy.set_nonblocking(true).unwrap();
+    let mut q = deia::net::W::new(deia::net::c2s::MAP_GET);
+    q.u32(info.cookie ^ 1);
+    q.u8(1);
+    q.u32(0);
+    spy.send_to(&q.0, server).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    s.update();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    assert!(spy.recv_from(&mut [0u8; 2048]).is_err());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// Un mapa malicioso no cuelga el juego, no llena la memoria ni lee archivos del equipo.
+#[test]
+fn aguanta_mapas_maliciosos() {
+    let dir = std::env::temp_dir().join(format!("deia-malo-{}", std::process::id())).join(deia::mapas::FOLDER);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("x.glb");
+    let info = deia::mapas::Info { id: 1, scale: 1.0, size: 1, cookie: 0 };
+    let load = |s: &[u8]| {
+        std::fs::write(&path, s).unwrap();
+        info.load(&path)
+    };
+    let good = scene();
+    assert!(load(good.as_bytes()).is_ok());
+    std::fs::write(dir.join("secreto.bin"), vec![0u8; 4096]).unwrap();
+    let (a, b) = (good.find("\"uri\":\"").unwrap() + 7, good.rfind('"').unwrap());
+    for bad in [
+        "[".repeat(3_000_000),
+        good.replace("\"count\":8", "\"count\":900000000000"),
+        good.replace("\"count\":8", "\"count\":30000000").replace("\"bufferView\":0,", ""),
+        good.replace("[30,0,30]", "[1e30,0,30]"),
+        format!("{}secreto.bin{}", &good[..a], &good[b..]),
+    ] {
+        assert!(load(bad.as_bytes()).is_err(), "se acepta: {}…", &bad[..bad.len().min(3000)]);
+    }
+    let mut rng = deia::math::Rng::new(9);
+    std::panic::set_hook(Box::new(|_| {}));
+    for _ in 0..3000 {
+        let mut s = good.clone().into_bytes();
+        for _ in 0..1 + rng.index(4) {
+            let k = rng.index(s.len());
+            s[k] = b"0123456789{}[],:\"-e."[rng.index(20)];
+        }
+        let _ = load(&s);
+    }
+    let _ = std::panic::take_hook();
+    std::fs::remove_dir_all(dir.parent().unwrap()).ok();
 }

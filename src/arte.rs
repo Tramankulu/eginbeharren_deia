@@ -129,6 +129,11 @@ pub struct Art {
 }
 
 fn load_texture(bytes: &[u8], opaque: bool) -> Option<Texture2D> {
+    // Una imagen de pocos bytes puede decir que mide medio mundo
+    let (w, h) = image::io::Reader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok()?;
+    if w.max(h) > 8192 {
+        return None;
+    }
     let mut img = Image::from_file_with_format(bytes, None).ok()?;
     if opaque {
         for p in img.get_image_data_mut() {
@@ -640,9 +645,12 @@ impl ArtSet {
             }
         }
         // Escenario
-        if let Some(path) = &world.scene {
-            if let Some(e) = cat.iter().find(|e| e.role == "escenario" && &e.file == path) {
-                match Art::load(e, None, false) {
+        if let Some((path, scale)) = &world.scene {
+            // Si lo ha mandado el anfitrión no está en el catálogo
+            let mut e = cat.iter().find(|e| e.role == "escenario" && &e.file == path).cloned().unwrap_or(Entry { role: "escenario".into(), file: path.clone(), opts: Default::default() });
+            e.opts.insert("escala".into(), scale.to_string());
+            {
+                match Art::load(&e, None, false) {
                     Ok(mut a) => {
                         a.fit.scale = e.num("escala").unwrap_or(1.0);
                         let g = a.model.rest_globals();

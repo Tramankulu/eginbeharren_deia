@@ -563,7 +563,7 @@ fn screen_material(fragment: &str, uniform: &str) -> Material {
 impl Renderer {
     fn new(world: &World) -> Renderer {
         let art = arte::ArtSet::load(world);
-        let town = render::Town::new(&if art.has_scene { Vec::new() } else { deia::pueblo::build(world, &art.replaced) });
+        let town = render::Town::new(&if art.has_scene { Vec::new() } else { deia::pueblo::build(world, &art.replaced) }, world.map_id == deia::world::TUNIS);
         Renderer {
             art,
             opaque: load_world_material(&town, true, true),
@@ -584,10 +584,10 @@ impl Renderer {
 
     /// Cambia de escenario con el juego en marcha.
     fn set_world(&mut self, world: &World) {
-        if !self.art.replaced.is_empty() {
+        if !self.art.replaced.is_empty() || self.art.has_scene || world.scene.is_some() {
             self.art = arte::ArtSet::load(world);
         }
-        self.town.rebuild(&deia::pueblo::build(world, &self.art.replaced));
+        self.town.rebuild(&if self.art.has_scene { Vec::new() } else { deia::pueblo::build(world, &self.art.replaced) }, world.map_id == deia::world::TUNIS);
     }
 
     /// Termina la escena 3D: la pasa a pantalla con su tinta y deja la cámara
@@ -1244,11 +1244,32 @@ impl App {
     /// Mapa que se juega en la partida, si no es el que está puesto.
     fn wanted_map(&self) -> Option<u32> {
         let map = self.client.as_ref()?.snap.as_ref()?.map as u32;
-        (deia::world::builtin(map) && self.world.scene.is_none() && map != self.world.map_id).then_some(map)
+        (deia::world::builtin(map) && map != self.world.map_id).then_some(map)
     }
 
     fn change_map(&mut self, map: u32) {
-        self.world = World::load_map(map);
+        self.put_world(World::base(map));
+    }
+
+    /// Abre el mapa que ha mandado el anfitrión (o el que ya se tenía).
+    fn open_fetched(&mut self) {
+        let Some((info, path)) = self.client.as_ref().and_then(|c| c.fetched.clone()) else { return };
+        // El dibujo también lee el archivo: un mapa malicioso no cierra el juego
+        let ok = info.load(&path).is_ok_and(|w| {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.put_world(w))).is_ok() && self.r.art.has_scene
+        });
+        if ok {
+            if let Some(c) = self.client.as_mut() {
+                c.map_ready(info.id);
+            }
+        } else {
+            self.change_map(0);
+            self.leave(Some("El mapa del anfitrión está dañado.".into()));
+        }
+    }
+
+    fn put_world(&mut self, world: World) {
+        self.world = world;
         self.r.set_world(&self.world);
         self.tracers.clear();
         self.fx.clear();
@@ -1415,6 +1436,11 @@ impl App {
             let eye = v3(-3.5 + 0.8 * t.sin(), 3.0 + 0.25 * (t * 0.7).cos(), -36.0 + 1.5 * (t * 0.5).sin());
             return Cam { eye, fwd: (v3(0.5 + 1.5 * (t * 0.6).sin(), 4.6, 4.0) - eye).norm(), up: V3::UP, fov: 62.0 };
         }
+        if self.world.map_id == deia::world::TUNIS {
+            // Desde una azotea, hacia la cúpula y el alminar
+            let eye = v3(-14.5 + 0.8 * t.sin(), 5.3 + 0.2 * (t * 0.7).cos(), -29.0 + 1.0 * (t * 0.5).sin());
+            return Cam { eye, fwd: (v3(-36.0 + 1.5 * (t * 0.6).sin(), 7.6, 6.0) - eye).norm(), up: V3::UP, fov: 62.0 };
+        }
         // En la calle mayor, mirando a la iglesia, con un vaivén lento
         let eye = v3(-2.6 + 0.8 * t.sin(), 2.1 + 0.25 * (t * 0.7).cos(), -46.0 + 1.5 * (t * 0.5).sin());
         Cam { eye, fwd: (v3(0.6 + 1.5 * (t * 0.6).sin(), 7.5, 30.0) - eye).norm(), up: V3::UP, fov: 62.0 }
@@ -1456,7 +1482,7 @@ impl App {
         title_c("Eginbeharraren deia", cx, 112.0, size, Color::new(1.0, 0.98, 0.92, 1.0));
         // El panel de ajustes llega hasta aquí arriba
         if !matches!(self.screen, Screen::Options | Screen::Keys) {
-            txt_c("Multijugador · Normandía, 1944", cx, 150.0, 24.0, Color::new(1.0, 0.97, 0.9, 0.95));
+            txt_c("Multijugador · 1944", cx, 150.0, 24.0, Color::new(1.0, 0.97, 0.9, 0.95));
         }
     }
 
@@ -1613,7 +1639,7 @@ impl App {
             let hover = r.contains(mouse_position().into());
             draw_rectangle(r.x, r.y, r.w, r.h, if hover { Color::new(0.5, 0.42, 0.25, 0.8) } else { Color::new(0.1, 0.1, 0.08, 0.8) });
             txt(&info.name, r.x + 10.0, r.y + 26.0, 22.0, CREAM);
-            txt_r(&format!("{} · {}/{} · {}", info.mode.name(), info.players, info.max, addr), r.x + r.w - 10.0, r.y + 26.0, 20.0, DIM);
+            txt_r(&format!("{} · {}/{} · {}", lang::tr(info.mode.name()), info.players, info.max, addr), r.x + r.w - 10.0, r.y + 26.0, 20.0, DIM);
             if hover && is_mouse_button_pressed(MouseButton::Left) {
                 chosen = Some(*addr);
             }
@@ -1741,7 +1767,7 @@ impl App {
     fn map_stepper(&mut self, x: f32, y: f32, w: f32, all: bool) {
         let n = deia::world::MAPS.len() as i32;
         let cur = (self.settings.host_map as i32).min(if all { n } else { n - 1 });
-        let d = stepper(x, y, w, "Mapa", deia::world::MAPS.get(cur as usize).copied().unwrap_or("Los dos, por turnos"));
+        let d = stepper(x, y, w, "Mapa", deia::world::MAPS.get(cur as usize).copied().unwrap_or("Todos, por turnos"));
         if d != 0 {
             self.settings.host_map = (cur + d).rem_euclid(n + all as i32) as u8;
         }
@@ -3800,13 +3826,17 @@ impl App {
         let which = if self.screen == Screen::Game { 2 } else { 1 };
         let vol = self.settings.music * if which == 1 { 0.6 } else { 0.5 };
         self.sounds.background(if vol > 0.01 { which } else { 0 }, vol);
-        if let Some(map) = self.wanted_map() {
+        let fetched = self.client.as_ref().is_some_and(|c| c.fetched.is_some());
+        let map = self.wanted_map();
+        if fetched || map.is_some() {
             // Primero el aviso y, en el cuadro siguiente, el trabajo
             self.loading = !self.loading;
             if self.loading {
                 loading_screen();
-            } else {
+            } else if let Some(map) = map {
                 self.change_map(map);
+            } else {
+                self.open_fetched();
             }
             return;
         }
@@ -3852,9 +3882,19 @@ impl App {
                         self.leave(Some(why));
                     }
                     Status::Connecting => {
+                        let down = c.download.as_ref().map(|d| (d.progress(), d.info.size));
                         self.client = Some(c);
-                        if self.screen_message("Conectando…", &format!("Contactando con {target}"), "Cancelar") {
+                        let msg = match down {
+                            Some((p, size)) => format!("Descargando el mapa del anfitrión: {} de {} MB", (p * size as f32 / 1e6).round(), (size as f32 / 1e6).ceil()),
+                            None => format!("Contactando con {target}"),
+                        };
+                        if self.screen_message("Conectando…", &msg, "Cancelar") {
                             self.leave(None);
+                        }
+                        if let Some((p, _)) = down {
+                            let r = Rect::new(screen_width() / 2.0 - 240.0, 356.0, 480.0, 14.0);
+                            round_rect(r, 6.0, Color::new(0.0, 0.0, 0.0, 0.5));
+                            round_rect(Rect::new(r.x, r.y, r.w * p.max(0.03), r.h), 6.0, GOLD);
                         }
                     }
                 }
@@ -4062,18 +4102,33 @@ impl App {
     /// Devuelve la cámara impuesta por la demo, si la hay.
     fn demo_camera(&self, step: usize) -> Option<Cam> {
         let look = |eye: V3, target: V3, fov: f32| Some(Cam { eye, fwd: (target - eye).norm(), up: V3::UP, fov });
-        if self.world.map_id == deia::world::FARM {
-            // Las mismas capturas, con sitios de la granja
-            let (e, t, f) = match step {
-                2 => (v3(-1.5, 1.75, -40.0), v3(0.0, 3.4, 0.0), 68.0),
-                3 => (v3(5.0, 1.7, -13.0), v3(-10.0, 3.0, 8.0), 72.0),
-                6 => (v3(-34.0, 17.0, -44.0), v3(4.0, 1.0, 6.0), 74.0),
-                7 => (v3(-30.0, 1.7, -17.0), v3(-52.0, 1.0, -34.0), 70.0),
-                9 => (v3(32.0, 1.7, -16.0), v3(40.0, 1.4, 0.0), 68.0),
-                10 => (v3(14.0, 4.35, 5.4), v3(4.0, 0.5, 40.0), 65.0),
-                12 => (v3(12.0, 1.7, -9.5), v3(15.5, 2.0, 6.0), 78.0),
-                _ => (v3(-1.5, 1.75, -40.0), v3(0.0, 3.4, 0.0), 68.0),
+        if self.world.map_id != 0 {
+            // Las mismas capturas, con sitios de cada mapa
+            let shots: [([f32; 3], [f32; 3], f32); 8] = if self.world.map_id == deia::world::TUNIS {
+                [
+                    ([-1.5, 1.75, -25.0], [-14.0, 3.6, 6.0], 72.0),
+                    ([13.0, 1.75, -9.5], [-8.0, -0.6, 3.0], 74.0),
+                    ([-30.0, 17.0, -52.0], [4.0, 0.0, 2.0], 76.0),
+                    ([-29.0, 1.75, -9.5], [-46.0, 4.6, 4.0], 74.0),
+                    ([36.0, 1.75, 6.5], [50.0, 2.2, -6.0], 74.0),
+                    ([-37.0, 5.0, -50.0], [-15.0, 3.6, -38.0], 70.0),
+                    ([-4.5, -1.35, -5.6], [4.0, -1.0, 6.0], 78.0),
+                    ([-1.5, 1.75, -25.0], [-14.0, 3.6, 6.0], 72.0),
+                ]
+            } else {
+                [
+                    ([-1.5, 1.75, -40.0], [0.0, 3.4, 0.0], 68.0),
+                    ([5.0, 1.7, -13.0], [-10.0, 3.0, 8.0], 72.0),
+                    ([-34.0, 17.0, -44.0], [4.0, 1.0, 6.0], 74.0),
+                    ([-30.0, 1.7, -17.0], [-52.0, 1.0, -34.0], 70.0),
+                    ([32.0, 1.7, -16.0], [40.0, 1.4, 0.0], 68.0),
+                    ([14.0, 4.35, 5.4], [4.0, 0.5, 40.0], 65.0),
+                    ([12.0, 1.7, -9.5], [15.5, 2.0, 6.0], 78.0),
+                    ([-1.5, 1.75, -40.0], [0.0, 3.4, 0.0], 68.0),
+                ]
             };
+            let (e, t, f) = shots[[2, 3, 6, 7, 9, 10, 12].iter().position(|&s| s == step).unwrap_or(7)];
+            let (e, t) = (v3(e[0], e[1], e[2]), v3(t[0], t[1], t[2]));
             if step != 4 && step != 8 {
                 return (step >= 2 && step != 5).then_some(Cam { eye: e, fwd: (t - e).norm(), up: V3::UP, fov: f });
             }

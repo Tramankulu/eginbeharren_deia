@@ -3,7 +3,7 @@
 use crate::math::*;
 use crate::sim::{Ammo, Cmd, PState};
 
-pub const PROTOCOL: u16 = 11;
+pub const PROTOCOL: u16 = 12;
 pub const DEFAULT_PORT: u16 = 28960;
 pub const MAGIC: [u8; 2] = *b"ED";
 /// Una instantánea cada 3 ticks = 20 por segundo.
@@ -86,7 +86,7 @@ impl<'a> R<'a> {
         }
         Some((b[2], R { b, p: 3 }))
     }
-    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+    pub fn take(&mut self, n: usize) -> Option<&'a [u8]> {
         if self.p + n > self.b.len() {
             return None;
         }
@@ -158,6 +158,8 @@ pub mod c2s {
     pub const CMDS: u8 = 2;
     pub const DISCONNECT: u8 = 3;
     pub const DISCOVER: u8 = 4;
+    /// Trozos del mapa del anfitrión (ver `mapas.rs`)
+    pub const MAP_GET: u8 = 5;
 }
 
 pub mod s2c {
@@ -168,6 +170,9 @@ pub mod s2c {
     pub const KICKED: u8 = 5;
     /// Los eventos que no caben en la instantánea
     pub const EVENTS: u8 = 6;
+    /// En vez de WELCOME: antes hay que tener este mapa
+    pub const MAP_INFO: u8 = 7;
+    pub const MAP_DATA: u8 = 8;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

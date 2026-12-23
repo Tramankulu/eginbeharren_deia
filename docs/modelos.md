@@ -137,6 +137,11 @@ objetos**:
 - Las sombras del sol se calculan con las cajas `COL`: cuanto mejor envuelvan
   a los edificios, mejores serán las sombras.
 
+**Jugarlo con otros.** Quien aloja la partida es el único que tiene que instalarlo: a los demás se
+lo manda el juego antes de entrar, y lo guardan para otras veces. Para eso tiene que ser **un solo
+archivo `.glb`** (con las texturas dentro) de menos de 64 MB. Cuanto más ligero, menos se espera:
+va a 0,8 MB por segundo.
+
 ### 4. Objetos sueltos — `arbol`, `arbol2`…, `tanque`, `carro`, `barril`, `paja`
 
 Sustituyen a los del pueblo de siempre, en los mismos sitios. Para los árboles

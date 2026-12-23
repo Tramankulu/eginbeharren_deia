@@ -530,10 +530,111 @@ def cielo():
     guardar("cielo", img, 86)
 
 
+# ------------------------------------------------- Túnez: cal, arena y zoco
+def cal():
+    """Encalado a brochazos sobre adobe."""
+    img = np.ones((N, N, 3), np.float32) * np.array([246, 236, 216], np.float32)
+    pinceladas(img, 0.035, 80)
+    pinceladas(img, 0.03, 24)
+    capa(img, (226, 204, 168), 0.6 * suave(0.55, 0.7, ruido(70, beta=2.6)))
+    # Donde ha saltado la cal se ve el adobe
+    m = suave(1.95, 2.0, ruido(80, beta=2.8) + 0.3 * ruido(12))
+    adobe = np.ones_like(img) * np.array([204, 156, 108], np.float32)
+    pinceladas(adobe, 0.08, 16)
+    img = img * (1 - m[..., None]) + adobe * m[..., None]
+    capa(img, (150, 116, 88), bordes(m) * 0.8)
+    # Grietas sueltas
+    for _ in range(9):
+        x, y = rng.random(2) * N
+        a = rng.uniform(0.6, 2.4)
+        p = [(x, y)]
+        for _ in range(14):
+            a += rng.normal(0, 0.45)
+            x, y = x + 13 * np.cos(a), y + 13 * np.sin(a)
+            p.append((x, y))
+        cv2.polylines(img, [np.array(p, np.int32)], False, (168, 140, 112), 2, cv2.LINE_AA)
+    guardar("cal", img)
+
+
+def arena():
+    img = np.ones((N, N, 3), np.float32) * np.array([222, 186, 134], np.float32)
+    pinceladas(img, 0.05, 90)
+    # Ondas del viento
+    f = 2 * np.pi * (Y * 14 + X * 3) / N + 1.5 * ruido(110, beta=2.8)
+    capa(img, (238, 208, 158), 0.45 * suave(0.45, 0.6, np.sin(f)) * suave(-0.3, 0.6, ruido(120)))
+    capa(img, (194, 154, 108), 0.4 * suave(0.75, 0.9, np.sin(f + 1.2)) * suave(-0.3, 0.6, ruido(120)))
+    p = rng.random((420, 2)) * N
+    i, j, dx, dy = celdas(p, 1, 1.2, 1.5, 10)
+    s = suave(9, 11, j) * (rng.random(420) < 0.16)[i]
+    capa(img, (190, 156, 118), s)
+    capa(img, (120, 92, 70), bordes(s) * 0.6)
+    guardar("arena", img)
+
+
+def zoco():
+    """Puerta, celosía, alfombra y hoja de palmera, en los huecos del atlas."""
+    r = np.random.default_rng(43)
+    f = os.path.join(OUT, "atlas.png")
+    A = Image.open(f)
+    tinta = (40, 38, 48, 255)
+    p = Image.new("RGBA", (128, 248), (238, 226, 200, 255))
+    d = ImageDraw.Draw(p)
+    # Marco de arco de herradura y dos hojas azules claveteadas
+    d.rectangle((6, 74, 121, 247), fill=(212, 164, 84, 255))
+    d.ellipse((2, 4, 125, 127), fill=(212, 164, 84, 255), outline=tinta, width=3)
+    d.rectangle((17, 78, 110, 247), fill=(58, 112, 160, 255), outline=tinta, width=3)
+    d.ellipse((14, 18, 113, 117), fill=(58, 112, 160, 255), outline=tinta, width=3)
+    d.rectangle((20, 78, 107, 112), fill=(58, 112, 160, 255))
+    d.line((64, 20, 64, 247), fill=tinta, width=3)
+    for y in range(40, 240, 22):
+        for x in (30, 44, 84, 98):
+            if y > 60 or 40 < x < 90:
+                d.ellipse((x - 3, y - 3, x + 3, y + 3), fill=(30, 44, 66, 255))
+    d.ellipse((50, 150, 60, 164), outline=(226, 190, 104, 255), width=3)
+    d.ellipse((68, 150, 78, 164), outline=(226, 190, 104, 255), width=3)
+    A.paste(p, (1920, 512))
+    v = Image.new("RGBA", (128, 128), (70, 124, 172, 255))
+    d = ImageDraw.Draw(v)
+    d.rectangle((14, 14, 113, 113), fill=(36, 34, 48, 255), outline=tinta, width=3)
+    for q in range(-100, 128, 17):
+        d.line((14 + q, 14, 114 + q, 114), fill=(96, 148, 190, 255), width=5)
+        d.line((114 - q, 14, 14 - q, 114), fill=(82, 134, 178, 255), width=5)
+    for c in ((0, 0, 127, 13), (0, 114, 127, 127), (0, 0, 13, 127), (114, 0, 127, 127)):
+        d.rectangle(c, fill=(70, 124, 172, 255))
+    d.rectangle((0, 0, 127, 127), outline=tinta, width=4)
+    d.rectangle((13, 13, 114, 114), outline=tinta, width=3)
+    A.paste(v, (1920, 764))
+    a = Image.new("RGBA", (128, 128), (168, 50, 40, 255))
+    d = ImageDraw.Draw(a)
+    d.rectangle((8, 8, 119, 119), outline=(232, 188, 96, 255), width=5)
+    d.rectangle((18, 18, 109, 109), outline=(44, 66, 104, 255), width=6)
+    for t, c in ((38, (232, 188, 96)), (28, (44, 66, 104)), (18, (222, 206, 170)), (9, (168, 50, 40))):
+        d.polygon([(64, 64 - t), (64 + t, 64), (64, 64 + t), (64 - t, 64)], fill=c + (255,))
+    for x in (30, 98):
+        for y in (30, 98):
+            d.polygon([(x, y - 8), (x + 8, y), (x, y + 8), (x - 8, y)], fill=(232, 188, 96, 255))
+    for x in range(3, 128, 6):
+        d.line((x, 0, x, 5), fill=(236, 222, 190, 255), width=2)
+        d.line((x, 122, x, 127), fill=(236, 222, 190, 255), width=2)
+    A.paste(a, (1920, 896))
+    h = Image.new("RGBA", (488, 150), (104, 124, 58, 0))
+    d = ImageDraw.Draw(h)
+    tonos = [(66, 90, 44), (92, 118, 54), (122, 144, 66), (150, 166, 84)]
+    for k in range(150):
+        x = 8 + 440 * (k // 2) / 75
+        s = 1 if k % 2 else -1
+        l = 66 * np.sin(np.pi * min(1, 0.22 + 0.8 * x / 460)) ** 0.7 * r.uniform(0.85, 1.05)
+        punta = (x + 26 + r.uniform(-4, 4), 75 + s * l)
+        d.polygon([(x - 4, 75), punta, (x + 5, 75)], fill=tonos[r.integers(0, 4)] + (255,))
+    d.polygon([(0, 70), (484, 74), (484, 76), (0, 80)], fill=(150, 140, 76, 255))
+    A.paste(h, (544, 868))
+    A.save(f)
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     import sys
-    for f in (silleria, revoco, mamposteria, adoquin, tierra, cesped, pizarra, madera, atlas, campo, cielo):
+    for f in (silleria, revoco, mamposteria, adoquin, tierra, cesped, pizarra, madera, atlas, campo, cielo, cal, arena, zoco):
         if len(sys.argv) < 2 or f.__name__ in sys.argv[1:]:
             f()
             print(f.__name__)
