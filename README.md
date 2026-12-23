@@ -18,8 +18,10 @@ y contraventanas azules, el canal con tres puentes, la plaza y la iglesia con su
 gótica, casas en las que se entra (en tres se sube al primer piso), ruinas y escombros por
 los que se trepa, incendios y cazas que cruzan el cielo.
 
-Todo está hecho por programas de este repositorio, sin imágenes ni modelos de terceros:
-`tools/texturas.py` pinta las texturas y el cielo, `tools/figuras.py` esculpe y pinta a los soldados
+Los soldados salen de las láminas dibujadas de `tools/laminas/`: `tools/laminas.py` mide en ellas la
+silueta (de frente, de perfil y de espaldas), le da volumen y la viste con el propio dibujo, y
+`tools/figuras.py` añade cabeza, casco y manos y lo junta todo. No hay modelos de terceros:
+`tools/texturas.py` pinta las texturas y el cielo
 y `src/pueblo.rs` levanta el pueblo al arrancar. La tinta se puede quitar en
 *Ajustes › Contorno de tinta*. Si el equipo va por debajo de 40 imágenes por segundo, el
 juego baja solo la calidad de la imagen.

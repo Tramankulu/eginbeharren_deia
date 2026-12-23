@@ -265,7 +265,10 @@ void main() {
     vec3 sun = vec3(1.12, 1.02, 0.89);
     vec3 shade = mix(vec3(0.50, 0.46, 0.50), vec3(0.56, 0.56, 0.67), 0.5 + 0.5 * n.y);
     // Los soldados se leen bien también a la sombra
-    if (mat > 17.5) shade *= 1.2;
+    if (mat > 17.5) {
+        shade *= 1.38;
+        sun *= 1.1;
+    }
     // Rincones: la oclusión se oscurece en dos escalones
     float occ = 0.62 + 0.38 * smoothstep(0.3, 0.85, ao);
     vec3 c = base * mix(shade * occ, sun, direct);
