@@ -2,7 +2,7 @@
 //!
 //! Uso: eginbeharraren-deia-server [--nombre "Mi servidor"] [--puerto 28960] [--max 12]
 //!                      [--modos tdm,dm,sd,ctf,hq,zombis] [--limite N] [--tiempo MINUTOS]
-//!                      [--bots N] [--nivel-bots 0-3] [--mapas carentan,granja,tunez] [--aliados eeuu|britanicos|rusos] [--codigo mendi-itsaso-haize-42]
+//!                      [--bots N] [--nivel-bots 0-3] [--mapas carentan,granja,tunez,sainte-mere] [--aliados eeuu|britanicos|rusos] [--codigo mendi-itsaso-haize-42]
 
 use deia::net::{Mode, DEFAULT_PORT, MAX_PLAYERS};
 use deia::server::{Server, ServerConfig};
@@ -17,7 +17,7 @@ fn usage() -> ! {
          --puerto N         Puerto UDP (por defecto {DEFAULT_PORT})\n  \
          --max N            Jugadores máximos (2-{MAX_PLAYERS}, por defecto 12)\n  \
          --modos LISTA      Rotación de modos: dm, tdm, sd, ctf, hq, zombis (por defecto tdm)\n  \
-         --mapas LISTA      Mapas en rotación: carentan, granja, tunez (por defecto carentan)\n  \
+         --mapas LISTA      Mapas en rotación: carentan, granja, tunez, sainte-mere (por defecto carentan)\n  \
          --limite N         Límite de puntuación (sustituye al del modo)\n  \
          --tiempo MIN       Límite de tiempo en minutos\n  \
          --bots N           Rellenar con bots hasta N jugadores (por defecto 0)\n  \
@@ -59,8 +59,9 @@ fn main() {
                         "carentan" => 0,
                         "granja" => deia::world::FARM,
                         "tunez" => deia::world::TUNIS,
+                        "sainte-mere" => deia::world::MERE,
                         _ => {
-                            eprintln!("Mapa desconocido: usa carentan, granja o tunez");
+                            eprintln!("Mapa desconocido: usa carentan, granja, tunez o sainte-mere");
                             std::process::exit(2)
                         }
                     })

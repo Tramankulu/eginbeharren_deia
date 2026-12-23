@@ -15,6 +15,7 @@ pub mod math;
 pub mod model;
 pub mod net;
 pub mod pueblo;
+pub mod sainte_mere;
 pub mod server;
 pub mod shader;
 pub mod sfx;

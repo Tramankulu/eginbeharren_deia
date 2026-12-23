@@ -26,7 +26,7 @@ pub const YARD: [f32; 4] = [-21.0, 21.0, -15.0, 13.0];
 
 impl World {
     /// Seto de `a0` a `a1` con pasos: (centro, ancho).
-    fn hedge(&mut self, along_x: bool, a0: f32, a1: f32, c: f32, gaps: &[(f32, f32)]) {
+    pub(crate) fn hedge(&mut self, along_x: bool, a0: f32, a1: f32, c: f32, gaps: &[(f32, f32)]) {
         let mut cur = a0;
         for (g, w) in gaps.iter().copied().chain([(a1, 0.0)]) {
             let end = g - w / 2.0;

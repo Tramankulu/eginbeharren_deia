@@ -490,6 +490,7 @@ fn load_world_material(town: &render::Town, depth_test: bool, opaque: bool) -> M
                 UniformDesc::new("SunDir", UniformType::Float3),
                 UniformDesc::new("CamPos", UniformType::Float3),
                 UniformDesc::new("Time", UniformType::Float1),
+                UniformDesc::new("Dawn", UniformType::Float1),
                 UniformDesc::new("SunProj", UniformType::Mat4),
             ],
             textures: render::DYNAMIC.iter().map(|&k| render::TEXTURES[k]).chain([render::SOLDIER, render::WEAPON]).map(String::from).collect(),
@@ -563,7 +564,7 @@ fn screen_material(fragment: &str, uniform: &str) -> Material {
 impl Renderer {
     fn new(world: &World) -> Renderer {
         let art = arte::ArtSet::load(world);
-        let town = render::Town::new(&if art.has_scene { Vec::new() } else { deia::pueblo::build(world, &art.replaced) }, world.map_id == deia::world::TUNIS);
+        let town = render::Town::new(&if art.has_scene { Vec::new() } else { deia::pueblo::build(world, &art.replaced) }, world.map_id);
         Renderer {
             art,
             opaque: load_world_material(&town, true, true),
@@ -587,7 +588,7 @@ impl Renderer {
         if !self.art.replaced.is_empty() || self.art.has_scene || world.scene.is_some() {
             self.art = arte::ArtSet::load(world);
         }
-        self.town.rebuild(&if self.art.has_scene { Vec::new() } else { deia::pueblo::build(world, &self.art.replaced) }, world.map_id == deia::world::TUNIS);
+        self.town.rebuild(&if self.art.has_scene { Vec::new() } else { deia::pueblo::build(world, &self.art.replaced) }, world.map_id);
     }
 
     /// Termina la escena 3D: la pasa a pantalla con su tinta y deja la cámara
@@ -664,6 +665,7 @@ impl Renderer {
             m.set_uniform("SunDir", vec3(sun.x, sun.y, sun.z));
             m.set_uniform("CamPos", tv(cam.eye));
             m.set_uniform("Time", time);
+            m.set_uniform("Dawn", self.town.dawn);
         }
         gl_use_material(&self.sky);
         self.scratch.clear();
@@ -1435,6 +1437,11 @@ impl App {
             // Desde el camino, con la casa y el granero al fondo
             let eye = v3(-3.5 + 0.8 * t.sin(), 3.0 + 0.25 * (t * 0.7).cos(), -36.0 + 1.5 * (t * 0.5).sin());
             return Cam { eye, fwd: (v3(0.5 + 1.5 * (t * 0.6).sin(), 4.6, 4.0) - eye).norm(), up: V3::UP, fov: 62.0 };
+        }
+        if self.world.map_id == deia::world::MERE {
+            // Desde la plaza, con el paracaídas en la torre
+            let eye = v3(-11.0 + 0.8 * t.sin(), 1.9 + 0.2 * (t * 0.7).cos(), -27.5 + 1.0 * (t * 0.5).sin());
+            return Cam { eye, fwd: (v3(1.5 + 1.5 * (t * 0.6).sin(), 9.4, -4.0) - eye).norm(), up: V3::UP, fov: 64.0 };
         }
         if self.world.map_id == deia::world::TUNIS {
             // Desde una azotea, hacia la cúpula y el alminar
@@ -4114,6 +4121,17 @@ impl App {
                     ([-37.0, 5.0, -50.0], [-15.0, 3.6, -38.0], 70.0),
                     ([-4.5, -1.35, -5.6], [4.0, -1.0, 6.0], 78.0),
                     ([-1.5, 1.75, -25.0], [-14.0, 3.6, 6.0], 72.0),
+                ]
+            } else if self.world.map_id == deia::world::MERE {
+                [
+                    ([-4.6, 1.75, -28.0], [-0.6, 9.6, -5.0], 72.0),
+                    ([-27.0, 1.75, 9.0], [2.0, 4.0, 2.0], 74.0),
+                    ([-38.0, 21.0, -56.0], [2.0, 1.0, 0.0], 74.0),
+                    ([14.0, 1.75, 17.5], [40.0, 3.6, -9.0], 74.0),
+                    ([-44.0, 1.75, -57.5], [-28.0, 1.6, -50.0], 74.0),
+                    ([-13.0, 4.95, -31.0], [4.0, 5.0, 6.0], 70.0),
+                    ([0.0, 1.75, 7.8], [0.0, 4.0, -8.0], 76.0),
+                    ([-4.6, 1.75, -28.0], [-0.6, 9.6, -5.0], 72.0),
                 ]
             } else {
                 [

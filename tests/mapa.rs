@@ -26,7 +26,7 @@ fn walk(w: &World, a: V3, b: V3, secs: f32) -> V3 {
 
 #[test]
 fn se_sube_al_primer_piso_sin_saltar() {
-    for (w, floors) in [(World::village(), 6), (World::farm(), 4), (World::tunis(), 20)] {
+    for (w, floors) in [(World::village(), 6), (World::farm(), 4), (World::tunis(), 20), (World::sainte_mere(), 8)] {
         let up: Vec<V3> = w.waypoints.iter().copied().filter(|p| p.y > 2.5).collect();
         assert!(up.len() >= floors, "faltan puntos en los primeros pisos: {}", up.len());
         let start = w.allied_spawns[6];
@@ -52,7 +52,7 @@ fn se_sale_del_canal_andando() {
 
 #[test]
 fn todas_las_salidas_llegan_a_los_objetivos() {
-    for w in [World::village(), World::farm(), World::tunis()] {
+    for w in [World::village(), World::farm(), World::tunis(), World::sainte_mere()] {
         for s in w.allied_spawns.iter().chain(&w.axis_spawns) {
             assert!(w.body_free(*s, 0.4, 1.8), "salida tapada: {s:?}");
             for goal in w.bomb_sites.into_iter().chain(w.flag_bases) {

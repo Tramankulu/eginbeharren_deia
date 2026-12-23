@@ -1,4 +1,5 @@
-//! Los mapas (Carentan, aquí; la granja, en `granja.rs`; Túnez, en `tunez.rs`), hechos de cajas alineadas a los ejes,
+//! Los mapas (Carentan, aquí; la granja, en `granja.rs`; Túnez, en `tunez.rs`;
+//! Sainte-Mère-Église, en `sainte_mere.rs`), hechos de cajas alineadas a los ejes,
 //! con colisiones, trazado de rayos y línea de visión.
 
 use crate::math::*;
@@ -183,6 +184,12 @@ pub enum Prop {
     Dome { c: V3, r: f32 },
     /// Bóveda de cañón de `a` a `b`
     Vault { a: V3, b: V3, r: f32 },
+    /// Paracaídas caído: tendido, o colgando de una pared que mira a `out`
+    Chute { c: V3, out: V3, r: f32, green: bool },
+    /// Planeador de asalto, con el morro hacia `dir` en X
+    Glider { c: V3, dir: f32 },
+    /// Bomba de agua de hierro
+    Pump(V3),
     /// Vidriera: rectángulo de `a` a `b` en el plano del muro, mirando a `n`.
     Glass { a: V3, b: V3, n: V3 },
 }
@@ -656,7 +663,7 @@ impl World {
     }
 
     /// Montón de cascotes por el que se puede trepar.
-    fn rubble(&mut self, c: V3, r: f32, h: f32) {
+    pub(crate) fn rubble(&mut self, c: V3, r: f32, h: f32) {
         let n = (h / 0.3).ceil() as i32;
         for k in 0..n {
             let q = r * (1.0 - 0.8 * k as f32 / n as f32) * 0.8;
@@ -689,6 +696,70 @@ impl World {
 
     pub(crate) fn sign(&mut self, c: V3, n: V3, kind: u8, w: f32) {
         self.props.push(Prop::Sign { c, n, kind, w });
+    }
+
+    /// Iglesia: torre con un pórtico de paso y nave detrás, al norte. `dz` la
+    /// mueve desde su sitio en Carentan.
+    pub(crate) fn church(&mut self, dz: f32, spire: bool) {
+        let w = self;
+        let (x0, x1, z0, z1, hh, t) = (-8.0f32, 8.0f32, dz + 46.0, dz + 58.0, 9.0f32, 0.6f32);
+        let win: Vec<_> = [3.0, 9.0].iter().map(|&q| (q, 1.1, 2.8, 7.0)).collect();
+        let mut side_ops = win.clone();
+        side_ops.push((6.0, 1.7, 0.0, 2.7));
+        w.wall(true, x0, x1, z0 + t / 2.0, t, 0.0, hh, vec![(8.0, 2.4, 0.0, 3.6)], Mat::Ashlar);
+        w.wall(true, x0, x1, z1 - t / 2.0, t, 0.0, hh, vec![(8.0, 2.0, 0.0, 2.8)], Mat::Ashlar);
+        for (x, nx) in [(x0 + t / 2.0, -1.0f32), (x1 - t / 2.0, 1.0)] {
+            w.wall(false, z0 + t, z1 - t, x, t, 0.0, hh, side_ops.iter().map(|o| (o.0 - t, o.1, o.2, o.3)).collect(), Mat::Ashlar);
+            for &(q, ow, y0, y1) in &win {
+                let z = z0 + q;
+                w.props.push(Prop::Glass { a: v3(x, y0, z - ow / 2.0), b: v3(x, y1, z + ow / 2.0), n: v3(nx, 0.0, 0.0) });
+            }
+            for z in [z0 + 0.3, z0 + 11.3] {
+                let bx = x + nx * 0.75;
+                w.add(v3(bx - 0.5, 0.0, z - 0.4), v3(bx + 0.5, 6.5, z + 0.4), Mat::Ashlar);
+            }
+        }
+        let nave = House { x0, x1, z0, z1, floors: 0, kind: Kind::Solid, doors: vec![], mat: Mat::Ashlar, seed: 5, tall: hh };
+        w.roof(&nave);
+        w.props.push(Prop::Nave(nave));
+        // Torre: abajo, un pórtico de paso; arriba, maciza
+        let (tx, tz0, tz1, th) = (3.6f32, dz + 40.0, dz + 46.0, if spire { 25.0f32 } else { 17.0 });
+        for s in [-1.0f32, 1.0] {
+            w.add(v3(s * 1.3, 0.0, tz0), v3(s * tx, 4.4, tz1), Mat::Ashlar);
+        }
+        w.add(v3(-tx, 4.4, tz0), v3(tx, th, tz1), Mat::Ashlar);
+        if spire {
+            w.add_hidden(v3(-1.6, th, tz0 + 1.4), v3(1.6, th + 8.0, tz1 - 1.4), Mat::Roof);
+            w.props.push(Prop::Tower { b: Aabb::new(v3(-tx, 0.0, tz0), v3(tx, th, tz1)), top: 41.0 });
+        } else {
+            // Torre normanda, con tejado a dos aguas
+            let top = House { x0: -tx, x1: tx, z0: tz0, z1: tz1, floors: 0, kind: Kind::Solid, doors: vec![], mat: Mat::Ashlar, seed: 6, tall: th };
+            w.roof(&top);
+            w.props.push(Prop::Nave(top));
+            let slats = [0.16, 0.14, 0.17];
+            let trim = [0.80, 0.74, 0.64];
+            for y in [9.4f32, 12.6] {
+                w.props.push(Prop::Cloth { b: Aabb::new(v3(-tx - 0.12, y - 0.12, tz0 - 0.12), v3(tx + 0.12, y + 0.12, tz1 + 0.12)), col: trim });
+            }
+            for q in [-1.5f32, 1.5] {
+                for (y0, y1) in [(10.0f32, 12.0f32), (13.2, 16.2)] {
+                    for (g, col) in [(0.0f32, slats), (0.16, trim)] {
+                        // El marco, por detrás de la celosía
+                        let d = if g > 0.0 { 0.05 } else { 0.09 };
+                        let (h, y0, y1) = (0.5 + g, y0 - g, y1 + g);
+                        w.props.push(Prop::Cloth { b: Aabb::new(v3(q - h, y0, tz0 - d), v3(q + h, y1, tz1 + d)), col });
+                        w.props.push(Prop::Cloth { b: Aabb::new(v3(-tx - d, y0, (tz0 + tz1) * 0.5 + q - h), v3(tx + d, y1, (tz0 + tz1) * 0.5 + q + h)), col });
+                    }
+                }
+            }
+        }
+        for k in 0..3 {
+            let z = dz + 49.0 + k as f32 * 2.2;
+            for (a, b) in [(-6.6f32, -1.6f32), (1.6, 6.6)] {
+                w.add(v3(a, 0.0, z), v3(b, 0.5, z + 0.45), Mat::Wood);
+            }
+        }
+        w.waypoints.extend([v3(0.0, 0.0, dz + 38.5), v3(0.0, 0.0, dz + 43.0), v3(0.0, 0.0, dz + 47.8), v3(0.0, 0.0, dz + 52.0), v3(0.0, 0.0, dz + 56.5), v3(0.0, 0.0, dz + 59.5)]);
     }
 
     /// Carentan: el pueblo del juego. Los Aliados salen por el sur, el Eje por
@@ -810,44 +881,7 @@ impl World {
             }
         }
 
-        // ---- Iglesia: torre sobre el eje de la calle mayor y nave detrás
-        {
-            let (x0, x1, z0, z1, hh, t) = (-8.0f32, 8.0f32, 46.0f32, 58.0f32, 9.0f32, 0.6f32);
-            let win: Vec<_> = [3.0, 9.0].iter().map(|&q| (q, 1.1, 2.8, 7.0)).collect();
-            let mut side_ops = win.clone();
-            side_ops.push((6.0, 1.7, 0.0, 2.7));
-            w.wall(true, x0, x1, z0 + t / 2.0, t, 0.0, hh, vec![(8.0, 2.4, 0.0, 3.6)], Mat::Ashlar);
-            w.wall(true, x0, x1, z1 - t / 2.0, t, 0.0, hh, vec![(8.0, 2.0, 0.0, 2.8)], Mat::Ashlar);
-            for (x, nx) in [(x0 + t / 2.0, -1.0f32), (x1 - t / 2.0, 1.0)] {
-                w.wall(false, z0 + t, z1 - t, x, t, 0.0, hh, side_ops.iter().map(|o| (o.0 - t, o.1, o.2, o.3)).collect(), Mat::Ashlar);
-                for &(q, ow, y0, y1) in &win {
-                    let z = z0 + q;
-                    w.props.push(Prop::Glass { a: v3(x, y0, z - ow / 2.0), b: v3(x, y1, z + ow / 2.0), n: v3(nx, 0.0, 0.0) });
-                }
-                for z in [z0 + 0.3, z0 + 11.3] {
-                    let bx = x + nx * 0.75;
-                    w.add(v3(bx - 0.5, 0.0, z - 0.4), v3(bx + 0.5, 6.5, z + 0.4), Mat::Ashlar);
-                }
-            }
-            let nave = House { x0, x1, z0, z1, floors: 0, kind: Solid, doors: vec![], mat: Mat::Ashlar, seed: 5, tall: hh };
-            w.roof(&nave);
-            w.props.push(Prop::Nave(nave));
-            // Torre: abajo, un pórtico de paso; arriba, maciza
-            let (tx, tz0, tz1, th) = (3.6f32, 40.0f32, 46.0f32, 25.0f32);
-            for s in [-1.0f32, 1.0] {
-                w.add(v3(s * 1.3, 0.0, tz0), v3(s * tx, 4.4, tz1), Mat::Ashlar);
-            }
-            w.add(v3(-tx, 4.4, tz0), v3(tx, th, tz1), Mat::Ashlar);
-            w.add_hidden(v3(-1.6, th, tz0 + 1.4), v3(1.6, th + 8.0, tz1 - 1.4), Mat::Roof);
-            w.props.push(Prop::Tower { b: Aabb::new(v3(-tx, 0.0, tz0), v3(tx, th, tz1)), top: 41.0 });
-            for k in 0..3 {
-                let z = 49.0 + k as f32 * 2.2;
-                for (a, b) in [(-6.6f32, -1.6f32), (1.6, 6.6)] {
-                    w.add(v3(a, 0.0, z), v3(b, 0.5, z + 0.45), Mat::Wood);
-                }
-            }
-            w.waypoints.extend([v3(0.0, 0.0, 38.5), v3(0.0, 0.0, 43.0), v3(0.0, 0.0, 47.8), v3(0.0, 0.0, 52.0), v3(0.0, 0.0, 56.5), v3(0.0, 0.0, 59.5)]);
-        }
+        w.church(0.0, true);
 
         // ---- Nidos de ametralladora a los dos lados del puente mayor
         let sb = 1.05;
@@ -1174,9 +1208,10 @@ impl World {
 
 /// Mapas del juego; su número es el `map_id`. Los escenarios de Blender llevan
 /// como número la huella del archivo.
-pub const MAPS: [&str; 3] = ["Carentan", "La granja", "Túnez"];
+pub const MAPS: [&str; 4] = ["Carentan", "La granja", "Túnez", "Sainte-Mère-Église"];
 pub const FARM: u32 = 1;
 pub const TUNIS: u32 = 2;
+pub const MERE: u32 = 3;
 
 pub fn builtin(map_id: u32) -> bool {
     (map_id as usize) < MAPS.len()
@@ -1205,6 +1240,7 @@ impl World {
         match map_id {
             FARM => World::farm(),
             TUNIS => World::tunis(),
+            MERE => World::sainte_mere(),
             _ => World::village(),
         }
     }

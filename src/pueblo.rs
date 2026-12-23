@@ -3,6 +3,7 @@
 
 use crate::geo::*;
 use crate::granja;
+use crate::sainte_mere;
 use crate::tunez;
 use crate::math::*;
 use crate::world::*;
@@ -132,6 +133,16 @@ pub fn build(w: &World, skip: &[&str]) -> Vec<(Aabb, Geo)> {
                 }
                 g.auto = true;
             }
+            Prop::Chute { c, out, r, green } => chute(&mut g, *c, *out, *r, *green),
+            Prop::Glider { c, dir } => glider(&mut g, *c, *dir),
+            Prop::Pump(p) => {
+                let iron = [0.20, 0.30, 0.27, 1.0];
+                g.set(m::METAL).cylinder(*p, *p + V3::UP * 1.25, 0.15, 0.12, 12, iron, true);
+                g.cylinder(*p + V3::UP * 1.25, *p + V3::UP * 1.6, 0.17, 0.05, 12, iron, true);
+                g.cylinder(*p + v3(0.05, 0.95, 0.0), *p + v3(0.75, 0.78, 0.0), 0.05, 0.06, 8, iron, true);
+                g.cylinder(*p + v3(0.0, 1.3, 0.0), *p + v3(-0.55, 1.42, 0.0), 0.035, 0.03, 6, iron, true);
+                g.cylinder(*p + v3(-0.55, 1.42, 0.0), *p + v3(-0.72, 0.6, 0.0), 0.03, 0.045, 6, iron, true);
+            }
             Prop::Palm { pos, h } => palm(&mut g, *pos, *h, &mut rng),
             Prop::Dome { c, r } => {
                 g.set(m::PLASTER).sphere_hi(*c, v3(*r, *r, *r), WHITE);
@@ -182,6 +193,16 @@ fn side_of(n: V3) -> V3 {
 fn ground_mix(w: &World, x: f32, z: f32) -> (f32, f32) {
     if w.map_id == FARM {
         return farm_mix(w, x, z);
+    }
+    if w.map_id == MERE {
+        let edge = |[x0, x1, z0, z1]: [f32; 4]| (x - x0).min(x1 - x).min(z - z0).min(z1 - z);
+        let n = 2.4 * (noise2(x * 0.22 + 5.0, z * 0.22) - 0.5);
+        // Caminos: al pórtico, a las puertas de la nave y las calles
+        let path = (x.abs() - 2.0).min(if x.abs() < 14.0 { (z - 3.0).abs() - 1.4 } else { 9.0 });
+        let grass = ((edge(sainte_mere::YARD) + n).min(path + n * 0.5)).max(z.abs() - 44.0 + n - if x.abs() < 4.0 { 9.0 } else { 0.0 }).clamp(0.0, 1.0);
+        let indoors = w.props.iter().any(|p| matches!(p, Prop::House(h) | Prop::Nave(h) if x > h.x0 && x < h.x1 && z > h.z0 && z < h.z1));
+        let cobble = (edge(sainte_mere::SQUARE).max(4.0 - x.abs()) * 0.4 + 0.5 + n * 0.5).clamp(0.0, 1.0);
+        return if indoors { (0.0, 0.0) } else { (cobble * (1.0 - grass), grass) };
     }
     if w.map_id == TUNIS {
         let [x0, x1, z0, z1] = tunez::SQUARE;
@@ -360,6 +381,104 @@ fn dug_ground(g: &mut Geo, w: &World, half: i32) {
     sheet(-half, half, -half, half, 0.0);
     for p in &w.pits {
         sheet(p.min.x as i32, p.max.x as i32, p.min.z as i32, p.max.z as i32, p.min.y);
+    }
+}
+
+/// Paracaídas de seda, a gajos: desinflado en el suelo o colgando de una pared.
+fn chute(g: &mut Geo, c: V3, out: V3, r: f32, green: bool) {
+    const N: usize = 20;
+    const R: usize = 7;
+    let hang = out.len_sq() > 0.5;
+    let side = if hang { V3::UP.cross(out).norm() } else { V3::X };
+    let at = |i: usize, j: usize| {
+        let (a, t) = (i as f32 / N as f32 * TAU, j as f32 / R as f32);
+        // Pliegues: más hondos hacia el borde
+        let f = 0.5 + 0.5 * (a * N as f32 * 0.5).cos();
+        let wild = noise2(a.cos() * 1.7 + c.x, a.sin() * 1.7 + c.z) - 0.5;
+        if hang {
+            let u = a.sin() * r * (0.25 + 0.75 * t) * (1.0 - 0.35 * t * t);
+            c + side * (u + wild * t * 0.7) - V3::UP * (t * r * 1.9 * (0.72 + 0.28 * a.cos() + wild * 0.5)) + out * (0.12 + 0.55 * (t * 3.0).sin() * a.cos().max(0.0) + 0.16 * f * t)
+        } else {
+            let d = r * t * (1.0 + 0.35 * wild);
+            // Más bajo que alguien tumbado: que no esconda a nadie
+            let y = (0.34 * (1.0 - t * t) * (1.0 + 1.6 * (noise2(a.cos() * t * 2.0 + c.z, a.sin() * t * 2.0 + c.x) - 0.5)) + 0.13 * f * t).max(0.03);
+            c + v3(a.cos() * d, y, a.sin() * d)
+        }
+    };
+    let col = |i: usize| {
+        let k = if i % 2 == 0 { 1.0 } else { 0.9 };
+        if green { [0.42 * k, 0.50 * k, 0.30 * k, 1.0] } else { [0.97 * k, 0.94 * k, 0.86 * k, 1.0] }
+    };
+    g.set(m::CLOTH);
+    let id = g.id;
+    g.auto = false;
+    for i in 0..N {
+        g.id = (id + (i % 2) as f32 * 0.09).fract();
+        for j in 0..R {
+            let q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+            let n = (q[2] - q[0]).cross(q[3] - q[1]).norm();
+            let toward = if hang { out } else { V3::UP };
+            g.quad_n(q, if n.dot(toward) < 0.0 { -n } else { n }, col(i));
+        }
+    }
+    // Cordones hasta el arnés
+    let end = if hang { c - V3::UP * (r * 2.9) + out * 0.5 } else { c + v3(r * 1.9, 0.12, r * 0.7) };
+    for i in (0..N).step_by(2) {
+        g.id = (id + 0.4).fract();
+        let p = at(i, R);
+        // En el suelo, los del lado contrario quedan debajo de la seda
+        if !hang && (p - c).dot(end - c) < 0.0 {
+            continue;
+        }
+        g.cylinder(p, end, 0.014, 0.014, 4, [0.86, 0.82, 0.70, 1.0], false);
+    }
+    g.auto = true;
+    g.obox(end, IDENT, [0.13, 0.18, 0.10], [0.42, 0.40, 0.26, 1.0]);
+}
+
+/// Planeador de asalto de lona y madera, con las franjas de la invasión.
+fn glider(g: &mut Geo, c: V3, dir: f32) {
+    let (olive, white, black) = ([0.38, 0.41, 0.26, 1.0], [0.92, 0.90, 0.84, 1.0], [0.15, 0.14, 0.15, 1.0]);
+    let at = |x: f32, y: f32, z: f32| c + v3(x * dir, y, z);
+    g.set(m::CLOTH);
+    // Fuselaje: aros de la cola al morro (x, alto del eje, radio)
+    let rings = [(-6.6f32, 1.5f32, 0.12f32), (-4.6, 1.35, 0.42), (-2.4, 1.18, 0.78), (0.0, 1.08, 1.02), (2.6, 1.06, 1.08), (4.2, 1.02, 1.02), (5.1, 0.92, 0.72), (5.5, 0.85, 0.30)];
+    let id = g.id;
+    for q in rings.windows(2) {
+        let (a, b) = (q[0], q[1]);
+        // Tres franjas negras y blancas delante de la cola
+        let bands: Vec<(f32, f32, Col)> = if a.0 == -4.6 { (0..5).map(|k| (k as f32 / 5.0, (k + 1) as f32 / 5.0, if k % 2 == 0 { white } else { black })).collect() } else { vec![(0.0, 1.0, olive)] };
+        for (f0, f1, col) in bands {
+            let p = |f: f32| (at(lerp(a.0, b.0, f), lerp(a.1, b.1, f), 0.0), lerp(a.2, b.2, f));
+            let ((p0, r0), (p1, r1)) = (p(f0), p(f1));
+            g.id = id;
+            g.auto = false;
+            g.cylinder(p0, p1, r0, r1, 18, col, b.0 > 5.4 || a.0 < -6.5);
+        }
+    }
+    g.auto = true;
+    // Cristales del morro
+    for z in [-0.42f32, 0.42] {
+        g.set(m::PLAIN).obox(at(4.72, 1.42, z), [v3(0.75 * dir, -0.66, 0.0), v3(0.66 * dir, 0.75, 0.0), V3::Z], [0.42, 0.07, 0.34], [0.46, 0.60, 0.68, 1.0]);
+    }
+    // Ala: entera a un lado y partida al otro
+    g.set(m::CLOTH);
+    for (z0, z1, col) in [(-10.5f32, -5.6f32, olive), (-5.6, -5.0, white), (-5.0, -4.4, black), (-4.4, -3.8, white), (-3.8, -3.2, black), (-3.2, -2.6, white), (-2.6, 2.6, olive), (2.6, 3.2, white), (3.2, 3.8, black), (3.8, 4.4, white), (4.4, 7.0, olive)] {
+        g.aabb(&Aabb::new(at(-0.2, 2.14, z0), at(2.4, 2.34, z1)), col);
+    }
+    for s in [-1.0f32, 1.0] {
+        g.set(m::METAL).cylinder(at(1.1, 0.75, s * 0.95), at(1.1, 2.15, s * 4.0), 0.05, 0.05, 6, olive, false);
+    }
+    g.set(m::CLOTH);
+    // El trozo que se ha partido, caído de punta
+    g.obox(at(0.6, 0.62, 9.2), [v3(dir, 0.0, 0.12), v3(0.0, 0.94, 0.34), v3(-0.12 * dir, -0.34, 0.94)], [1.25, 0.1, 1.7], olive);
+    // Cola
+    g.obox(at(-6.1, 2.2, 0.0), IDENT, [0.75, 0.95, 0.07], olive);
+    g.obox(at(-6.0, 1.5, 0.0), IDENT, [0.6, 0.06, 2.0], olive);
+    // Portón abierto y listones astillados
+    g.set(m::WOOD);
+    for (x, z, a) in [(2.6f32, 7.3f32, 0.5f32), (1.6, 7.4, -0.3), (0.6, 7.3, 0.2)] {
+        g.obox(at(x - 0.4, 2.24, z), [V3::X, V3::UP, v3(a * 0.4, 0.0, 1.0).norm()], [0.05, 0.05, 0.45], [0.85, 0.72, 0.52, 1.0]);
     }
 }
 
@@ -918,6 +1037,7 @@ fn weeds(g: &mut Geo, w: &World, rng: &mut Rng) {
     if w.map_id == TUNIS {
         return;
     }
+    let grassy = matches!(w.map_id, FARM | MERE);
     let mut n = 0;
     for _ in 0..9000 {
         let p = v3(rng.range(-62.0, 62.0), 0.0, rng.range(-62.0, 62.0));
@@ -927,13 +1047,13 @@ fn weeds(g: &mut Geo, w: &World, rng: &mut Rng) {
             continue;
         }
         n += 1;
-        if n > 1500 && w.map_id != FARM {
+        if n > 1500 && !grassy {
             break;
         }
         let s = if green > 0.5 { rng.range(0.16, 0.32) } else { rng.range(0.14, 0.34) };
         let a = rng.range(0.0, TAU);
         g.set(m::CARD);
-        if w.map_id == FARM && !(foot && rng.chance(0.4)) {
+        if grassy && !(foot && rng.chance(0.4)) {
             // Hierba en manchas, siempre más baja que alguien tumbado: que no esconda a nadie
             let s = s * if noise2(p.x * 0.15, p.z * 0.15 + 70.0) > 0.5 { 0.72 } else { 0.5 };
             g.id = 0.42;
@@ -988,7 +1108,7 @@ fn distance(g: &mut Geo, w: &World, rng: &mut Rng) {
         desert(g, rng);
         return;
     }
-    let farm = w.map_id == FARM;
+    let farm = matches!(w.map_id, FARM | MERE);
     g.set(m::GROUND);
     g.id = 0.42;
     // En la granja se ve el horizonte desde el pajar

@@ -54,6 +54,7 @@ Aliados | Aliatuak | Allies | Alliés | Alliierte | Союзники | Aliats | 
 Mapa | Mapa | Map | Carte | Karte | Карта | Mapa | Mapa | | Kartenn
 La granja | Baserria | The farm | La ferme | Der Bauernhof | Ферма | La granja | A granxa | La granja | Ar feurm
 Todos, por turnos | Denak, txandaka | All, in turn | Toutes, à tour de rôle | Alle im Wechsel | Все по очереди | Tots, per torns | Todos, por quendas | Tots, per torns | An holl, tro-ha-tro
+Sainte-Mère-Église | Sainte-Mère-Église | Sainte-Mère-Église | Sainte-Mère-Église | Sainte-Mère-Église | Сент-Мер-Эглиз | Sainte-Mère-Église | Sainte-Mère-Église | Sainte-Mère-Église | Sainte-Mère-Église
 Túnez | Tunisia | Tunisia | Tunisie | Tunesien | Тунис | Tunísia | Tunisia | Tunísia | Tunizia
 Eje | Ardatza | Axis | Axe | Achse | Ось | Eix | Eixo | | Ahel
 Estados Unidos | Estatu Batuak | United States | États-Unis | Vereinigte Staaten | США | Estats Units | Estados Unidos | | Stadoù-Unanet

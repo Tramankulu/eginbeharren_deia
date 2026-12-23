@@ -4,7 +4,7 @@
 use deia::geo::{sun_dir, Geo};
 use deia::math::*;
 use deia::shader;
-use deia::world::Aabb;
+use deia::world::{Aabb, MERE, TUNIS};
 use macroquad::miniquad::*;
 use macroquad::prelude::{get_internal_gl, Mat4, Texture2D, Vec3};
 
@@ -48,6 +48,7 @@ struct Uniforms {
     sun: Vec3,
     cam: Vec3,
     time: f32,
+    dawn: f32,
 }
 
 struct Tile {
@@ -65,6 +66,8 @@ pub struct Town {
     pub textures: Vec<Texture2D>,
     /// Cal y arena: en el desierto van en vez del revoco y de tierra y hierba
     desert: [Texture2D; 2],
+    /// Luz del amanecer (0 o 1)
+    pub dawn: f32,
     pub soldier: Texture2D,
     pub weapon: Texture2D,
     pub sun_proj: Mat4,
@@ -120,7 +123,7 @@ pub fn deepen(pass: RenderPass, w: u32, h: u32, samples: i32) -> u32 {
 }
 
 impl Town {
-    pub fn new(geos: &[(Aabb, Geo)], arid: bool) -> Town {
+    pub fn new(geos: &[(Aabb, Geo)], map_id: u32) -> Town {
         let gl = unsafe { get_internal_gl() };
         let ctx = gl.quad_context;
         let mut textures = load_textures(ctx);
@@ -153,6 +156,7 @@ impl Town {
                 UniformDesc::new("SunDir", UniformType::Float3),
                 UniformDesc::new("CamPos", UniformType::Float3),
                 UniformDesc::new("Time", UniformType::Float1),
+                UniformDesc::new("Dawn", UniformType::Float1),
             ],
         );
         let depth = pipeline(shader::SHADOW_VERTEX, shader::SHADOW_FRAGMENT, &["Atlas"], vec![UniformDesc::new("ViewProj", UniformType::Mat4)]);
@@ -163,15 +167,16 @@ impl Town {
         let zbuf = ctx.new_render_texture(tp(TextureFormat::Depth));
         let shadow_pass = ctx.new_render_pass(color, Some(zbuf));
         textures.push(Texture2D::from_miniquad_texture(color));
-        let mut town = Town { pipeline: main, depth, shadow_pass, tiles: Vec::new(), textures, desert, soldier, weapon, sun_proj };
-        town.rebuild(geos, arid);
+        let mut town = Town { pipeline: main, depth, shadow_pass, tiles: Vec::new(), textures, desert, dawn: 0.0, soldier, weapon, sun_proj };
+        town.rebuild(geos, map_id);
         town
     }
 
     /// Sube otro escenario a la tarjeta gráfica y suelta el que hubiera.
-    pub fn rebuild(&mut self, geos: &[(Aabb, Geo)], arid: bool) {
+    pub fn rebuild(&mut self, geos: &[(Aabb, Geo)], map_id: u32) {
         let gl = unsafe { get_internal_gl() };
         let ctx = gl.quad_context;
+        self.dawn = (map_id == MERE) as u8 as f32;
         for t in self.tiles.drain(..) {
             ctx.delete_buffer(t.bind.vertex_buffers[0]);
             ctx.delete_buffer(t.bind.index_buffer);
@@ -198,7 +203,7 @@ impl Town {
         }
         ctx.end_render_pass();
         let mut images: Vec<TextureId> = self.textures.iter().map(|t| t.raw_miniquad_id()).collect();
-        if arid {
+        if map_id == TUNIS {
             let [lime, sand] = &self.desert;
             for (k, t) in [(1, lime), (4, sand), (5, sand)] {
                 images[k] = t.raw_miniquad_id();
@@ -215,7 +220,7 @@ impl Town {
         gl.flush();
         let ctx = gl.quad_context;
         let s = sun_dir();
-        let u = Uniforms { view_proj, sun_proj: self.sun_proj, sun: Vec3::new(s.x, s.y, s.z), cam: Vec3::new(eye.x, eye.y, eye.z), time };
+        let u = Uniforms { view_proj, sun_proj: self.sun_proj, sun: Vec3::new(s.x, s.y, s.z), cam: Vec3::new(eye.x, eye.y, eye.z), time, dawn: self.dawn };
         ctx.begin_pass(Some(pass), PassAction::Nothing);
         ctx.apply_pipeline(&self.pipeline);
         // De cerca a lejos: lo tapado no se pinta dos veces
