@@ -427,7 +427,7 @@ pub fn viewmodel(g: &mut Geo, eye: V3, fwd: V3, right: V3, up: V3, v: &ViewParam
     let to_r = eye + right * 0.27 - up * (0.42 + low) - fwd * (0.12 - low);
     // Si la mano izquierda sube a un cargador de arriba, el codo se abre y no tapa el arma
     let open = ((held.hands[1].at - eye).dot(up) + 0.16).clamp(0.0, 0.12) * 4.0;
-    let to_l = eye - right * (0.24 + open) - up * (0.42 + low) + fwd * (0.05 + low);
+    let to_l = eye - right * (0.36 + open) - up * (0.42 + low) + fwd * (0.05 + low);
     // Con el alza en el ojo, el arma tapa las manos
     if ads < 0.5 || pistol || two {
         draw_hand(g, nat, &held.hands[0], to_r);

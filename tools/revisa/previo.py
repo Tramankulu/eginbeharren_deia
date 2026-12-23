@@ -2,6 +2,7 @@
 """Mira armas, manos y cabezas en segundos, sin compilar ni abrir el juego.
 
     python3 tools/revisa/previo.py armas "M1 Garand" "PPSh-41"
+    python3 tools/revisa/previo.py manos "M1 Garand"
     python3 tools/revisa/previo.py cabezas [grito]
 
 Escribe previo.png en la carpeta actual. De cada arma: perfil derecho, desde la
@@ -60,6 +61,29 @@ def armas(nombres):
     return np.vstack(filas)
 
 
+def manos(armas_):
+    """La mano izquierda bajo cada arma, como se ve en la partida, y por fuera."""
+    import arsenal, exporta, manos as M, volumen
+    tex, filas = volumen.materiales(), []
+    for n in armas_ or ["M1 Garand", "PPSh-41", "Kar98k"]:
+        s, d = arsenal.ARMAS[n](False)
+        z, y = d["apoyo"]
+        ms = [(m.V, m.N, m.UV, np.full(len(m.V), exporta.IDS[k % len(exporta.IDS)]), m.F) for k, m in enumerate(m for q in s.p for m in q)]
+        m, p = M.mano("sosten"), M.POSTURAS["sosten"]
+        en, e = np.array([0, y + 2.6, z]), np.array([-1, 1, 1])
+        ms.append((m.V * e + en, m.N * e, m.UV, m.ids, m.F))
+        mu, br, t = np.array(p["muneca"]) * e + en, np.array(p["brazo"]) * e + en, M.manga("tela_us")
+        a = (mu - br) / np.linalg.norm(mu - br)
+        x = np.cross([0, 1, 0], a) / np.linalg.norm(np.cross([0, 1, 0], a))
+        R = np.stack([x, np.cross(a, x), a])
+        ms.append((t.V @ R + mu + (br - mu) * .55, t.N @ R, t.UV, t.ids, t.F))
+        b = np.cumsum([0] + [len(q[0]) for q in ms])
+        D = [np.concatenate([q[i] for q in ms]) for i in range(4)] + [np.concatenate([q[4] + o for q, o in zip(ms, b)])]
+        ojo = np.array((-12.5, 11.8, -29))
+        filas.append(np.hstack([pinta(D, tex, ojo, (-3, y, z), 22, 620, 480), pinta(D, tex, (-45, 4, z + 6), (0, y, z), 28, 480, 480), pinta(D, tex, (-20, -28, z + 25), (0, y, z), 34, 480, 480)]))
+    return np.vstack(filas)
+
+
 def cabezas(grito):
     import figuras as F
     filas = []
@@ -89,5 +113,5 @@ def cabezas(grito):
 
 if __name__ == "__main__":
     que, resto = sys.argv[1] if len(sys.argv) > 1 else "armas", sys.argv[2:]
-    cv2.imwrite("previo.png", cabezas("grito" in resto) if que == "cabezas" else armas(resto))
+    cv2.imwrite("previo.png", cabezas("grito" in resto) if que == "cabezas" else {"armas": armas, "manos": manos}[que](resto))
     print("previo.png")

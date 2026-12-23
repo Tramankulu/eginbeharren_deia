@@ -1475,7 +1475,7 @@ impl App {
         }
         if !self.update_seen {
             self.update_seen = true;
-            self.sounds.play(&self.sounds.whistle, 0.45);
+            self.sounds.play(&self.sounds.whistle, 0.25);
         }
         let r = Rect::new(cx - 340.0, 214.0, 680.0, 330.0);
         // El marco late para que no pase desapercibido
@@ -1990,7 +1990,7 @@ impl App {
             // Un paso cada media zancada del balanceo al andar
             let n = (p.bob / std::f32::consts::PI).floor() as i64;
             if n != self.step_n && p.grounded && p.moving > 0.15 {
-                let v = if p.prone { 0.05 } else if p.crouching { 0.10 } else if p.sprinting { 0.5 } else { 0.28 };
+                let v = if p.prone { 0.07 } else if p.crouching { 0.14 } else if p.sprinting { 0.6 } else { 0.4 };
                 let set = if p.sprinting { &self.sounds.run } else { &self.sounds.walk };
                 self.sounds.play(&set[(self.rng.range(0.0, set.len() as f32) as usize).min(set.len() - 1)], v);
             }
@@ -2101,7 +2101,9 @@ impl App {
         let ear = c.eye().unwrap_or(self.ear);
         // Voces y golpes: se apagan con la distancia hasta no oírse, y tras una pared llegan sordos
         let voice = |w: &World, p: V3, range: f32| (1.0 - p.dist(ear) / range).clamp(0.0, 1.0).powi(2) * if w.los(ear, p) { 1.0 } else { 0.45 };
-        let near = |p: V3, range: f32| (1.0 - p.dist(ear) / range).clamp(0.0, 1.0);
+        // Lo que revienta se oye de lejos y baja poco a poco; lo demás se apaga pronto
+        let boom = |p: V3, range: f32| (1.0 - p.dist(ear) / range).clamp(0.0, 1.0);
+        let near = |p: V3, range: f32| boom(p, range).powi(2);
         let yaw = c.view_yaw;
         let team_of = |id: u8| snap.and_then(|s| s.players.iter().find(|p| p.id == id)).map(|p| p.team).unwrap_or(0);
 
@@ -2109,7 +2111,7 @@ impl App {
             match *fx {
                 LocalFx::Shot { gun: g } => {
                     let take = (self.rng.range(0.0, 3.0) as usize).min(2);
-                    self.sounds.play(grabado::tiro(g).map_or(&self.sounds.rocket, |k| &self.sounds.guns[k][take]), 0.75);
+                    self.sounds.play(grabado::tiro(g).map_or(&self.sounds.rocket, |k| &self.sounds.guns[k][take]), 0.85);
                     self.shot_age = 0.0;
                     self.ejected = false;
                 }
@@ -2185,11 +2187,11 @@ impl App {
                         let long = kind == GunKind::Sniper;
                         if d < 25.0 || long {
                             let s = grabado::tiro(*gun).map_or(&self.sounds.rocket_at, |k| &self.sounds.guns_at[k]);
-                            self.sounds.play_at(s, 0.55 * near(*from, if long { 220.0 } else { 60.0 }).max(0.3), *from, ear, yaw);
+                            self.sounds.play_at(s, 0.65 * boom(*from, if long { 220.0 } else { 60.0 }), *from, ear, yaw);
                         } else {
                             let far = if deia::sim::gun(*gun).auto { &self.sounds.far_smg } else { &self.sounds.far_rifle };
                             let far = &far[*shooter as usize % far.len()];
-                            self.sounds.play_at(far, 0.6 * near(*from, 160.0).max(0.08), *from, ear, yaw);
+                            self.sounds.play_at(far, 0.6 * boom(*from, 160.0), *from, ear, yaw);
                         }
                     }
                 }
@@ -2255,7 +2257,7 @@ impl App {
                     spray(&mut self.fx, &mut self.rng, *pos, (14.0 * k) as usize, [1.0, 0.62, 0.2], 7.0 * k, 2.0, 0.35 * k, 0.35, 0.0, 1.5, 0.95);
                     spray(&mut self.fx, &mut self.rng, *pos, (26.0 * k) as usize, [0.32, 0.31, 0.29], 3.0 * k, 2.5, 0.7 * k, 2.6, -0.4, 1.3, 0.75);
                     spray(&mut self.fx, &mut self.rng, *pos, (22.0 * k) as usize, [0.35, 0.28, 0.18], 9.0, 6.0, 0.12, 1.2, 16.0, 0.0, 1.0);
-                    self.sounds.play_at(&self.sounds.explosion, near(*pos, 150.0 * k).max(0.1), *pos, ear, yaw);
+                    self.sounds.play_at(&self.sounds.explosion, boom(*pos, 150.0 * k), *pos, ear, yaw);
                     self.shake = (self.shake + (1.0 - pos.dist(ear) / (30.0 * k)).max(0.0)).min(1.2);
                 }
                 Ev::Bounce { pos } => self.sounds.play(&self.sounds.bounce, 0.5 * near(*pos, 30.0)),
@@ -2292,7 +2294,7 @@ impl App {
                         self.announces.remove(0);
                     }
                 }
-                Ev::Whistle => self.sounds.play(&self.sounds.whistle, 0.6),
+                Ev::Whistle => self.sounds.play(&self.sounds.whistle, 0.35),
                 // Sin rangos: la experiencia no se usa
                 Ev::Xp { who, amount, reason } if *who == me && false => {
                     let before = level_of(self.settings.xp);
@@ -2384,7 +2386,7 @@ impl App {
             let n = (e.1 / std::f32::consts::PI).floor() as i64;
             let last = self.remote_steps.insert(p.id, n).unwrap_or(n);
             if n != last && p.alive && p.pos.dist(ear) < 28.0 {
-                let v = if p.crouch > 0.5 { 0.12 } else if p.sprint { 0.45 } else { 0.3 } * near(p.pos, 28.0);
+                let v = (if p.crouch > 0.5 { 0.2 } else if p.sprint { 0.9 } else { 0.6 }) * near(p.pos, 30.0);
                 let set = if p.sprint { &self.sounds.run_at } else { &self.sounds.walk_at };
                 self.sounds.play_at(&set[n.rem_euclid(3) as usize], v, p.pos, ear, yaw);
             }

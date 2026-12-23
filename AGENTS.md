@@ -57,7 +57,7 @@ Son **archivos generados**: no edites a mano `assets/figuras/*.bin`, `soldados.j
 | Cabezas, cascos, botas | `tools/figuras.py` | `python3 tools/figuras.py` |
 | Cuerpos y ropa | `tools/laminas.py` y `tools/laminas/` | `python3 tools/figuras.py` |
 | Calles, cielo y suelos | `tools/texturas.py`, `src/pueblo.rs` | `python3 tools/texturas.py` |
-| Sonidos grabados | `tools/sonidos.py` (hacen falta las grabaciones originales) | `python3 tools/sonidos.py CARPETA` |
+| Sonidos grabados | `tools/sonidos.py` (hacen falta las grabaciones originales); lo fuerte que suena cada uno, en `FUERZA` | `python3 tools/sonidos.py CARPETA` |
 | Movimiento de cerrojo y recarga | `motion()` en `src/armas.rs` | compilar |
 | Dónde se ve el arma | `viewmodel()` en `src/figura.rs` | compilar |
 
@@ -67,6 +67,7 @@ Un cambio visual que no se ha mirado no está hecho. Sin pantalla también se pu
 
 ```
 python3 tools/revisa/previo.py armas "M1 Garand"     # segundos, sin compilar
+python3 tools/revisa/previo.py manos "M1 Garand"
 python3 tools/revisa/previo.py cabezas grito
 tools/revisa/capturas.sh fotos 3                      # el juego de verdad, desde el arma 3
 DEIA_RECARGA=1 tools/revisa/capturas.sh fotos 3 200   # la recarga paso a paso

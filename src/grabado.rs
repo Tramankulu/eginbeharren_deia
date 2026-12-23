@@ -138,8 +138,31 @@ mod tests {
             let v = muestras(o);
             assert!((4000..100_000).contains(&v.len()), "{} muestras", v.len());
             let m = v.iter().fold(0.0f32, |a, x| a.max(x.abs()));
-            assert!(m > 0.3, "pico {m}");
+            assert!((0.03..1.0).contains(&m), "pico {m}");
             assert!(v[v.len() - 40..].iter().all(|x| x.abs() < 0.05), "termina de golpe");
+        }
+    }
+
+    /// Lo fuerte que se oye: el décimo de segundo de más energía, sin los graves, en dB.
+    fn loud(v: &[f32], volume: f32) -> f32 {
+        let (mut lp, mut y) = (0.0, Vec::new());
+        for x in v {
+            lp += (x - lp) * 0.02;
+            y.push(x - lp);
+        }
+        let top = y.chunks(4410).map(|c| c.iter().map(|x| x * x).sum::<f32>() / 4410.0).fold(1e-9, f32::max);
+        10.0 * (top * volume * volume).log10()
+    }
+
+    #[test]
+    fn el_disparo_manda_en_la_mezcla() {
+        println!("explosión {:.1}, acierto {:.1}, golpe {:.1}, ambiente {:.1}", loud(&crate::sfx::explosion(), 1.0), loud(&crate::sfx::hitmarker(), 0.8), loud(&crate::sfx::hurt(), 0.8), loud(&crate::sfx::ambience(), 0.5));
+        // Con los volúmenes que usa el juego para lo de uno mismo
+        let shot = TIROS.iter().flat_map(|t| t.1).map(|o| loud(&muestras(o), 0.85)).fold(0.0, f32::min);
+        for (name, set, volume, below) in [("correr", &CORRE[..], 0.6, 9.0), ("quejido", &QUEJIDO, 0.9, 3.0), ("grito", &GRITO, 0.9, 3.0), ("impacto", &IMPACTO, 1.0, 1.5), ("mecanismos", PIEZAS, 0.7, 6.0)] {
+            let top = set.iter().map(|o| loud(&muestras(o), volume)).fold(-99.0, f32::max);
+            println!("{name}: {top:.1} dB; el disparo más flojo, {shot:.1} dB");
+            assert!(top < shot - below, "{name}");
         }
     }
 }

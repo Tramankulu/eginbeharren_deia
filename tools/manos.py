@@ -37,13 +37,13 @@ POSTURAS = {
         pulgar=[(1.4, 0.9, -3.5), (-0.8, 2.6, -2.4), (-2.0, 3.4, 0.0), (-1.7, 3.6, 2.2)]),
     # Para la izquierda se refleja: aquí el pulgar sube por la derecha
     "sosten": dict(
-        muneca=(3.3, -5.4, -6.2), brazo=(5.2, -8.4, -10.4),
+        muneca=(5.2, -4.9, -4.9), brazo=(9.4, -8.0, -8.0),
         nudillos=[(1.7, -3.9, 2.7), (1.6, -4.2, 0.9), (1.7, -4.1, -0.9), (1.9, -3.8, -2.6)],
         dedos=[[(-0.9, -4.0, 3.5), (-3.0, -2.5, 3.9), (-3.0, -0.3, 4.0)],
                [(-1.1, -4.2, 1.6), (-3.2, -2.6, 1.9), (-3.1, -0.1, 2.0)],
                [(-1.0, -4.1, -0.3), (-3.1, -2.6, -0.1), (-3.0, -0.4, 0.0)],
                [(-0.6, -3.8, -2.1), (-2.7, -2.7, -1.9), (-2.9, -0.9, -1.8)]],
-        pulgar=[(3.4, -3.8, -3.4), (3.5, -2.0, -1.4), (3.15, -0.1, 0.8), (2.75, 1.0, 2.9)]),
+        pulgar=[(4.0, -3.3, -2.5), (4.0, -1.5, -1.0), (3.55, 0.35, 0.2), (2.65, 1.35, 1.3)], gordo=1.24),
     "pellizco": dict(
         muneca=(3.2, -2.6, -7.4), brazo=(4.8, -5.0, -11.4),
         nudillos=[(2.4, 1.4, -3.0), (2.9, 0.0, -2.8), (2.9, -1.6, -3.0), (2.6, -3.1, -3.4)],
@@ -105,10 +105,10 @@ def campo(X, p):
                 t = np.where(g < g0m, avance, t)
             g0m = g if j == 0 else np.minimum(g0m, g)
         dedos.append((f, t))
-    q = pul
+    q, gordo = pul, p.get("gordo", 1.0)
     f = None
     for j in range(3):
-        g, h = capsula(X, q[j], q[j + 1], [1.5, 1.12, 1.05][j], [1.12, 1.05, 0.84][j])
+        g, h = capsula(X, q[j], q[j + 1], [1.5, 1.16, 1.08][j] * gordo, [1.16, 1.08, 0.90][j] * gordo)
         f = g if f is None else une(f, g, 0.35)
         if j == 0:
             t, g0m = h, g
@@ -124,7 +124,8 @@ def campo(X, p):
     d = une(d, dedos[4][0], 0.7)
     ids = np.full(X.shape[:-1], 0.42)
     mejor = palma
-    for (f, t), i in zip(dedos, (0.66, 0.24, 0.66, 0.24, 0.80)):
+    # El pulgar no lleva tinta propia: sigue a la palma y una raya ahí parece una herida
+    for (f, t), i in zip(dedos[:4], (0.66, 0.24, 0.66, 0.24)):
         m = f < mejor
         w = np.clip((t - 0.15) / 0.75, 0, 1)
         w = w * np.clip((palma - f) / 0.7, 0, 1)  # sin rayas donde nace

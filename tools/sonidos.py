@@ -141,6 +141,35 @@ TIROS = {
 }
 
 
+# Lo fuerte que se oye cada cosa (dB), por el principio del nombre: el disparo
+# manda, después los golpes y las voces, y al fondo los pasos y los mecanismos.
+FUERZA = {
+    "tiro_escopeta": -7.5, "tiro_garand": -8, "tiro_kar98k": -8, "tiro_springfield": -8, "tiro_enfield": -8, "tiro_mosin": -8, "tiro_svt40": -8.5, "tiro_gewehr43": -8.5,
+    "tiro_colt": -10, "tiro_luger": -10.5, "tiro_p38": -10.5, "tiro_tokarev": -10.5, "tiro_revolver": -10, "tiro_": -9, "lejos_": -15,
+    "culatazo": -12, "impacto": -14.5, "grito": -16, "quejido": -17, "zombi_": -14.5, "jadeo": -18, "debil": -18,
+    "corre": -18, "anda": -19, "casquillo": -22, "seco": -20, "cambia_arma": -20, "": -18,
+}
+
+
+def fuerza(x):
+    """El décimo de segundo más fuerte, con el oído menos atento a los graves."""
+    y = filtro(x, "hp", 100)
+    y = y + 0.6 * filtro(y, "hp", 1800, 1)
+    y = np.pad(y, (0, max(4410 - len(y), 0)))
+    return 20 * np.log10(max(np.sqrt((y[i:i + 4410] ** 2).mean()) for i in range(0, len(y) - 4409, 1100)) + 1e-9)
+
+
+def nivela(nombre, x):
+    """Lleva el sonido a su fuerza; si no cabe, redondea los picos, sin cortarlos."""
+    quiero = next(v for k, v in FUERZA.items() if nombre.startswith(k))
+    a, b = -40.0, 40.0
+    for _ in range(30):
+        g = (a + b) / 2
+        y = np.tanh(10 ** (g / 20) * x / 0.82) * 0.82
+        a, b = (g, b) if fuerza(y) < quiero else (a, g)
+    return y
+
+
 def todo():
     for nombre, (*tomas, op) in TIROS.items():
         for i, (f, t) in enumerate(tomas):
@@ -221,9 +250,16 @@ if __name__ == "__main__":
     ORIG = sys.argv[1]
     total = 0
     for nombre, x in todo():
-        assert np.isfinite(x).all() and 0.1 < np.abs(x).max() <= 1.0 and len(x) > 2000, nombre
+        x = nivela(nombre, x)
+        assert np.isfinite(x).all() and 0.03 < np.abs(x).max() <= 1.0 and len(x) > 2000, nombre
         f = os.path.join(SAL, nombre + ".ogg")
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", "-", "-map_metadata", "-1",
-                        "-fflags", "+bitexact", "-c:a", "libvorbis", "-q:a", "4", f], input=x.astype(np.float32).tobytes(), check=True)
+        # Al comprimir, los picos crecen un poco: si se pasan, se baja lo justo
+        for _ in range(4):
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", "-", "-map_metadata", "-1",
+                            "-fflags", "+bitexact", "-c:a", "libvorbis", "-q:a", "5", f], input=x.astype(np.float32).tobytes(), check=True)
+            m = np.abs(lee(os.path.abspath(f))).max()
+            if m < 0.98:
+                break
+            x = x * 0.96 / m
         total += os.path.getsize(f)
     print(f"{total / 1024:.0f} KB")

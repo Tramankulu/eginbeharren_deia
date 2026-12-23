@@ -60,6 +60,11 @@ fn normalize(mut v: Vec<f32>, peak: f32) -> Vec<f32> {
     v
 }
 
+/// Más fuerza sin pasarse de pico: los más altos se redondean.
+fn drive(v: Vec<f32>, k: f32, peak: f32) -> Vec<f32> {
+    normalize(normalize(v, 1.0).into_iter().map(|x| (x * k).tanh()).collect(), peak)
+}
+
 /// Filtro paso alto de un polo.
 struct Hp {
     lp: Lp,
@@ -206,17 +211,20 @@ fn lerp_f(a: f32, b: f32, t: f32) -> f32 {
 
 pub fn explosion() -> Vec<f32> {
     let mut r = Rng::new(5);
-    let mut lp = Lp::new(700.0);
-    let mut lp2 = Lp::new(110.0);
-    normalize(
-        gen(2.2, |t| {
+    let (mut snap, mut lp, mut lp2, mut grit) = (Lp::new(5000.0), Lp::new(900.0), Lp::new(110.0), Lp::new(3000.0));
+    drive(
+        gen(2.6, |t| {
             let n = r.f() * 2.0 - 1.0;
-            let crack = lp.run(n) * (-t / 0.35).exp();
+            // El estallido seco, el cuerpo, el trueno que rueda y los cascotes al caer
+            let burst = snap.run(n) * (-t / 0.035).exp() * 1.4;
+            let body = lp.run(n) * (-t / 0.30).exp() * 1.3;
             let rumble = lp2.run(n) * (-t / 0.9).exp() * 3.5;
-            let th = (TAU * 42.0 * t).sin() * (-t / 0.25).exp() * 0.8;
-            (crack + rumble + th) * (t / 0.004).min(1.0)
+            let thump = (TAU * (62.0 - 24.0 * t.min(1.0)) * t).sin() * (-t / 0.25).exp() * 0.8;
+            let debris = grit.run(if r.f() > 0.992 { n * 9.0 } else { 0.0 }) * ((t - 0.35) / 0.2).clamp(0.0, 1.0) * (-(t - 0.35).max(0.0) / 0.5).exp() * 0.35;
+            (burst + body + rumble + thump + debris) * (t / 0.002).min(1.0) * ((2.6 - t) / 0.4).min(1.0)
         }),
-        1.0,
+        3.0,
+        0.95,
     )
 }
 
@@ -238,11 +246,12 @@ pub fn ping() -> Vec<f32> {
 /// He dado a alguien: un chasquido seco que se oye por encima del disparo.
 pub fn hitmarker() -> Vec<f32> {
     let mut r = Rng::new(12);
-    normalize(
+    drive(
         gen(0.12, |t| {
             let tick = (TAU * 1450.0 * t).sin() * (-t / 0.018).exp() + 0.6 * (TAU * 2900.0 * t).sin() * (-t / 0.010).exp();
             tick + (r.f() * 2.0 - 1.0) * (-t / 0.004).exp() * 0.8
         }),
+        2.5,
         0.85,
     )
 }
@@ -250,11 +259,12 @@ pub fn hitmarker() -> Vec<f32> {
 pub fn hurt() -> Vec<f32> {
     let mut r = Rng::new(10);
     let mut lp = Lp::new(280.0);
-    normalize(
+    drive(
         gen(0.35, |t| {
             let n = r.f() * 2.0 - 1.0;
             lp.run(n) * (-t / 0.1).exp() * 2.0 + (TAU * 85.0 * t).sin() * (-t / 0.09).exp()
         }),
+        2.0,
         0.8,
     )
 }
@@ -276,10 +286,11 @@ pub fn whiz() -> Vec<f32> {
 }
 
 pub fn bounce() -> Vec<f32> {
-    normalize(
+    drive(
         gen(0.12, |t| {
             ((TAU * 1900.0 * t).sin() + (TAU * 3150.0 * t).sin() * 0.6) * (-t / 0.025).exp()
         }),
+        1.5,
         0.3,
     )
 }
@@ -316,7 +327,7 @@ pub fn rocket() -> Vec<f32> {
 
 /// Latido (cuando la salud está muy baja).
 pub fn heartbeat() -> Vec<f32> {
-    normalize(
+    drive(
         gen(0.9, |t| {
             let beat = |t0: f32, a: f32| {
                 let u = t - t0;
@@ -328,6 +339,7 @@ pub fn heartbeat() -> Vec<f32> {
             };
             beat(0.0, 1.0) + beat(0.22, 0.7)
         }),
+        2.0,
         0.9,
     )
 }
