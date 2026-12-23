@@ -235,10 +235,15 @@ pub fn ping() -> Vec<f32> {
     )
 }
 
+/// He dado a alguien: un chasquido seco que se oye por encima del disparo.
 pub fn hitmarker() -> Vec<f32> {
+    let mut r = Rng::new(12);
     normalize(
-        gen(0.07, |t| (TAU * 1900.0 * t).sin() * (-t / 0.012).exp()),
-        0.35,
+        gen(0.12, |t| {
+            let tick = (TAU * 1450.0 * t).sin() * (-t / 0.018).exp() + 0.6 * (TAU * 2900.0 * t).sin() * (-t / 0.010).exp();
+            tick + (r.f() * 2.0 - 1.0) * (-t / 0.004).exp() * 0.8
+        }),
+        0.85,
     )
 }
 

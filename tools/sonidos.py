@@ -202,6 +202,15 @@ def todo():
         yield f"jadeo_{i}", pico(limpio("bt2.wav", a, b, 1.0, 260), 0.7)
         yield f"debil_{i}", pico(limpio("bt2.wav", a, b, 0.78, 260, 4200), 0.7)
 
+    # --- Heridos: la bala que da en el cuerpo, quejidos cortos y gritos al caer
+    for i, h in enumerate(("h26.flac", "h28.flac", "h30.flac")):
+        yield f"impacto_{i}", np.tanh(1.8 * monta(0.24, (corta(h, 0.16, 0.2, 1.25), 0.0, 1.0), (corta(f"k_impactPunch_heavy_00{i}.ogg", 0.02, 0.2, 1.15), 0.0, 0.8),
+                                                  (limpio("k_cloth2.ogg", 0, 0.2, 1.3), 0.0, 0.25), p=1.0)) * 0.95
+    for i, (a, b) in enumerate(((6.94, 7.36), (8.36, 9.02), (29.84, 30.32), (31.52, 32.16))):
+        yield f"quejido_{i}", pico(limpio("quejidos.wav", a, b, 1.0, 90, 9000), 0.85)
+    for i, (a, b) in enumerate(((0.50, 1.80), (14.44, 15.95), (47.38, 48.70))):
+        yield f"grito_{i}", pico(limpio("quejidos.wav", a, b, 1.0, 90, 9000), 0.85)
+
     # --- Zombis: gruñidos largos al acercarse, gritos cortos al atacar, golpe al herirlos
     for g, ks, tono in (("gime", (16, 17, 18, 21), 0.90), ("ataca", (8, 9, 12, 19), 0.92), ("muere", (15, 20, 22), 0.85)):
         for i, k in enumerate(ks):

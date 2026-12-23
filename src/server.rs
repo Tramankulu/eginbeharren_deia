@@ -816,7 +816,6 @@ impl Server {
         let pos = eye + dir * 0.8;
         self.push(Ev::Melee { who: id as u8, pos, hit: best.is_some() });
         if let Some((victim, _)) = best {
-            self.push(Ev::Hit { shooter: id as u8 });
             self.damage(victim, MELEE_DAMAGE, Some(id), weapon::BASH, false, eye);
         }
     }
@@ -911,9 +910,6 @@ impl Server {
             reach = t;
         }
         self.push(Ev::Shot { shooter: shooter as u8, from, to: eye + dir * reach, gun });
-        if !hits.is_empty() {
-            self.push(Ev::Hit { shooter: shooter as u8 });
-        }
         for (victim, head, dmg) in hits {
             self.damage(victim, dmg, Some(shooter), gun, head, eye);
         }
@@ -936,6 +932,9 @@ impl Server {
         v.since_hit = 0.0;
         v.fresh = 0.0;
         self.push(Ev::Hurt { victim: victim as u8, from });
+        if let Some(a) = attacker.filter(|a| *a != victim) {
+            self.push(Ev::Hit { shooter: a as u8 });
+        }
         if self.slots[victim].as_ref().unwrap().health <= 0.0 {
             self.kill(victim, attacker, weapon, head);
         }
@@ -2509,6 +2508,19 @@ mod tests {
         }
         // Que los comandos llegan de verdad a la simulación
         assert!(entered > 1000, "{entered}");
+    }
+
+    #[test]
+    fn se_avisa_a_quien_da_y_a_quien_recibe() {
+        let mut s = duel("M1 Garand", 5.0);
+        s.events.clear();
+        // Da igual con qué: aquí, una granada
+        s.damage(1, 10.0, Some(0), weapon::GRENADE, false, V3::ZERO);
+        s.damage(1, 10.0, Some(1), weapon::GRENADE, false, V3::ZERO);
+        let count = |f: &dyn Fn(&Ev) -> bool| s.events.iter().filter(|e| f(&e.1)).count();
+        assert_eq!(count(&|e| matches!(e, Ev::Hurt { victim: 1, .. })), 2);
+        assert_eq!(count(&|e| matches!(e, Ev::Hit { shooter: 0 })), 1);
+        assert_eq!(count(&|e| matches!(e, Ev::Hit { shooter: 1 })), 0, "hacerse daño no es acertar");
     }
 
     #[test]

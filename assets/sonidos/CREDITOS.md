@@ -9,7 +9,8 @@ publicar sin pagar ni pedir permiso. Aun así, gracias a quienes las hicieron.
 | `tiro_*`, `lejos_*`, cerrojos, cargadores, peines, correderas, tambor, seco, balas | [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library) ([copia en GitHub](https://github.com/buddingmonkey/FreeFirearmsSFXLibrary)) | Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney |
 | `zombi_*` | [Zombies Sound Pack](https://opengameart.org/content/zombies-sound-pack) | artisticdude |
 | `jadeo_*`, `debil_*` | [Breathing Tired](https://opengameart.org/content/breathing-tired) | mikeask |
-| `culatazo_*` (el golpe) | [37 hits/punches](https://opengameart.org/content/37-hitspunches) | Independent.nu (subido por qubodup) |
+| `quejido_*`, `grito_*` | [Grunts of male death and pain](https://opengameart.org/content/grunts-of-male-death-and-pain) | thebardofblasphemy |
+| `culatazo_*`, `impacto_*` (el golpe) | [37 hits/punches](https://opengameart.org/content/37-hitspunches) | Independent.nu (subido por qubodup) |
 | `anda_*`, `corre_*` (suela) | [Fantozzi's Footsteps](https://opengameart.org/content/fantozzis-footsteps-grasssand-stone) | qubodup |
 | Botas, ropa, correaje, madera y casquillos | [RPG Audio](https://kenney.nl/assets/rpg-audio) e [Impact Sounds](https://kenney.nl/assets/impact-sounds) | Kenney |
 

@@ -4,8 +4,9 @@
 //! `curl`, que traen Windows 10/11 y Ubuntu, o `wget`). Si hay una más nueva:
 //! - En Ubuntu, con el juego instalado desde el .deb, se descarga el paquete y
 //!   se instala con `pkexec apt-get install`, que pide la contraseña en una
-//!   ventana y sí sustituye la versión anterior.
-//! - En Windows, con el instalador, se descarga y se abre el instalador nuevo.
+//!   ventana y sí sustituye la versión anterior. Después el juego se reinicia.
+//! - En Windows, con el instalador, se descarga y se instala el nuevo, que al
+//!   terminar vuelve a abrir el juego.
 //! - En los demás casos (zip portable, compilado a mano) se abre la página de
 //!   descargas en el navegador.
 
@@ -23,9 +24,9 @@ pub enum State {
     /// Hay una versión nueva (sin la «v»)
     Available(String),
     Working,
-    /// Instalada: hay que volver a abrir el juego
-    Installed,
-    /// Se ha abierto el instalador de Windows: el juego se cierra
+    /// Instalada (y cuándo): el juego se reinicia
+    Installed(std::time::Instant),
+    /// Se ha abierto el instalador de Windows: el juego se cierra y él lo reabre
     Handed,
     Failed(String),
 }
@@ -132,6 +133,12 @@ fn install_kind() -> Install {
     Install::Other
 }
 
+/// Abre la versión recién instalada del .deb. Espera un poco a que este
+/// proceso termine, porque el juego no deja abrir dos a la vez.
+pub fn reopen() {
+    let _ = command("sh").args(["-c", "sleep 1; exec /usr/bin/eginbeharraren-deia"]).spawn();
+}
+
 pub struct Updater {
     pub state: Arc<Mutex<State>>,
 }
@@ -190,7 +197,7 @@ fn do_install(ver: &str) -> State {
                 .unwrap_or(false);
             let _ = std::fs::remove_file(&file);
             if ok {
-                State::Installed
+                State::Installed(std::time::Instant::now())
             } else {
                 State::Failed(format!("sudo apt install ./eginbeharraren-deia_{ver}_amd64.deb"))
             }
@@ -200,9 +207,11 @@ fn do_install(ver: &str) -> State {
             if let Err(e) = fetch(&format!("{base}/EginbeharrarenDeia-{ver}-Windows-Instalador.exe"), Some(&file)) {
                 return State::Failed(format!("No se pudo descargar: {e}"));
             }
-            // Con «start» Windows pide permiso de administrador si el instalador lo necesita
-            match command("cmd").arg("/C").arg("start").arg("").arg(&file).spawn() {
-                Ok(_) => State::Handed,
+            // Con «start» Windows pide permiso de administrador; si se niega, el juego sigue
+            // abierto. En modo silencioso el instalador no pregunta nada y al acabar abre el juego
+            match command("cmd").args(["/C", "start", ""]).arg(&file).args(["/SILENT", "/CLOSEAPPLICATIONS", "/NORESTART"]).status() {
+                Ok(s) if s.success() => State::Handed,
+                Ok(_) => State::Failed(releases_page()),
                 Err(e) => State::Failed(e.to_string()),
             }
         }

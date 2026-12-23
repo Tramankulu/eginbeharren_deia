@@ -48,6 +48,8 @@ Name: "{autodesktop}\Eginbeharraren deia"; Filename: "{app}\eginbeharraren-deia.
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Eginbeharraren deia"" dir=in action=allow protocol=UDP program=""{app}\eginbeharraren-deia.exe"" enable=yes"; Flags: runhidden
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Eginbeharraren deia (servidor)"" dir=in action=allow protocol=UDP program=""{app}\eginbeharraren-deia-server.exe"" enable=yes"; Flags: runhidden
 Filename: "{app}\eginbeharraren-deia.exe"; Description: "{cm:LaunchProgram,Eginbeharraren deia}"; Flags: nowait postinstall skipifsilent
+; Al actualizar desde el juego se instala en silencio: se vuelve a abrir solo
+Filename: "{app}\eginbeharraren-deia.exe"; Flags: nowait runasoriginaluser; Check: WizardSilent
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Eginbeharraren deia"""; Flags: runhidden; RunOnceId: "fw1"

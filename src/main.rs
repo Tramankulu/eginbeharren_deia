@@ -38,6 +38,9 @@ const GOLD: Color = Color::new(1.0, 0.82, 0.45, 1.0);
 const ALLIED_C: Color = Color::new(0.55, 0.78, 0.45, 1.0);
 const AXIS_C: Color = Color::new(0.95, 0.45, 0.4, 1.0);
 
+/// Lo que dura en pantalla el aspa de «le he dado»
+const HIT_TIME: f32 = 0.45;
+
 const TITLE: &str = "Eginbeharraren deia";
 
 /// Si el juego ya está abierto, enseña su ventana y termina: un doble clic de
@@ -184,6 +187,10 @@ struct Sounds {
     pin: Option<Sound>,
     swing: Option<Sound>,
     bash: Vec<Spatial>,
+    flesh: Vec<Spatial>,
+    ouch: Vec<Option<Sound>>,
+    ouch_at: Vec<Spatial>,
+    death: Vec<Spatial>,
     hiss: Spatial,
     /// Bucles de fondo: ambiente de batalla (en partida) y música (en los menús)
     ambience: Option<Sound>,
@@ -240,6 +247,10 @@ impl Sounds {
             pin: snd(sfx::pin()).await,
             swing: snd(sfx::swing()).await,
             bash: spatials(&grabado::CULATAZO).await,
+            flesh: spatials(&grabado::IMPACTO).await,
+            ouch: oggs(&grabado::QUEJIDO).await,
+            ouch_at: spatials(&grabado::QUEJIDO).await,
+            death: spatials(&grabado::GRITO).await,
             hiss: spatial(sfx::smoke_hiss()).await,
             ambience: snd(sfx::ambience()).await,
             // Himno original, compuesto y grabado por `tools/musica.py`
@@ -1079,6 +1090,10 @@ struct App {
     indicators: Vec<(V3, f32)>,
     hitmarker: f32,
     shake: f32,
+    /// Balazo recibido: fuerza que queda (1 → 0) y de qué lado vino (-1 izquierda, 1 derecha)
+    jolt: (f32, f32),
+    /// Segundos desde el último balazo de cada uno
+    flinch: HashMap<u8, f32>,
     corpses: Vec<Corpse>,
     alive_prev: HashMap<u8, bool>,
     walk: HashMap<u8, (V3, f32)>,
@@ -1166,6 +1181,8 @@ impl App {
             indicators: Vec::new(),
             hitmarker: 0.0,
             shake: 0.0,
+            jolt: (0.0, 0.0),
+            flinch: HashMap::new(),
             corpses: Vec::new(),
             alive_prev: HashMap::new(),
             walk: HashMap::new(),
@@ -1216,6 +1233,8 @@ impl App {
         self.tracers.clear();
         self.fx.clear();
         self.indicators.clear();
+        self.flinch.clear();
+        self.jolt = (0.0, 0.0);
         self.corpses.clear();
         self.alive_prev.clear();
         self.walk.clear();
@@ -1479,13 +1498,14 @@ impl App {
                 let at = (self.clock * 0.45).fract() * (bar.w - 120.0);
                 round_rect(Rect::new(bar.x + at, bar.y, 120.0, bar.h), 7.0, GOLD);
             }
-            State::Installed => {
-                line("Actualizado: vuelve a abrir el juego", r.y + 140.0, 28.0, CREAM);
-                if button(Rect::new(cx - 150.0, wide.y, 300.0, 60.0), "Salir") {
+            State::Installed(since) => {
+                line("Actualizado. Reiniciando el juego…", r.y + 140.0, 28.0, CREAM);
+                if since.elapsed().as_secs_f32() > 1.5 {
+                    deia::update::reopen();
                     std::process::exit(0);
                 }
             }
-            // El instalador de Windows necesita que el juego esté cerrado
+            // El instalador de Windows cambia el .exe con el juego cerrado y lo vuelve a abrir
             State::Handed => std::process::exit(0),
             State::Failed(how) => {
                 line("No se pudo actualizar. Hazlo a mano:", r.y + 120.0, 26.0, Color::new(1.0, 0.6, 0.4, 1.0));
@@ -2160,17 +2180,36 @@ impl App {
                     }
                 }
                 Ev::Hit { shooter } if *shooter == me => {
-                    self.hitmarker = 0.2;
-                    self.sounds.play(&self.sounds.hit, 0.6);
+                    // Una granada que da a varios suena una sola vez
+                    if self.hitmarker < HIT_TIME {
+                        self.sounds.play(&self.sounds.hit, 0.8);
+                    }
+                    self.hitmarker = HIT_TIME;
                 }
                 Ev::Hit { .. } => {}
                 Ev::Hurt { victim, from } => {
+                    let k = self.rng.index(4);
                     if *victim == me {
                         self.indicators.push((*from, 1.6));
-                        self.shake = (self.shake + 0.15).min(1.0);
-                        self.sounds.play(&self.sounds.hurt, 0.7);
+                        self.shake = (self.shake + 0.3).min(1.0);
+                        self.sounds.play(&self.sounds.hurt, 0.8);
+                        self.sounds.play(&self.sounds.flesh[k % 3].0[2], 1.0);
+                        // En una ráfaga no se queja con cada bala
+                        if self.jolt.0 < 0.3 {
+                            self.sounds.play(&self.sounds.ouch[k], 0.9);
+                        }
+                        self.jolt = (1.0, (*from - ear).flat().norm().dot(V3::right_of_yaw(yaw)));
                     } else if let Some(p) = c.remotes().iter().find(|p| p.id == *victim) {
-                        spray(&mut self.fx, &mut self.rng, p.pos + V3::UP * 1.2, 8, [0.55, 0.05, 0.04], 2.0, 1.0, 0.06, 0.5, 9.0, 0.0, 1.0);
+                        let at = p.pos + V3::UP * stance(1.25, 0.85, 0.35, p.crouch);
+                        let toward = (*from - at).norm();
+                        spray(&mut self.fx, &mut self.rng, at + toward * 0.25, 14, [0.55, 0.04, 0.03], 2.6, 1.2, 0.07, 0.55, 9.0, 0.0, 1.0);
+                        // Una nube roja que se ve de lejos
+                        spray(&mut self.fx, &mut self.rng, at + toward * 0.25, 5, [0.50, 0.06, 0.05], 0.7, 0.4, 0.16, 0.35, 0.0, 1.2, 0.7);
+                        self.sounds.play_at(&self.sounds.flesh[k % 3], 0.9 * near(at, 45.0), at, ear, yaw);
+                        if p.nation != nation::ZOMBIE && self.flinch.get(victim).map_or(true, |t| *t > 0.8) {
+                            self.sounds.play_at(&self.sounds.ouch_at[k], 0.6 * near(at, 30.0), at, ear, yaw);
+                        }
+                        self.flinch.insert(*victim, 0.0);
                     }
                 }
                 Ev::Kill { killer, victim, weapon, head, killer_name, victim_name } => {
@@ -2223,7 +2262,7 @@ impl App {
                     let col = if teams { team_color(t) } else { CREAM };
                     let prefix = if *team_only { lang::tr("(equipo) ") } else { String::new() };
                     // Los avisos de los bots se traducen; lo que escriben las personas, no
-                    let bot = self.client.as_ref().and_then(|c| c.snap.as_ref()).map(|s| s.players.iter().any(|p| p.id == *from && p.bot)).unwrap_or(false);
+                    let bot = snap.map(|s| s.players.iter().any(|p| p.id == *from && p.bot)).unwrap_or(false);
                     let text = if bot { lang::tr(text) } else { text.clone() };
                     self.chat_log.push((format!("{prefix}{name}: {text}"), col, 10.0));
                     if self.chat_log.len() > 8 {
@@ -2309,6 +2348,9 @@ impl App {
             if was && !p.alive {
                 if p.nation == nation::ZOMBIE {
                     self.sounds.play_at(&self.sounds.zombie_death[p.id as usize % 3], 0.6 * near(p.pos, 35.0), p.pos, ear, yaw);
+                } else {
+                    let k = self.rng.index(3);
+                    self.sounds.play_at(&self.sounds.death[k], 0.7 * near(p.pos, 35.0), p.pos, ear, yaw);
                 }
                 self.corpses.push(Corpse { id: p.id, pos: p.pos, yaw: p.yaw, side: p.side, nation: p.nation, gun: p.gun, t: if p.crouch > 1.5 { 0.5 } else { 0.0 } });
             }
@@ -2431,6 +2473,10 @@ impl App {
         }
         self.hitmarker = (self.hitmarker - dt).max(0.0);
         self.shake = (self.shake - dt * 1.8).max(0.0);
+        self.jolt.0 = (self.jolt.0 - dt * 2.6).max(0.0);
+        for t in self.flinch.values_mut() {
+            *t += dt;
+        }
         for p in self.xp_pops.iter_mut() {
             p.1 -= dt;
         }
@@ -2460,7 +2506,9 @@ impl App {
             return Cam { eye, fwd: (v3(0.0, 2.0, 12.0) - eye).norm(), up: V3::UP, fov: 55.0 };
         }
         if let (Some(p), Some(eye)) = (c.pred.as_ref(), c.eye()) {
-            let fwd = V3::from_yaw_pitch(c.view_yaw, c.view_pitch);
+            // Un balazo sacude la vista (sube y se ladea) sin mover la puntería
+            let k = self.jolt.0 * self.jolt.0;
+            let fwd = V3::from_yaw_pitch(c.view_yaw - 0.03 * k * self.jolt.1, c.view_pitch + 0.05 * k);
             let right = V3::right_of_yaw(c.view_yaw);
             let mut e = eye + V3::UP * self.stair.1;
             if self.shake > 0.0 {
@@ -2468,7 +2516,7 @@ impl App {
                 e += V3::UP * ((t * 41.0).sin() * s) + right * ((t * 37.0).cos() * s);
             }
             let fov = lerp(self.settings.fov, p.gun().ads_fov, p.ads);
-            return Cam { eye: e, fwd, up: V3::UP, fov };
+            return Cam { eye: e, fwd, up: (V3::UP + right * (0.09 * k * self.jolt.1)).norm(), fov };
         }
         // Muerto: en Buscar y destruir se sigue a un compañero; si no, cámara de muerte
         if let Some(s) = snap {
@@ -2576,8 +2624,9 @@ impl App {
                 has_flag: if p.has_flag { flag_of(p.id) } else { None },
                 aim: self.aim.get(&p.id).copied().unwrap_or(0.0),
                 variant: p.id,
-                shout: self.flash.get(&p.id).is_some_and(|t| *t > -0.35),
+                shout: self.flash.get(&p.id).is_some_and(|t| *t > -0.35) || self.flinch.get(&p.id).is_some_and(|t| *t < 0.5),
                 melee: self.bash.get(&p.id).map_or(0.0, |t| (t / 0.6).min(1.0)),
+                flinch: self.flinch.get(&p.id).map_or(0.0, |t| (t / 0.05).min(1.0) * (1.0 - t / 0.40).max(0.0)),
             };
             let walk = self.walk.get(&p.id).map(|w| w.1).unwrap_or(0.0);
             let sun = sun_vis(&self.world, p.pos + V3::UP * 1.2);
@@ -2604,7 +2653,7 @@ impl App {
             }
         }
         for k in &self.corpses {
-            let look = SoldierLook { nation: k.nation, gun: k.gun, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k.id, shout: false, melee: 0.0 };
+            let look = SoldierLook { nation: k.nation, gun: k.gun, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k.id, shout: false, melee: 0.0, flinch: 0.0 };
             let sun = sun_vis(&self.world, k.pos + V3::UP * 0.4);
             let pose = arte::SoldierPose { pos: k.pos, yaw: k.yaw, pitch: 0.0, moving: 0.0, sprint: false, crouch: 0.0, time: 0.0, dead: Some(k.t), sun };
             if k.nation == nation::ZOMBIE || !self.r.art.draw_soldier(k.side, false, &pose) {
@@ -2638,6 +2687,7 @@ impl App {
                     // La última vista: abrigos andando y culatazos
                     melee: if view == 7 && k < 2 { 0.5 } else { 0.0 },
                     shout: view >= 2 && k % 2 == 0,
+                    flinch: if view == 7 && k == 2 { 1.0 } else { 0.0 },
                 };
                 let yaw = if view == 1 { 1.9 } else { -1.15 } + if view == 3 { 0.8 } else { 0.0 };
                 figura::soldier(&mut dg, pos, yaw, None, 0.9, if view == 7 && k >= 2 { 1.0 } else { matches!(pose, 1 | 4) as u8 as f32 }, &look);
@@ -2839,6 +2889,11 @@ impl App {
                     }
                 }
             }
+            // Fogonazo rojo en el instante del balazo
+            let k = self.jolt.0 * self.jolt.0;
+            if k > 0.01 {
+                draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.65, 0.02, 0.02, 0.34 * k));
+            }
         } else {
             self.r.hurt = 0.0;
         }
@@ -2912,9 +2967,13 @@ impl App {
                 draw_line(cx, cy + gap, cx, cy + gap + len, 2.0, col);
             }
             if self.hitmarker > 0.0 {
-                let col = Color::new(1.0, 1.0, 1.0, self.hitmarker / 0.2);
-                for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                    draw_line(cx + sx * 6.0, cy + sy * 6.0, cx + sx * 14.0, cy + sy * 14.0, 2.0, col);
+                // Aspa blanca con filo negro, para que se vea sobre cualquier fondo
+                let a = (self.hitmarker / HIT_TIME * 2.0).min(1.0);
+                for (w, grow, col) in [(5.5, 1.5, Color::new(0.0, 0.0, 0.0, 0.6 * a)), (3.0, 0.0, Color::new(1.0, 1.0, 1.0, a))] {
+                    for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                        let (i, o) = (7.0 - grow, 19.0 + grow);
+                        draw_line(cx + sx * i, cy + sy * i, cx + sx * o, cy + sy * o, w, col);
+                    }
                 }
             }
             // Indicadores de daño
@@ -2926,10 +2985,15 @@ impl App {
             };
             for (from, ttl) in &self.indicators {
                 let ang = ang_to(*from);
-                let d = vec2(ang.sin(), -ang.cos());
-                let perp = vec2(ang.cos(), ang.sin());
-                let base = vec2(cx, cy) + d * (sh * 0.17);
-                draw_triangle(base + perp * 30.0, base - perp * 30.0, vec2(cx, cy) + d * (sh * 0.17 + 28.0), Color::new(0.85, 0.05, 0.05, 0.75 * (ttl / 1.6).min(1.0)));
+                // Arco rojo hacia donde está quien dispara, más grueso en el centro
+                let col = Color::new(0.85, 0.05, 0.05, 0.85 * (ttl / 1.0).min(1.0));
+                let at = |k: f32, r: f32| vec2(cx + (ang + k * 0.42).sin() * r, cy - (ang + k * 0.42).cos() * r);
+                for i in -8..8 {
+                    let (a, b) = (i as f32 / 8.0, (i + 1) as f32 / 8.0);
+                    let (ra, rb) = (sh * (0.225 + 0.035 * (1.0 - a * a)), sh * (0.225 + 0.035 * (1.0 - b * b)));
+                    draw_triangle(at(a, sh * 0.225), at(b, sh * 0.225), at(a, ra), col);
+                    draw_triangle(at(b, sh * 0.225), at(a, ra), at(b, rb), col);
+                }
             }
             // Granadas cercanas (también las propias: también hacen daño)
             let mut warn = false;

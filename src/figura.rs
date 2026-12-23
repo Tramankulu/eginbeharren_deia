@@ -161,6 +161,8 @@ pub struct SoldierLook {
     pub melee: f32,
     /// Grita (al disparar)
     pub shout: bool,
+    /// Se encoge por un balazo (0..1)
+    pub flinch: f32,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -217,10 +219,10 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
     }
 
     // Tronco inclinado hacia delante al correr y al agacharse
-    let lean = if dead { 0.0 } else if lie > 0.0 { lerp(0.32, -0.30, lie) } else { 0.10 + 0.20 * mv + 0.22 * crouch + if zombie { 0.18 } else { 0.0 } };
+    let lean = if dead { 0.0 } else if lie > 0.0 { lerp(0.32, -0.30, lie) } else { 0.10 + 0.20 * mv + 0.22 * crouch + if zombie { 0.18 } else { 0.0 } - 0.50 * look.flinch };
     let tu = (u * lean.cos() + f * lean.sin()).norm();
     let tf = (f * lean.cos() - u * lean.sin()).norm();
-    let twist: f32 = if dead || zombie { 0.0 } else { 0.35 - 0.25 * lie };
+    let twist: f32 = if dead || zombie { 0.0 } else { 0.35 - 0.25 * lie } + 0.45 * look.flinch;
     let (tr, tf) = ((r * twist.cos() - tf * twist.sin()).norm(), (tf * twist.cos() + r * twist.sin()).norm());
     let tax = [tr, tu, tf];
     let on = |x: f32, y: f32, z: f32| hips + tr * x + tu * y + tf * z;
@@ -248,7 +250,7 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
     }
     // Cabeza: mira al frente aunque el tronco se incline
     let pitch = if dead { 0.0 } else { look.pitch.clamp(-1.0, 1.0) };
-    let hf = (af * (pitch * 0.7).cos() + au * (pitch * 0.7).sin() + if zombie { r * 0.25 } else { V3::ZERO }).norm();
+    let hf = (af * (pitch * 0.7).cos() + au * (pitch * 0.7).sin() + (au * 0.35 - r * 0.25) * look.flinch + if zombie { r * 0.25 } else { V3::ZERO }).norm();
     let hr = hf.cross(au).norm();
     let hax = [hr, hr.cross(hf).norm(), hf];
     let neck = on(0.0, 0.55, 0.01);
@@ -534,7 +536,7 @@ mod tests {
         for idx in 0..crate::sim::GUNS.len() as u8 {
             for nation in [na::US, na::UK, na::RU, na::DE, na::ZOMBIE] {
                 g.clear();
-                let look = SoldierLook { nation, gun: idx, crouch: 0.5, pitch: 0.3, has_flag: None, aim: 0.5, variant: idx, shout: idx % 2 == 0, melee: idx as f32 / 50.0 };
+                let look = SoldierLook { nation, gun: idx, crouch: 0.5, pitch: 0.3, has_flag: None, aim: 0.5, variant: idx, shout: idx % 2 == 0, melee: idx as f32 / 50.0, flinch: 0.5 };
                 soldier(&mut g, V3::ZERO, 0.4, None, 1.0, 1.0, &look);
                 for v in &g.v {
                     assert!(v.p.len().is_finite() && v.p.len() < 3.0, "arma {idx}: vértice en {:?}", v.p);
@@ -551,7 +553,7 @@ mod tests {
         for _ in 0..50 {
             g.clear();
             for k in 0..20u8 {
-                let look = SoldierLook { nation: k % 4, gun: k % 8, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 0.0, variant: k, shout: false, melee: 0.0 };
+                let look = SoldierLook { nation: k % 4, gun: k % 8, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 0.0, variant: k, shout: false, melee: 0.0, flinch: 0.0 };
                 soldier(&mut g, V3::ZERO, 0.4, None, 1.0, 1.0, &look);
             }
         }

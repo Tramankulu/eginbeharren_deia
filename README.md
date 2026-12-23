@@ -51,7 +51,7 @@ Descarga el instalador de tu sistema desde la página **Releases** del repositor
 
 **Actualizar:** desde la 0.8.1, el menú principal avisa cuando hay una versión nueva y el botón
 *Eguneratu / Actualizar* la descarga e instala (en Ubuntu pide la contraseña en una ventana; en
-Windows abre el instalador nuevo). La versión instalada aparece abajo a la derecha del menú.
+Windows, permiso para instalar) y el juego se reinicia solo. La versión instalada aparece abajo a la derecha del menú.
 En Ubuntu, el Centro de aplicaciones no siempre sustituye un `.deb` que ya está instalado; para
 pasar a mano a una versión nueva, en una terminal desde la carpeta de descargas:
 `sudo apt install ./eginbeharraren-deia_…_amd64.deb`.

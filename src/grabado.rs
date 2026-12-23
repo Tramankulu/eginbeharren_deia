@@ -96,6 +96,10 @@ piezas!(
 pub const LEJOS_FUSIL: [&[u8]; 2] = ogg!("lejos_fusil", "lejos_fusil2");
 pub const LEJOS_SUBFUSIL: [&[u8]; 1] = ogg!("lejos_subfusil");
 pub const CULATAZO: [&[u8]; 3] = ogg!("culatazo_0", "culatazo_1", "culatazo_2");
+/// La bala que da en el cuerpo, el quejido del herido y el grito del que cae
+pub const IMPACTO: [&[u8]; 3] = ogg!("impacto_0", "impacto_1", "impacto_2");
+pub const QUEJIDO: [&[u8]; 4] = ogg!("quejido_0", "quejido_1", "quejido_2", "quejido_3");
+pub const GRITO: [&[u8]; 3] = ogg!("grito_0", "grito_1", "grito_2");
 pub const ANDA: [&[u8]; 6] = ogg!("anda_0", "anda_1", "anda_2", "anda_3", "anda_4", "anda_5");
 pub const CORRE: [&[u8]; 6] = ogg!("corre_0", "corre_1", "corre_2", "corre_3", "corre_4", "corre_5");
 pub const JADEO: [&[u8]; 3] = ogg!("jadeo_0", "jadeo_1", "jadeo_2");
@@ -129,7 +133,7 @@ mod tests {
 
     #[test]
     fn todas_las_grabaciones_suenan() {
-        let sueltas = [&LEJOS_FUSIL[..], &LEJOS_SUBFUSIL, &CULATAZO, &ANDA, &CORRE, &JADEO, &DEBIL, &ZOMBI_GIME, &ZOMBI_ATACA, &ZOMBI_MUERE, PIEZAS].concat();
+        let sueltas = [&LEJOS_FUSIL[..], &LEJOS_SUBFUSIL, &CULATAZO, &IMPACTO, &QUEJIDO, &GRITO, &ANDA, &CORRE, &JADEO, &DEBIL, &ZOMBI_GIME, &ZOMBI_ATACA, &ZOMBI_MUERE, PIEZAS].concat();
         for o in TIROS.iter().flat_map(|t| t.1).chain(sueltas) {
             let v = muestras(o);
             assert!((4000..100_000).contains(&v.len()), "{} muestras", v.len());
