@@ -664,10 +664,50 @@ def zoco():
     A.save(f)
 
 
+def tejas():
+    """Tejado de Borgoña: tejas planas esmaltadas en rombos."""
+    f, c = 32, 32
+    a, l = N // f, N // c
+    pal = {"r": (164, 74, 50), "a": (222, 172, 74), "v": (74, 104, 72), "n": (62, 50, 56)}
+    img = np.zeros((N, N, 3), np.float32)
+    for y in range(f):
+        for x in range(c + 1):
+            # Rombos de 16 tejas: contorno negro, filo amarillo, centro verde
+            q = abs((x + (0.5 if y % 2 else 0)) % 16 - 8) + abs(y % 16 - 8)
+            k = "n" if 6.6 <= q < 7.7 else "a" if 5.4 <= q < 6.6 or q < 1.3 else "v" if 2.6 <= q < 3.8 else "r"
+            col = np.array(pal[k]) * (0.9 + 0.2 * rng.random())
+            x0 = x * l - (l // 2 if y % 2 else 0)
+            cv2.rectangle(img, (x0, y * a), (x0 + l - 1, y * a + a - 1), tuple(float(v) for v in col), -1)
+            cv2.rectangle(img, (x0 + 2, y * a + 2), (x0 + l - 4, y * a + 9), tuple(float(min(v * 1.16, 255)) for v in col), -1)
+            cv2.line(img, (x0, y * a + a - 2), (x0 + l, y * a + a - 2), tuple(float(v) for v in TINTA), 3)
+            cv2.line(img, (x0, y * a), (x0, y * a + a), tuple(float(v * 0.45) for v in col), 2)
+    # Las del borde izquierdo son las mismas que asoman por el derecho
+    img[:, : l // 2] = np.where((np.arange(N) // a % 2 == 1)[:, None, None], img[:, N - l // 2 :][:, ::1], img[:, : l // 2])
+    pinceladas(img, 0.06, 50)
+    guardar("tejas", img)
+
+
+def otono():
+    """El atlas, con las hojas de oro, rojo y granate, y la hierba seca."""
+    A = np.array(Image.open(os.path.join(OUT, "atlas.png"))).astype(np.float32)
+    for x0, x1, y0, y1, tonos in (
+        (0, 512, 0, 512, [(92, 58, 26), (156, 92, 30), (210, 138, 44), (240, 188, 84)]),
+        (512, 1024, 0, 512, [(84, 36, 24), (150, 58, 32), (204, 90, 44), (234, 142, 70)]),
+        (1024, 1536, 0, 512, [(70, 24, 28), (122, 36, 36), (170, 56, 44), (214, 100, 62)]),
+        (1040, 1536, 768, 1024, [(96, 86, 42), (134, 120, 56), (172, 154, 78), (206, 188, 108)]),
+    ):
+        z = A[y0:y1, x0:x1]
+        t = np.clip((z[..., :3].mean(-1) - 45) / 100, 0, 1) * (len(tonos) - 1)
+        i = np.clip(t.astype(int), 0, len(tonos) - 2)
+        p = np.array(tonos, np.float32)
+        z[..., :3] = p[i] + (p[i + 1] - p[i]) * (t - i)[..., None]
+    Image.fromarray(A.astype(np.uint8)).save(os.path.join(OUT, "atlas_otono.png"))
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     import sys
-    for f in (silleria, revoco, mamposteria, adoquin, tierra, cesped, pizarra, madera, atlas, campo, cielo, cal, arena, zoco, nieve, ladrillo):
+    for f in (silleria, revoco, mamposteria, adoquin, tierra, cesped, pizarra, madera, atlas, campo, cielo, cal, arena, zoco, nieve, ladrillo, tejas, otono):
         if len(sys.argv) < 2 or f.__name__ in sys.argv[1:]:
             f()
             print(f.__name__)

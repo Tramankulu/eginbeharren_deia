@@ -2,6 +2,7 @@
 //! árboles y suelo. Se construye una vez al arrancar y va a la tarjeta gráfica.
 
 use crate::geo::*;
+use crate::borgona;
 use crate::brecourt;
 use crate::estacion;
 use crate::granja;
@@ -158,6 +159,17 @@ pub fn build(w: &World, skip: &[&str]) -> Vec<(Aabb, Geo)> {
                 g.set(m::ROOF).cylinder(*c + V3::UP * 10.35, *c + V3::UP * 11.7, 2.75, 0.1, 18, WHITE, true);
             }
             Prop::Howitzer(c) => howitzer(&mut g, *c),
+            Prop::Cask { c, r, along_x } => cask(&mut g, *c, *r, *along_x),
+            Prop::Vines(b) => vines(&mut g, b, &mut rng),
+            Prop::Hut(c) => {
+                g.set(m::STONE).cylinder(*c, *c + V3::UP * 3.2, 2.25, 2.1, 20, WHITE, false);
+                // Cubierta de lajas, en anillos
+                for k in 0..6 {
+                    let (a, b) = (k as f32 / 6.0, (k + 1) as f32 / 6.0);
+                    g.cylinder(*c + V3::UP * (3.15 + 1.9 * a), *c + V3::UP * (3.15 + 1.9 * b), 2.45 * (1.0 - a * a) + 0.15, 2.3 * (1.0 - b * b) + 0.1, 20, shade(WHITE, 0.82 + 0.03 * k as f32), true);
+                }
+                g.set(m::CARD).card(*c + v3(0.0, 1.02, -2.24), V3::X * 0.55, V3::UP * 1.02, -V3::Z, DOOR, WHITE);
+            }
             Prop::Pump(p) => {
                 let iron = [0.20, 0.30, 0.27, 1.0];
                 g.set(m::METAL).cylinder(*p, *p + V3::UP * 1.25, 0.15, 0.12, 12, iron, true);
@@ -216,6 +228,16 @@ fn side_of(n: V3) -> V3 {
 fn ground_mix(w: &World, x: f32, z: f32) -> (f32, f32) {
     if w.map_id == FARM {
         return farm_mix(w, x, z);
+    }
+    if w.map_id == BURGUNDY {
+        // Empedrado en el pueblo; tierra al pie de las cepas y hierba entre ellas
+        let n = noise2(x * 0.25 + 5.0, z * 0.25) - 0.5;
+        let [x0, x1, z0, z1] = borgona::SQUARE;
+        let town = (x - x0).min(x1 - x).min(z - z0).min(z1 - z).max(3.4 - x.abs()) * 0.5 + 0.6 + 1.6 * n;
+        let vine = w.props.iter().map(|p| if let Prop::Vines(b) = p { (b.min.x - x).max(x - b.max.x).max(b.min.z - z).max(z - b.max.z) } else { f32::MAX }).fold(f32::MAX, f32::min);
+        let indoors = w.props.iter().any(|p| matches!(p, Prop::House(h) if x > h.x0 && x < h.x1 && z > h.z0 && z < h.z1));
+        let grass = if indoors { 0.0 } else { (1.0 - town.max((0.9 + n - vine) * 1.4)).clamp(0.0, 1.0) };
+        return (if indoors { 0.0 } else { town.clamp(0.0, 1.0) * (1.0 - grass) }, grass);
     }
     if w.map_id == BRECOURT {
         // Prado, con la tierra removida al borde de las trincheras
@@ -371,7 +393,7 @@ fn ground(g: &mut Geo, w: &World) {
     g.set(m::GROUND);
     let id = 0.42;
     let half = 76i32;
-    if matches!(w.map_id, TUNIS | STATION | BRECOURT) {
+    if matches!(w.map_id, TUNIS | STATION | BRECOURT | BURGUNDY) {
         dug_ground(g, w, half);
         return;
     }
@@ -426,6 +448,74 @@ fn dug_ground(g: &mut Geo, w: &World, half: i32) {
     for p in &w.pits {
         sheet(p.min.x as i32, p.max.x as i32, p.min.z as i32, p.max.z as i32, p.min.y);
     }
+}
+
+/// Tonel tumbado: duelas abombadas, aros de hierro y tapas.
+fn cask(g: &mut Geo, c: V3, r: f32, along_x: bool) {
+    let d = if along_x { V3::X } else { V3::Z };
+    let o = c + V3::UP * (r * 0.98);
+    let l = r * 1.15;
+    let oak = shade([0.84, 0.64, 0.46, 1.0], 0.88 + 0.24 * hash3(c));
+    let id = g.id;
+    let radius = |t: f32| r * (0.98 - 0.17 * t * t);
+    g.set(m::WOOD);
+    for k in 0..6 {
+        let (a, b) = (k as f32 / 3.0 - 1.0, (k + 1) as f32 / 3.0 - 1.0);
+        g.id = id;
+        g.auto = false;
+        g.cylinder(o + d * (a * l), o + d * (b * l), radius(a), radius(b), 20, oak, false);
+    }
+    g.auto = true;
+    for s in [-1.0f32, 1.0] {
+        g.cylinder(o + d * (s * l * 0.96), o + d * (s * l * 0.93), radius(1.0) * 0.96, radius(1.0) * 0.96, 20, shade(oak, 0.78), true);
+    }
+    g.set(m::METAL);
+    for t in [-0.93f32, -0.45, 0.45, 0.93] {
+        g.cylinder(o + d * ((t - 0.05) * l), o + d * ((t + 0.05) * l), radius(t) + 0.015, radius(t) + 0.015, 20, [0.27, 0.26, 0.28, 1.0], false);
+    }
+    // Calzos
+    let side = V3::UP.cross(d);
+    for t in [-0.6f32, 0.6] {
+        for s in [-1.0f32, 1.0] {
+            g.set(m::WOOD).obox(c + d * (t * l) + side * (s * r * 0.62) + V3::UP * 0.07, [d, V3::UP, side], [0.09, 0.09, 0.16], [0.6, 0.5, 0.42, 1.0]);
+        }
+    }
+}
+
+/// Cepas en espaldera: postes, sarmientos y pámpanos de otoño.
+fn vines(g: &mut Geo, b: &Aabb, rng: &mut Rng) {
+    let s = b.size();
+    let (along, len) = if s.x > s.z { (V3::X, s.x) } else { (V3::Z, s.z) };
+    let side = V3::UP.cross(along);
+    let a = v3(b.center().x, 0.0, b.center().z) - along * (len * 0.5);
+    let n = (len / 2.6).round().max(1.0) as usize;
+    for k in 0..=n {
+        let p = a + along * (len * k as f32 / n as f32);
+        g.set(m::WOOD).obox(p + V3::UP * 0.8, IDENT, [0.045, 0.8, 0.045], [0.74, 0.66, 0.58, 1.0]);
+    }
+    // Relleno oscuro: por entre las hojas no se ve, igual que no se dispara
+    g.set(m::LEAVES).aabb(&Aabb::new(b.min + v3(0.16, 0.0, 0.16), b.max - v3(0.16, 0.22, 0.16)), [0.34, 0.16, 0.10, 1.0]);
+    let id = g.id;
+    for k in 0..(len / 1.3) as usize {
+        let p = a + along * ((k as f32 + 0.5) * 1.3 + rng.range(-0.15, 0.15));
+        g.id = id;
+        g.auto = false;
+        g.set(m::WOOD).cylinder(p, p + v3(rng.range(-0.1, 0.1), 0.55, rng.range(-0.1, 0.1)), 0.06, 0.035, 6, [0.46, 0.36, 0.30, 1.0], false);
+    }
+    g.set(m::CARD);
+    for k in 0..(len * 3.4) as usize {
+        let q = a + along * ((k as f32 + rng.f()) / 3.4);
+        g.id = (id + ((k / 5) as f32) * 0.17).fract();
+        for sg in [-1.0f32, 1.0] {
+            let nn = (side * sg + V3::UP * rng.range(0.1, 0.6)).norm();
+            let e = V3::UP.cross(nn).norm();
+            let r = rng.range(0.34, 0.5);
+            let y = rng.range(0.4, 1.2);
+            let l = 0.8 + 0.25 * y / 1.2;
+            g.card(q + side * (sg * rng.range(0.14, 0.3)) + V3::UP * y, e * r, nn.cross(e) * r, nn, [IVY, LEAF[1], LEAF[0]][rng.index(5).min(2) % 3], [l, l, l, 1.0]);
+        }
+    }
+    g.auto = true;
 }
 
 /// Obús de 105 en su pozo: ruedas, escudo, tubo con freno de boca y mástiles abiertos.
@@ -773,6 +863,8 @@ fn blocks(g: &mut Geo, w: &World) {
         }
         let col = match b.mat {
             Mat::Wood => shade(col, 0.82 + 0.3 * hash3(b.b.min)),
+            // El techo de la bodega es el empedrado de la plaza
+            Mat::Ground if w.map_id == BURGUNDY => [1.0, 0.0, 1.0, 1.0],
             Mat::Plaster => w.props.iter().find_map(|p| matches!(p, Prop::House(h) if h.x0 <= b.b.min.x + 0.01 && h.x1 >= b.b.max.x - 0.01 && h.z0 <= b.b.min.z + 0.01 && h.z1 >= b.b.max.z - 0.01).then(|| if let Prop::House(h) = p { house_tint(h) } else { col })).unwrap_or(col),
             _ => col,
         };
@@ -1277,7 +1369,7 @@ fn weeds(g: &mut Geo, w: &World, rng: &mut Rng) {
     if matches!(w.map_id, TUNIS | STATION) {
         return;
     }
-    let grassy = matches!(w.map_id, FARM | MERE | BRECOURT);
+    let grassy = matches!(w.map_id, FARM | MERE | BRECOURT | BURGUNDY);
     let mut n = 0;
     for _ in 0..9000 {
         let p = v3(rng.range(-62.0, 62.0), 0.0, rng.range(-62.0, 62.0));
@@ -1348,7 +1440,7 @@ fn distance(g: &mut Geo, w: &World, rng: &mut Rng) {
         desert(g, rng);
         return;
     }
-    let farm = matches!(w.map_id, FARM | MERE | BRECOURT);
+    let farm = matches!(w.map_id, FARM | MERE | BRECOURT | BURGUNDY);
     g.set(m::GROUND);
     g.id = 0.42;
     // En la granja se ve el horizonte desde el pajar
@@ -1363,7 +1455,7 @@ fn distance(g: &mut Geo, w: &World, rng: &mut Rng) {
             let d = rng.range(92.0, 250.0);
             let (c, l) = (v3(a.cos() * d, 0.0, a.sin() * d), rng.range(14.0, 40.0));
             let e = if rng.chance(0.5) { v3(l, 0.0, 1.2) } else { v3(1.2, 0.0, l) };
-            g.set(m::LEAVES).aabb(&Aabb::new(c - e, c + e + V3::UP * rng.range(3.0, 5.0)), shade([0.36, 0.44, 0.22, 1.0], rng.range(0.85, 1.1)));
+            g.set(m::LEAVES).aabb(&Aabb::new(c - e, c + e + V3::UP * rng.range(3.0, 5.0)), shade(if w.map_id == BURGUNDY { [0.60, 0.34, 0.18, 1.0] } else { [0.36, 0.44, 0.22, 1.0] }, rng.range(0.85, 1.1)));
         }
         tower(g, &Aabb::new(v3(-64.0, 0.0, 196.0), v3(-56.8, 25.0, 203.2)), 41.0);
     }

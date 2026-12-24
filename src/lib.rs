@@ -2,6 +2,7 @@
 //! (`main.rs`) y el servidor dedicado (`bin/eginbeharraren-deia-server.rs`).
 
 pub mod armas;
+pub mod borgona;
 pub mod bots;
 pub mod brecourt;
 pub mod client;

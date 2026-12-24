@@ -4,9 +4,10 @@ Shooter **multijugador en línea** de la Segunda Guerra Mundial, escrito en Rust
 los clásicos de 2005. Aliados contra Eje en Normandía, Túnez y Stalingrado.
 
 - **Windows y Ubuntu**, con instaladores de doble clic.
-- **Seis mapas**: Carentan, de calles y casas; la granja, de campos abiertos entre setos; Túnez, de
+- **Siete mapas**: Carentan, de calles y casas; la granja, de campos abiertos entre setos; Túnez, de
   callejones y azoteas; Sainte-Mère-Église, con la plaza y su iglesia al amanecer; la estación de
-  Stalingrado, nevada y llena de vagones; y la batería de Brécourt, de trincheras y cañones. Quien aloja puede jugar en uno suyo hecho en Blender: el juego se lo manda a los demás.
+  Stalingrado, nevada y llena de vagones; la batería de Brécourt, de trincheras y cañones; y un
+  pueblo de Borgoña, con viñas y bodega. Quien aloja puede jugar en uno suyo hecho en Blender: el juego se lo manda a los demás.
 - **Seis modos**: Todos contra todos, Por equipos, Buscar y destruir, Captura la bandera, Cuartel General y Zombis.
 - **Como en los viejos tiempos**: cualquiera crea partida desde el menú o lanza un servidor
   dedicado; los demás entran con un código o la ven aparecer sola en la red local.
@@ -54,12 +55,17 @@ En la **batería de Brécourt** una trinchera en zigzag cruza el mapa de lado a 
 Dentro se pelea a un metro; fuera, a través de los prados. De pie asoma la cabeza y en cuclillas no se ve
 a nadie. Al norte está la casa solariega; al sur, una granja bombardeada. El plano es nuestro.
 
+![Borgoña](docs/capturas/borgona.jpg)
+
+**Borgoña** es otoño: una plaza con mercado de madera, casas con tejados de rombos esmaltados y, debajo,
+una bodega con cuatro salidas. A los lados, viñas por las que se rodea agachado. El pueblo es inventado.
+
 Los soldados salen de las láminas dibujadas de `tools/laminas/`: `tools/laminas.py` mide en ellas la
 silueta (de frente, de perfil y de espaldas), le da volumen y la viste con el propio dibujo, y
 `tools/figuras.py` añade cabeza, casco y manos y lo junta todo. Las armas y las manos en primera persona
 son volúmenes hechos con código (`tools/arsenal.py`, `tools/manos.py`; se exportan con `tools/exporta.py`). No hay modelos de terceros:
 `tools/texturas.py` pinta las texturas y el cielo
-y `src/pueblo.rs` levanta el mapa (`src/world.rs`, `src/granja.rs`, `src/tunez.rs`, `src/sainte_mere.rs`, `src/estacion.rs`, `src/brecourt.rs`). La tinta se puede quitar en
+y `src/pueblo.rs` levanta el mapa (`src/world.rs`, `src/granja.rs`, `src/tunez.rs`, `src/sainte_mere.rs`, `src/estacion.rs`, `src/brecourt.rs`, `src/borgona.rs`). La tinta se puede quitar en
 *Ajustes › Contorno de tinta*. Si el equipo va por debajo de 40 imágenes por segundo, el
 juego baja solo la calidad de la imagen.
 
@@ -80,6 +86,7 @@ sigue dibujando como siempre. Qué hay que encargar o comprar y cómo prepararlo
 | ![En primera persona](docs/capturas/primera-persona.jpg) | ![Recargando el Garand](docs/capturas/recarga.jpg) |
 | ![Apuntando](docs/capturas/apuntando.jpg) | ![Soldados de tres ejércitos](docs/capturas/soldados.jpg) |
 | ![De rodillas, tumbados y de pie](docs/capturas/posturas.jpg) | ![Elegir equipo](docs/capturas/equipamiento.jpg) |
+| ![El mercado](docs/capturas/mercado.jpg) | ![La bodega](docs/capturas/bodega.jpg) |
 | ![En la trinchera](docs/capturas/trinchera.jpg) | ![Un obús en su pozo](docs/capturas/obus.jpg) |
 | ![Sobre los trenes](docs/capturas/pasarela.jpg) | ![El vestíbulo](docs/capturas/vestibulo.jpg) |
 | ![La plaza](docs/capturas/plaza.jpg) | ![La iglesia desde la plaza](docs/capturas/iglesia-plaza.jpg) |
@@ -133,7 +140,7 @@ eginbeharraren-deia-server --nombre "Mi servidor" --max 20 --modos tdm,hq,sd,ctf
 | `--nombre` | Nombre que ven los jugadores |
 | `--puerto` | Puerto UDP (por defecto 28960) |
 | `--max` | Jugadores máximos (2–20) |
-| `--mapas` | Rotación: `carentan`, `granja`, `tunez`, `sainte-mere`, `stalingrado`, `brecourt` |
+| `--mapas` | Rotación: `carentan`, `granja`, `tunez`, `sainte-mere`, `stalingrado`, `brecourt`, `borgona` |
 | `--modos` | Rotación: `dm`, `tdm`, `sd`, `ctf`, `hq`, `zombis` |
 | `--limite` | Límite de puntuación (sustituye al del modo) |
 | `--tiempo` | Límite de tiempo en minutos |

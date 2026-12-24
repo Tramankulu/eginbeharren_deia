@@ -4,7 +4,7 @@
 use deia::geo::{sun_dir, Geo};
 use deia::math::*;
 use deia::shader;
-use deia::world::{Aabb, BRECOURT, MERE, STATION, TUNIS};
+use deia::world::{Aabb, BRECOURT, BURGUNDY, MERE, STATION, TUNIS};
 use macroquad::miniquad::*;
 use macroquad::prelude::{get_internal_gl, Mat4, Texture2D, Vec3};
 
@@ -16,7 +16,7 @@ pub const SOLDIER: &str = "Soldier";
 pub const WEAPON: &str = "Weapon";
 /// Las que usa lo que se mueve (macroquad admite pocas por material)
 pub const DYNAMIC: [usize; 6] = [0, 4, 7, 8, 9, 10];
-const FILES: [&[u8]; 16] = [
+const FILES: [&[u8]; 18] = [
     include_bytes!("../assets/texturas/silleria.jpg"),
     include_bytes!("../assets/texturas/revoco.jpg"),
     include_bytes!("../assets/texturas/mamposteria.jpg"),
@@ -31,6 +31,8 @@ const FILES: [&[u8]; 16] = [
     include_bytes!("../assets/texturas/arena.jpg"),
     include_bytes!("../assets/texturas/nieve.jpg"),
     include_bytes!("../assets/texturas/ladrillo.jpg"),
+    include_bytes!("../assets/texturas/tejas.jpg"),
+    include_bytes!("../assets/texturas/atlas_otono.png"),
     include_bytes!("../assets/texturas/soldados.jpg"),
     include_bytes!("../assets/texturas/materiales.png"),
 ];
@@ -71,6 +73,9 @@ pub struct Town {
     /// Nieve por hierba y ladrillo por mampostería, en Stalingrado
     snow: Texture2D,
     brick: Texture2D,
+    /// Tejas esmaltadas y hojas de otoño, en Borgoña
+    roof: Texture2D,
+    autumn: Texture2D,
     /// Luz: (amanecer, invierno, nieve posada)
     pub mood: Vec3,
     pub soldier: Texture2D,
@@ -134,6 +139,8 @@ impl Town {
         let mut textures = load_textures(ctx);
         let weapon = textures.pop().expect("falta la textura de las armas");
         let soldier = textures.pop().expect("falta la textura de los soldados");
+        let autumn = textures.pop().expect("falta el atlas de otoño");
+        let tiles_tex = textures.pop().expect("faltan las tejas");
         let brick = textures.pop().expect("falta el ladrillo");
         let snow = textures.pop().expect("falta la nieve");
         let desert: [Texture2D; 2] = textures.split_off(textures.len() - 2).try_into().expect("faltan las texturas del desierto");
@@ -174,7 +181,7 @@ impl Town {
         let zbuf = ctx.new_render_texture(tp(TextureFormat::Depth));
         let shadow_pass = ctx.new_render_pass(color, Some(zbuf));
         textures.push(Texture2D::from_miniquad_texture(color));
-        let mut town = Town { pipeline: main, depth, shadow_pass, tiles: Vec::new(), textures, desert, snow, brick, mood: Vec3::ZERO, soldier, weapon, sun_proj };
+        let mut town = Town { pipeline: main, depth, shadow_pass, tiles: Vec::new(), textures, desert, snow, brick, roof: tiles_tex, autumn, mood: Vec3::ZERO, soldier, weapon, sun_proj };
         town.rebuild(geos, map_id);
         town
     }
@@ -217,6 +224,10 @@ impl Town {
             for (k, t) in [(1, lime), (4, sand), (5, sand)] {
                 images[k] = t.raw_miniquad_id();
             }
+        }
+        if map_id == BURGUNDY {
+            images[6] = self.roof.raw_miniquad_id();
+            images[8] = self.autumn.raw_miniquad_id();
         }
         if map_id == STATION {
             images[2] = self.brick.raw_miniquad_id();

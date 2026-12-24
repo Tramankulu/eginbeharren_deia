@@ -1,6 +1,6 @@
 //! Los mapas (Carentan, aquí; la granja, en `granja.rs`; Túnez, en `tunez.rs`;
 //! Sainte-Mère-Église, en `sainte_mere.rs`; Stalingrado, en `estacion.rs`;
-//! Brécourt, en `brecourt.rs`), hechos de cajas alineadas a los ejes,
+//! Brécourt, en `brecourt.rs`; Borgoña, en `borgona.rs`), hechos de cajas alineadas a los ejes,
 //! con colisiones, trazado de rayos y línea de visión.
 
 use crate::math::*;
@@ -195,6 +195,12 @@ pub enum Prop {
     WaterTower(V3),
     /// Obús de campaña, con el tubo hacia -Z
     Howitzer(V3),
+    /// Tonel tumbado
+    Cask { c: V3, r: f32, along_x: bool },
+    /// Hilera de cepas emparradas
+    Vines(Aabb),
+    /// Cabaña redonda de piedra
+    Hut(V3),
     /// Bomba de agua de hierro
     Pump(V3),
     /// Vidriera: rectángulo de `a` a `b` en el plano del muro, mirando a `n`.
@@ -1261,12 +1267,13 @@ impl World {
 
 /// Mapas del juego; su número es el `map_id`. Los escenarios de Blender llevan
 /// como número la huella del archivo.
-pub const MAPS: [&str; 6] = ["Carentan", "La granja", "Túnez", "Sainte-Mère-Église", "Estación de Stalingrado", "Batería de Brécourt"];
+pub const MAPS: [&str; 7] = ["Carentan", "La granja", "Túnez", "Sainte-Mère-Église", "Estación de Stalingrado", "Batería de Brécourt", "Borgoña"];
 pub const FARM: u32 = 1;
 pub const TUNIS: u32 = 2;
 pub const MERE: u32 = 3;
 pub const STATION: u32 = 4;
 pub const BRECOURT: u32 = 5;
+pub const BURGUNDY: u32 = 6;
 
 pub fn builtin(map_id: u32) -> bool {
     (map_id as usize) < MAPS.len()
@@ -1298,6 +1305,7 @@ impl World {
             MERE => World::sainte_mere(),
             STATION => World::station(),
             BRECOURT => World::brecourt(),
+            BURGUNDY => World::burgundy(),
             _ => World::village(),
         }
     }

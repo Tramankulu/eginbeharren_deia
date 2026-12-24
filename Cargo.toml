@@ -1,6 +1,6 @@
 [package]
 name = "eginbeharraren-deia"
-version = "0.24.0"
+version = "0.25.0"
 edition = "2021"
 description = "Shooter multijugador en línea de la Segunda Guerra Mundial"
 license = "PolyForm-Noncommercial-1.0.0"

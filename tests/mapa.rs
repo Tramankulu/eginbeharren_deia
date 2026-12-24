@@ -26,7 +26,7 @@ fn walk(w: &World, a: V3, b: V3, secs: f32) -> V3 {
 
 #[test]
 fn se_sube_al_primer_piso_sin_saltar() {
-    for (w, floors) in [(World::village(), 6), (World::farm(), 4), (World::tunis(), 20), (World::sainte_mere(), 8), (World::station(), 14), (World::brecourt(), 6)] {
+    for (w, floors) in [(World::village(), 6), (World::farm(), 4), (World::tunis(), 20), (World::sainte_mere(), 8), (World::station(), 14), (World::brecourt(), 6), (World::burgundy(), 8)] {
         let up: Vec<V3> = w.waypoints.iter().copied().filter(|p| p.y > 2.5).collect();
         assert!(up.len() >= floors, "faltan puntos en los primeros pisos: {}", up.len());
         let start = w.allied_spawns[6];
@@ -52,7 +52,7 @@ fn se_sale_del_canal_andando() {
 
 #[test]
 fn todas_las_salidas_llegan_a_los_objetivos() {
-    for w in [World::village(), World::farm(), World::tunis(), World::sainte_mere(), World::station(), World::brecourt()] {
+    for w in [World::village(), World::farm(), World::tunis(), World::sainte_mere(), World::station(), World::brecourt(), World::burgundy()] {
         for s in w.allied_spawns.iter().chain(&w.axis_spawns) {
             assert!(w.body_free(*s, 0.4, 1.8), "salida tapada: {s:?}");
             for goal in w.bomb_sites.into_iter().chain(w.flag_bases) {
@@ -177,6 +177,15 @@ fn la_trinchera_se_recorre_y_cubre() {
 /// De la calle se baja al patio excavado y se sale por el otro túnel.
 #[test]
 fn se_cruza_por_los_tuneles() {
+    // La bodega de Borgoña, además, da a la plaza por dos escaleras
+    let w = World::burgundy();
+    let cellar = v3(4.0, deia::tunez::DEN_Y, 0.0);
+    for out in [v3(-8.5, 0.0, -26.5), v3(8.5, 0.0, 26.5), v3(13.5, 0.0, 8.5), v3(-13.5, 0.0, -8.5)] {
+        for (a, b) in [(out, cellar), (cellar, out)] {
+            let end = walk(&w, a, b, 60.0);
+            assert!(end.dist(b) < 1.0, "de {a:?} a {b:?} se queda en {end:?}");
+        }
+    }
     let w = World::tunis();
     let (south, den, north) = (v3(-6.5, 0.0, -27.5), v3(0.0, deia::tunez::DEN_Y, 0.0), v3(6.5, 0.0, 27.5));
     for (a, b) in [(south, den), (den, north), (north, den), (den, south)] {
