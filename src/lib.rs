@@ -12,6 +12,7 @@ pub mod figura;
 pub mod geo;
 pub mod granja;
 pub mod grabado;
+pub mod lago;
 pub mod lang;
 pub mod mapas;
 pub mod math;

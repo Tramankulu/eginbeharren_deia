@@ -1487,6 +1487,11 @@ impl App {
             let eye = v3(-3.5 + 0.8 * t.sin(), 3.0 + 0.25 * (t * 0.7).cos(), -36.0 + 1.5 * (t * 0.5).sin());
             return Cam { eye, fwd: (v3(0.5 + 1.5 * (t * 0.6).sin(), 4.6, 4.0) - eye).norm(), up: V3::UP, fov: 62.0 };
         }
+        if self.world.map_id == deia::world::LAKE {
+            // En la orilla, con la isla y los pisos detrás
+            let eye = v3(-24.0 + 0.8 * t.sin(), 1.9 + 0.15 * (t * 0.7).cos(), -15.5 + 0.6 * (t * 0.5).sin());
+            return Cam { eye, fwd: (v3(4.0 + 1.2 * (t * 0.6).sin(), 4.0, 12.0) - eye).norm(), up: V3::UP, fov: 66.0 };
+        }
         if self.world.map_id == deia::world::BURGUNDY {
             // En la plaza, con el mercado y los tejados de colores
             let eye = v3(-13.0 + 0.6 * t.sin(), 2.0 + 0.15 * (t * 0.7).cos(), -15.0 + 0.6 * (t * 0.5).sin());
@@ -3550,13 +3555,13 @@ impl App {
         unsafe {
             get_internal_gl().quad_gl.scissor(Some(((x0 * dpi) as i32, (y0 * dpi) as i32, (size * dpi) as i32, (size * dpi) as i32)));
         }
-        // Trincheras, patios excavados y canal, en oscuro
+        // Trincheras, patios excavados y canal, en oscuro; el lago, azul
+        let bottom = if self.world.map_id == deia::world::LAKE { Color::new(0.34, 0.52, 0.62, 0.9) } else { Color::new(0.10, 0.09, 0.07, 0.75) };
         for q in &self.world.pits {
             let (lo, hi) = (q.min - center, q.max - center);
             let p = [raw(v3(lo.x, 0.0, lo.z)), raw(v3(hi.x, 0.0, lo.z)), raw(v3(hi.x, 0.0, hi.z)), raw(v3(lo.x, 0.0, hi.z))];
-            let col = Color::new(0.10, 0.09, 0.07, 0.75);
-            draw_triangle(p[0], p[1], p[2], col);
-            draw_triangle(p[0], p[2], p[3], col);
+            draw_triangle(p[0], p[1], p[2], bottom);
+            draw_triangle(p[0], p[2], p[3], bottom);
         }
         for b in &self.world.blocks {
             if b.b.max.y < 1.0 || b.b.center().dist_flat(center) > 70.0 {
@@ -4195,6 +4200,17 @@ impl App {
                     ([-37.0, 5.0, -50.0], [-15.0, 3.6, -38.0], 70.0),
                     ([-4.5, -1.35, -5.6], [4.0, -1.0, 6.0], 78.0),
                     ([-1.5, 1.75, -25.0], [-14.0, 3.6, 6.0], 72.0),
+                ]
+            } else if self.world.map_id == deia::world::LAKE {
+                [
+                    ([-22.0, 1.75, -16.5], [6.0, 3.4, 10.0], 74.0),
+                    ([-38.0, 1.75, 9.0], [-56.0, 1.6, -4.0], 76.0),
+                    ([-44.0, 24.0, -54.0], [4.0, 0.0, 4.0], 74.0),
+                    ([38.0, 1.75, 11.0], [53.0, 1.6, -4.0], 76.0),
+                    ([-9.0, 1.05, 9.0], [2.0, 1.2, -4.0], 76.0),
+                    ([-3.0, 1.75, -24.0], [-30.0, 4.6, -33.0], 74.0),
+                    ([28.0, 4.95, -36.0], [6.0, 0.0, 4.0], 74.0),
+                    ([-22.0, 1.75, -16.5], [6.0, 3.4, 10.0], 74.0),
                 ]
             } else if self.world.map_id == deia::world::BURGUNDY {
                 [

@@ -26,7 +26,7 @@ fn walk(w: &World, a: V3, b: V3, secs: f32) -> V3 {
 
 #[test]
 fn se_sube_al_primer_piso_sin_saltar() {
-    for (w, floors) in [(World::village(), 6), (World::farm(), 4), (World::tunis(), 20), (World::sainte_mere(), 8), (World::station(), 14), (World::brecourt(), 6), (World::burgundy(), 8)] {
+    for (w, floors) in [(World::village(), 6), (World::farm(), 4), (World::tunis(), 20), (World::sainte_mere(), 8), (World::station(), 14), (World::brecourt(), 6), (World::burgundy(), 8), (World::lake(), 8)] {
         let up: Vec<V3> = w.waypoints.iter().copied().filter(|p| p.y > 2.5).collect();
         assert!(up.len() >= floors, "faltan puntos en los primeros pisos: {}", up.len());
         let start = w.allied_spawns[6];
@@ -52,7 +52,7 @@ fn se_sale_del_canal_andando() {
 
 #[test]
 fn todas_las_salidas_llegan_a_los_objetivos() {
-    for w in [World::village(), World::farm(), World::tunis(), World::sainte_mere(), World::station(), World::brecourt(), World::burgundy()] {
+    for w in [World::village(), World::farm(), World::tunis(), World::sainte_mere(), World::station(), World::brecourt(), World::burgundy(), World::lake()] {
         for s in w.allied_spawns.iter().chain(&w.axis_spawns) {
             assert!(w.body_free(*s, 0.4, 1.8), "salida tapada: {s:?}");
             for goal in w.bomb_sites.into_iter().chain(w.flag_bases) {
@@ -192,4 +192,20 @@ fn se_cruza_por_los_tuneles() {
         let end = walk(&w, a, b, 60.0);
         assert!(end.dist(b) < 1.0, "de {a:?} a {b:?} se queda en {end:?}");
     }
+}
+
+/// El lago se cruza andando por cualquier orilla, se sube a la isla y se sale.
+#[test]
+fn se_vadea_el_lago() {
+    let w = World::lake();
+    let isle = v3(-2.6, 0.0, 1.2);
+    for out in [v3(0.0, 0.0, -17.0), v3(0.0, 0.0, 17.0), v3(-29.0, 0.0, -3.0), v3(29.0, 0.0, 3.0), v3(16.0, 0.0, -14.0), v3(-16.0, 0.0, 14.0)] {
+        for (a, b) in [(out, isle), (isle, out)] {
+            let end = walk(&w, a, b, 60.0);
+            assert!(end.dist(b) < 1.0, "de {a:?} a {b:?} se queda en {end:?}");
+        }
+    }
+    let wet = v3(-9.0, deia::lago::BED, 0.0);
+    assert_eq!(w.floor_at(wet), deia::lago::BED);
+    assert!(PRONE_EYE + deia::lago::BED > deia::lago::WATER, "tumbado, los ojos quedan bajo el agua");
 }

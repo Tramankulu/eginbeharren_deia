@@ -604,6 +604,12 @@ def ladrillo():
     guardar("ladrillo", img)
 
 
+def ladrillo_fino():
+    """El mismo ladrillo a la mitad de tamaño, para los bloques de pisos."""
+    v = cv2.resize(np.array(Image.open(os.path.join(OUT, "ladrillo.jpg"))), (N // 2, N // 2), interpolation=cv2.INTER_AREA)
+    guardar("ladrillo_fino", np.tile(v, (2, 2, 1)))
+
+
 def zoco():
     """Puerta, celosía, alfombra y hoja de palmera, en los huecos del atlas."""
     r = np.random.default_rng(43)
@@ -704,10 +710,113 @@ def otono():
     Image.fromarray(A.astype(np.uint8)).save(os.path.join(OUT, "atlas_otono.png"))
 
 
+def teja():
+    """Tejado de teja curva, con su liquen."""
+    f, c = 16, 16
+    a, l = N // f, N // c
+    img = np.zeros((N, N, 3), np.float32)
+    pal = np.array([[186, 98, 64], [172, 84, 56], [200, 116, 76], [160, 78, 56], [208, 132, 92]], np.float32)
+    x = np.arange(l) / l
+    # Media caña: canal en sombra y cobija a la luz
+    onda = 0.62 + 0.5 * np.sin(np.pi * np.clip(x * 1.5, 0, 1)) ** 0.7
+    for i in range(f):
+        for j in range(c):
+            col = pal[rng.integers(0, 5)] * rng.uniform(0.92, 1.06)
+            z = img[i * a : (i + 1) * a, j * l : (j + 1) * l]
+            z[:] = col * onda[None, :, None]
+            z[-6:] *= 0.5
+            z[:8] *= 1.1
+            z[:, int(l * 0.67) : int(l * 0.67) + 3] = TINTA
+    pinceladas(img, 0.07, 50)
+    capa(img, (150, 146, 92), 0.45 * suave(1.2, 1.35, ruido(36, beta=2.6)))
+    guardar("teja", img)
+
+
+def euskal():
+    """El atlas con los rótulos, carteles y portales de Barañáin y Pamplona."""
+    A = Image.open(os.path.join(OUT, "atlas.png")).copy()
+    fuente = lambda n, t: ImageFont.truetype(os.path.join(RAIZ, "assets/fonts", n), t)
+    tinta = (44, 34, 32, 255)
+    r = Image.new("RGBA", (512, 192), (0, 0, 0, 0))
+    d = ImageDraw.Draw(r)
+    d.rounded_rectangle((3, 3, 508, 188), 16, fill=(236, 232, 218, 255), outline=tinta, width=5)
+    d.rounded_rectangle((15, 15, 496, 176), 10, outline=(46, 96, 70, 255), width=5)
+    for t, y, k in (("BARAÑAIN", 22, 78), ("LAKUA", 108, 50)):
+        f = fuente("Outfit-Bold.ttf", k)
+        d.text(((512 - d.textlength(t, font=f)) / 2, y), t, font=f, fill=(40, 58, 52, 255))
+    A.paste(r, (0, 512))
+    for k, (t, fondo, letra) in enumerate((("OKINDEGIA", (134, 62, 48), (240, 220, 180)), ("TABERNA", (44, 84, 62), (240, 222, 176)), ("LIBURU-DENDA", (50, 74, 112), (244, 228, 190)))):
+        s = Image.new("RGBA", (512, 100), fondo + (255,))
+        d = ImageDraw.Draw(s)
+        f = fuente("Lora-Bold.ttf", 56)
+        d.text(((512 - d.textlength(t, font=f)) / 2, 12), t, font=f, fill=letra + (255,))
+        d.rectangle((0, 0, 511, 99), outline=tinta, width=5)
+        d.rectangle((11, 11, 500, 88), outline=letra + (255,), width=2)
+        A.paste(s, (0, 712 + k * 104))
+    for k, (t, fondo) in enumerate((("IRUÑA|SAN FERMIN|UZTAILAK 7", (238, 232, 216)), ("PILOTA|PARTIDA|IGANDEAN", (70, 118, 92)))):
+        c = Image.new("RGBA", (240, 320), (232, 214, 178, 255))
+        d = ImageDraw.Draw(c)
+        d.rectangle((14, 14, 225, 200), fill=fondo + (255,))
+        if k == 0:
+            # Pañuelo rojo anudado
+            d.polygon([(40, 62), (200, 62), (120, 176)], fill=(196, 40, 40, 255), outline=tinta)
+            d.polygon([(28, 46), (212, 46), (200, 74), (40, 74)], fill=(214, 52, 48, 255), outline=tinta)
+            d.ellipse((104, 44, 136, 78), fill=(170, 30, 34, 255), outline=tinta, width=3)
+        else:
+            # Frontón y pelota
+            d.rectangle((14, 120, 225, 200), fill=(206, 186, 146, 255))
+            d.line((14, 120, 225, 120), fill=tinta, width=4)
+            d.line((150, 120, 190, 200), fill=(236, 232, 218, 255), width=5)
+            d.ellipse((74, 54, 122, 102), fill=(240, 234, 214, 255), outline=tinta, width=4)
+            d.arc((66, 40, 122, 96), 300, 70, fill=tinta, width=3)
+        for q, linea in enumerate(t.split("|")):
+            f = fuente("Outfit-Bold.ttf", 32)
+            d.text(((240 - d.textlength(linea, font=f)) / 2, 204 + q * 34), linea, font=f, fill=(60, 48, 46, 255))
+        d.rectangle((0, 0, 239, 319), outline=(60, 48, 44, 255), width=4)
+        A.paste(c, (540 + k * 256, 540))
+    # Portal de sillería con arco de medio punto
+    p = Image.new("RGBA", (128, 248), (214, 192, 158, 255))
+    d = ImageDraw.Draw(p)
+    for y in range(64, 248, 26):
+        for x0, x1 in ((0, 17), (110, 127)):
+            d.rectangle((x0, y, x1, y + 26), outline=tinta, width=2)
+    for k in range(9):
+        t = np.pi * k / 8
+        d.line((64 - 46 * np.cos(t), 64 - 46 * np.sin(t), 64 - 70 * np.cos(t), 64 - 70 * np.sin(t)), fill=tinta, width=2)
+    d.ellipse((17, 17, 110, 110), fill=(74, 52, 40, 255), outline=tinta, width=3)
+    d.rectangle((17, 64, 110, 247), fill=(92, 62, 44, 255), outline=tinta, width=3)
+    d.rectangle((20, 60, 107, 68), fill=(92, 62, 44, 255))
+    d.line((64, 18, 64, 247), fill=tinta, width=3)
+    for y in range(76, 240, 20):
+        for x in (28, 40, 52, 76, 88, 100):
+            d.ellipse((x - 3, y - 3, x + 3, y + 3), fill=(40, 34, 36, 255))
+    A.paste(p, (1920, 512))
+    # Esfera de reloj
+    v = Image.new("RGBA", (128, 128), (214, 192, 158, 255))
+    d = ImageDraw.Draw(v)
+    d.ellipse((4, 4, 123, 123), fill=(238, 232, 214, 255), outline=(150, 112, 50, 255), width=7)
+    for k in range(12):
+        t = k * np.pi / 6
+        d.line((64 + 40 * np.sin(t), 64 - 40 * np.cos(t), 64 + 49 * np.sin(t), 64 - 49 * np.cos(t)), fill=tinta, width=5)
+    # Las doce del mediodía menos un minuto
+    d.line((64, 64, 60, 24), fill=tinta, width=4)
+    d.line((64, 64, 63, 38), fill=tinta, width=7)
+    A.paste(v, (1920, 764))
+    # Placa de calle, en azulejo
+    v = Image.new("RGBA", (128, 128), (236, 232, 220, 255))
+    d = ImageDraw.Draw(v)
+    d.rectangle((3, 3, 124, 124), outline=(42, 74, 132, 255), width=7)
+    for t, y, k in (("IRUÑA", 24, 34), ("ALDE", 62, 26), ("ZAHARRA", 88, 20)):
+        f = fuente("Outfit-Bold.ttf", k)
+        d.text(((128 - d.textlength(t, font=f)) / 2, y), t, font=f, fill=(34, 52, 100, 255))
+    A.paste(v, (1920, 896))
+    A.save(os.path.join(OUT, "atlas_euskal.png"))
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     import sys
-    for f in (silleria, revoco, mamposteria, adoquin, tierra, cesped, pizarra, madera, atlas, campo, cielo, cal, arena, zoco, nieve, ladrillo, tejas, otono):
+    for f in (silleria, revoco, mamposteria, adoquin, tierra, cesped, pizarra, madera, atlas, campo, cielo, cal, arena, zoco, nieve, ladrillo, tejas, otono, teja, euskal, ladrillo_fino):
         if len(sys.argv) < 2 or f.__name__ in sys.argv[1:]:
             f()
             print(f.__name__)

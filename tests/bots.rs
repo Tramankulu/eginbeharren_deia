@@ -95,6 +95,7 @@ fn zombis_por_oleadas() {
     waves(deia::world::STATION);
     waves(deia::world::BRECOURT);
     waves(deia::world::BURGUNDY);
+    waves(deia::world::LAKE);
 }
 
 fn waves(map: u32) {

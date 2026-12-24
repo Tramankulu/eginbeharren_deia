@@ -1,6 +1,6 @@
 //! Los mapas (Carentan, aquí; la granja, en `granja.rs`; Túnez, en `tunez.rs`;
 //! Sainte-Mère-Église, en `sainte_mere.rs`; Stalingrado, en `estacion.rs`;
-//! Brécourt, en `brecourt.rs`; Borgoña, en `borgona.rs`), hechos de cajas alineadas a los ejes,
+//! Brécourt, en `brecourt.rs`; Borgoña, en `borgona.rs`; Barañáin, en `lago.rs`), hechos de cajas alineadas a los ejes,
 //! con colisiones, trazado de rayos y línea de visión.
 
 use crate::math::*;
@@ -201,6 +201,8 @@ pub enum Prop {
     Vines(Aabb),
     /// Cabaña redonda de piedra
     Hut(V3),
+    /// Pato, a flote
+    Duck(V3),
     /// Bomba de agua de hierro
     Pump(V3),
     /// Vidriera: rectángulo de `a` a `b` en el plano del muro, mirando a `n`.
@@ -421,7 +423,12 @@ impl World {
         let mut lim = max_t;
         let mut best: Option<RayHit> = None;
         if d.y < -1e-6 {
+            let mut last = f32::NAN;
             for y in std::iter::once(0.0).chain(self.pits.iter().map(|p| p.min.y)) {
+                if y == last {
+                    continue;
+                }
+                last = y;
                 let t = (y - o.y) / d.y;
                 if t >= 0.0 && t < lim && self.floor_at(o + d * t) == y {
                     lim = t;
@@ -603,7 +610,8 @@ impl World {
     pub(crate) fn house(&mut self, r: [f32; 4], floors: u8, kind: Kind, doors: &[Side]) {
         let [x0, x1, z0, z1] = r;
         let hv = hash3(v3(x0, floors as f32, z0));
-        let mat = if kind == Kind::Ruin || hv < 0.3 { Mat::Ashlar } else { Mat::Plaster };
+        // En Barañáin los bloques son de ladrillo
+        let mat = if kind == Kind::Ruin || hv < 0.3 && self.map_id != LAKE { Mat::Ashlar } else { Mat::Plaster };
         let house = House { x0, x1, z0, z1, floors, kind, doors: doors.to_vec(), mat, seed: (hv * 1e6) as u64, tall: 0.0 };
         let (h, t) = (house.eaves(), WALL_T);
         match kind {
@@ -698,7 +706,7 @@ impl World {
                 self.add(v3(cx - 0.7, 0.8, cz - 0.14), v3(cx + 0.7, 1.05, cz + 0.14), Mat::Wood);
             }
         }
-        if !matches!(kind, Kind::Ruin | Kind::Backdrop) {
+        if !matches!(kind, Kind::Ruin | Kind::Backdrop) && self.map_id != LAKE {
             self.roof(&house);
         }
         self.props.push(Prop::House(house));
@@ -1267,13 +1275,14 @@ impl World {
 
 /// Mapas del juego; su número es el `map_id`. Los escenarios de Blender llevan
 /// como número la huella del archivo.
-pub const MAPS: [&str; 7] = ["Carentan", "La granja", "Túnez", "Sainte-Mère-Église", "Estación de Stalingrado", "Batería de Brécourt", "Borgoña"];
+pub const MAPS: [&str; 8] = ["Carentan", "La granja", "Túnez", "Sainte-Mère-Église", "Estación de Stalingrado", "Batería de Brécourt", "Borgoña", "Lago de Barañáin"];
 pub const FARM: u32 = 1;
 pub const TUNIS: u32 = 2;
 pub const MERE: u32 = 3;
 pub const STATION: u32 = 4;
 pub const BRECOURT: u32 = 5;
 pub const BURGUNDY: u32 = 6;
+pub const LAKE: u32 = 7;
 
 pub fn builtin(map_id: u32) -> bool {
     (map_id as usize) < MAPS.len()
@@ -1306,6 +1315,7 @@ impl World {
             STATION => World::station(),
             BRECOURT => World::brecourt(),
             BURGUNDY => World::burgundy(),
+            LAKE => World::lake(),
             _ => World::village(),
         }
     }
