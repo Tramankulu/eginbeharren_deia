@@ -62,10 +62,11 @@ una bodega con cuatro salidas. A los lados, viñas por las que se rodea agachado
 
 ![Lago de Barañáin](docs/capturas/baranain.jpg)
 
-El **lago de Barañáin** está medido sobre una foto aérea: las calas del lago, la isla alargada, el mirador
-redondo, el paseo doble hasta la glorieta, el estanque, el skate, el parque infantil y los adosados de
-ladrillo. Se cruza con el agua por la rodilla, y la orilla cubre a quien se agacha dentro. Está encogido para
-jugar, sobre todo a lo largo.
+El **lago de Barañáin** está medido sobre una foto aérea y vestido con fotos a pie de calle, en primavera: las
+calas, la isla con su sauce, el mirador blanco, el adoquín en zigzag, el estanque entre álamos, las redes de
+trepar, la tirolina, los troncos, la fuente verde, el skate tras su valla de barrotes, los montículos y los
+adosados con sus jardines. Se cruza con el agua por la rodilla, y la orilla cubre a quien se agacha dentro.
+Está encogido para jugar. La escultura es nuestra (un eguzkilore): la del parque tiene autor.
 
 ![Pamplona](docs/capturas/pamplona.jpg)
 
@@ -193,7 +194,7 @@ cuando entra una persona.
 
 El Eje es siempre Alemania; los Aliados pueden ser estadounidenses, británicos o soviéticos
 (se elige al crear la partida), cada uno con su uniforme, su casco y sus armas. Al entrar en la partida, antes de aparecer, eliges (y luego con la tecla **L** cuando quieras) ejército, un arma corta y una larga de ese
-ejército, y ventaja; el soldado sale al lado y las va empuñando. Si aún no has combatido desde que apareciste, el cambio es inmediato.
+ejército, y ventaja; el soldado sale al lado: saluda al elegir ejército, y recarga y encara cada arma que coges. Si aún no has combatido desde que apareciste, el cambio es inmediato.
 
 | Clase | Estados Unidos | Reino Unido | Unión Soviética | Alemania |
 |---|---|---|---|---|

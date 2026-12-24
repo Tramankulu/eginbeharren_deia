@@ -607,7 +607,40 @@ def ladrillo():
 def ladrillo_fino():
     """El mismo ladrillo a la mitad de tamaño, para los bloques de pisos."""
     v = cv2.resize(np.array(Image.open(os.path.join(OUT, "ladrillo.jpg"))), (N // 2, N // 2), interpolation=cv2.INTER_AREA)
+    # Anaranjado y claro, como el de los adosados del parque
+    v = np.clip(v.astype(np.float32).mean(-1, keepdims=True) * np.array([1.62, 0.92, 0.68]), 0, 255)
     guardar("ladrillo_fino", np.tile(v, (2, 2, 1)))
+
+
+def zigzag():
+    """Adoquín de hormigón que encaja en zigzag, pajizo con una banda rojiza (2,7 m)."""
+    r = np.random.default_rng(77)
+    cols, filas = 10, 20
+    w, h = N / cols, N / filas
+    fila = np.floor(Y / h).astype(int)
+    onda = lambda x: np.clip(np.abs(((x / w) % 1) * 2 - 1) * 2.4 - 0.7, 0, 1) * 13
+    v = Y + onda(X)
+    f = np.floor(v / h).astype(int)
+    u = X + (f % 2) * w * 0.5 + 5 * np.sign(np.sin(v / h * 2 * np.pi))
+    c = np.floor(u / w).astype(int)
+    j = np.minimum(np.minimum(v % h, h - v % h), np.minimum(u % w, w - u % w))
+    f, c = f % filas, c % cols
+    tono = r.uniform(0.88, 1.08, (filas, cols))
+    roja = (c >= 7) | ((f >= 16) & (c % 5 < 3))
+    img = np.where(roja[..., None], (176, 122, 112), (204, 188, 152)).astype(np.float32) * tono[f, c][..., None]
+    pinceladas(img, 0.06, 18)
+    capa(img, (236, 224, 194), 0.4 * suave(5, 9, j) * suave(0.0, 0.35, 0.35 - (v % h) / h))
+    capa(img, (92, 96, 62), 0.92 * (1 - suave(1.6, 4.2, j + 0.8 * ruido(20))))
+    capa(img, (150, 150, 92), 0.35 * suave(1.0, 1.4, ruido(70, beta=2.6)))
+    guardar("zigzag", img)
+
+
+def lago():
+    """El atlas en euskera con las hojas en gris: en el lago cada árbol pone su color."""
+    A = np.array(Image.open(os.path.join(OUT, "atlas_euskal.png"))).astype(np.float32)
+    z = A[0:512, 0:1024]
+    z[..., :3] = 96 + 159 * np.clip((z[..., :3].mean(-1, keepdims=True) - 45) / 100, 0, 1)
+    Image.fromarray(A.astype(np.uint8)).save(os.path.join(OUT, "atlas_lago.png"))
 
 
 def zoco():
@@ -816,7 +849,7 @@ def euskal():
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     import sys
-    for f in (silleria, revoco, mamposteria, adoquin, tierra, cesped, pizarra, madera, atlas, campo, cielo, cal, arena, zoco, nieve, ladrillo, tejas, otono, teja, euskal, ladrillo_fino):
+    for f in (silleria, revoco, mamposteria, adoquin, tierra, cesped, pizarra, madera, atlas, campo, cielo, cal, arena, zoco, nieve, ladrillo, tejas, otono, teja, euskal, ladrillo_fino, zigzag, lago):
         if len(sys.argv) < 2 or f.__name__ in sys.argv[1:]:
             f()
             print(f.__name__)

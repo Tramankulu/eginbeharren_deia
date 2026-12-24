@@ -155,11 +155,18 @@ pub struct Block {
 pub enum Tone {
     /// Tilo, verde claro
     Lime,
-    /// Ciruelo rojo, casi morado
-    Plum,
+    /// Frutal en flor
+    Blossom,
     /// Sauce, gris plateado
     Silver,
     Dark,
+    /// Abedul
+    Birch,
+    /// Álamo blanco
+    Poplar,
+    /// Sauce llorón
+    Willow,
+    Olive,
 }
 
 #[derive(Clone, Debug)]
@@ -224,6 +231,10 @@ pub enum Prop {
     /// Quiosco de música
     Kiosk(V3),
     Bullring { c: V3, r: f32 },
+    /// Barra redonda de `a` a `b`: troncos, cuerdas, postes y rejas
+    Rod { a: V3, b: V3, r: [f32; 2], col: [f32; 3] },
+    /// Montículo de césped (se pisa por escalones escondidos)
+    Mound { c: V3, r: f32, h: f32 },
     /// Bomba de agua de hierro
     Pump(V3),
     /// Vidriera: rectángulo de `a` a `b` en el plano del muro, mirando a `n`.
@@ -653,7 +664,7 @@ impl World {
         let [x0, x1, z0, z1] = r;
         let hv = hash3(v3(x0, floors as f32, z0));
         // En Barañáin los bloques son de ladrillo
-        let mat = if kind == Kind::Ruin || hv < 0.3 && self.map_id != LAKE { Mat::Ashlar } else { Mat::Plaster };
+        let mat = if kind == Kind::Ruin || hv < 0.3 && (self.map_id != LAKE || style == 0) { Mat::Ashlar } else { Mat::Plaster };
         let house = House { x0, x1, z0, z1, floors, kind, doors: doors.to_vec(), mat, seed: (hv * 1e6) as u64 | style << 32, tall: 0.0 };
         let (h, t) = (house.eaves(), WALL_T);
         match kind {

@@ -181,6 +181,8 @@ pub struct SoldierLook {
     pub reload: Option<f32>,
     /// La otra arma, a la espalda o en la cadera (solo se sabe la de uno mismo)
     pub spare: Option<u8>,
+    /// Saludo militar, sin arma: 0 firmes, 0,45 la mano pasa por el cinturón, 1 en la visera
+    pub salute: f32,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -240,7 +242,7 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
     let lean = if dead { 0.0 } else if lie > 0.0 { lerp(0.32, -0.30, lie) } else { 0.10 + 0.20 * mv + 0.22 * crouch + if zombie { 0.18 } else { 0.0 } - 0.50 * look.flinch };
     let tu = (u * lean.cos() + f * lean.sin()).norm();
     let tf = (f * lean.cos() - u * lean.sin()).norm();
-    let twist: f32 = if dead || zombie { 0.0 } else { 0.35 - 0.25 * lie } + 0.45 * look.flinch;
+    let twist: f32 = if dead || zombie { 0.0 } else { if look.gun == NO_GUN { 0.0 } else { 0.35 - 0.25 * lie } } + 0.45 * look.flinch;
     let (tr, tf) = ((r * twist.cos() - tf * twist.sin()).norm(), (tf * twist.cos() + r * twist.sin()).norm());
     let tax = [tr, tu, tf];
     let on = |x: f32, y: f32, z: f32| hips + tr * x + tu * y + tf * z;
@@ -332,9 +334,30 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
         hand_l = if held.cradle { palm(g, nat, held.left, gax) } else { hand(g, nat, held.left, held.left_axis, sh_l - au * 0.27 - tr * 0.14 - held.left, true) };
     } else {
         let sw = (walk * 0.5).sin() * 0.07;
-        let (a, b) = if zombie && !dead { (at(0.17, 1.40 + sw, 0.52), at(-0.21, 1.34 - sw, 0.46)) } else if !dead && look.gun == NO_GUN { (on(0.27, -0.03, 0.09), on(-0.27, -0.03, 0.09)) } else { (on(0.42, 0.1, 0.12), on(-0.45, 0.28, 0.05)) };
-        hand_r = hand(g, nat, a, r, sh_r - a, false);
-        hand_l = hand(g, nat, b, r, sh_l - b, true);
+        let (a, b) = if zombie && !dead { (at(0.17, 1.40 + sw, 0.52), at(-0.21, 1.34 - sw, 0.46)) } else { (on(0.42, 0.1, 0.12), on(-0.45, 0.28, 0.05)) };
+        if look.gun == NO_GUN && !dead {
+            // Como en las láminas del saludo: manos abiertas, con los dedos juntos
+            let open = |g: &mut Geo, at: V3, z: V3, y: V3, left: f32| {
+                let z = z.norm();
+                let y = (y - z * y.dot(z)).norm();
+                palm(g, nat, at, [y.cross(z).norm() * left, y, z])
+            };
+            // Los británicos enseñan la palma; los demás la llevan hacia abajo
+            let face = if nat == na::UK { tf * 0.9 + tu * 0.35 } else { tf * 0.35 - tu * 0.85 };
+            let keys = [
+                (on(0.235, -0.175, 0.02), -tu + tf * 0.12, -tr),
+                (on(0.055, 0.085, 0.215), -tr * 0.95 - tu * 0.25 + tf * 0.1, -tf - tu * 0.3),
+                (neck + hax[0] * 0.150 + hax[1] * 0.185 + hax[2] * 0.075, -tr * 0.76 + tu * 0.55 + tf * 0.22, face - tr * 0.3),
+            ];
+            let (a, b, k) = if look.salute < 0.45 { (keys[0], keys[1], look.salute / 0.45) } else { (keys[1], keys[2], (look.salute - 0.45) / 0.55) };
+            // Al subir, la mano sale por delante de la cara, no a través
+            let bulge = (tf * 0.10 + tr * 0.10) * (k * PI).sin();
+            hand_r = open(g, a.0.lerp(b.0, k) + bulge, a.1.lerp(b.1, k), a.2.lerp(b.2, k), -1.0);
+            hand_l = open(g, on(-0.235, -0.175, 0.02), -tu + tf * 0.12, tr, 1.0);
+        } else {
+            hand_r = hand(g, nat, a, r, sh_r - a, false);
+            hand_l = hand(g, nat, b, r, sh_l - b, true);
+        }
     }
     for (sh, wrist, side) in [(sh_r, hand_r, 1.0f32), (sh_l, hand_l, -1.0)] {
         let (la, lb) = (ELBOW, 0.25);
@@ -344,6 +367,9 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
         let a = (la * la - lb * lb + len * len) / (2.0 * len);
         let h = (la * la - a * a).max(0.0).sqrt();
         let want = -au + r * (side * (0.55 + 0.35 * lie));
+        // Firmes, los codos van atrás y pegados al cuerpo
+        let want = if look.gun == NO_GUN && !dead { r * (side * 0.25) - tf } else { want };
+        let want = if side > 0.0 { want.lerp(r - au * 0.30, look.salute.min(0.7) / 0.7) } else { want };
         let bend = (want - dn * want.dot(dn)).norm();
         let elbow = sh + dn * a + bend * h;
         let up_arm = swing([tr * side, tu, tf], elbow - sh);
@@ -519,7 +545,7 @@ mod tests {
         for idx in 0..crate::sim::GUNS.len() as u8 {
             for nation in [na::US, na::UK, na::RU, na::DE, na::ZOMBIE] {
                 g.clear();
-                let look = SoldierLook { nation, gun: idx, crouch: 0.5, pitch: 0.3, has_flag: None, aim: 0.5, variant: idx, shout: idx % 2 == 0, melee: idx as f32 / 50.0, flinch: 0.5, reload: Some(nation as f32 * 0.24), spare: None };
+                let look = SoldierLook { nation, gun: idx, crouch: 0.5, pitch: 0.3, has_flag: None, aim: 0.5, variant: idx, shout: idx % 2 == 0, melee: idx as f32 / 50.0, flinch: 0.5, reload: Some(nation as f32 * 0.24), spare: None, salute: 0.0 };
                 soldier(&mut g, V3::ZERO, 0.4, None, 1.0, 1.0, &look);
                 for v in &g.v {
                     assert!(v.p.len().is_finite() && v.p.len() < 3.0, "arma {idx}: vértice en {:?}", v.p);
@@ -536,7 +562,7 @@ mod tests {
         for _ in 0..50 {
             g.clear();
             for k in 0..20u8 {
-                let look = SoldierLook { nation: k % 4, gun: k % 8, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 0.0, variant: k, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: None };
+                let look = SoldierLook { nation: k % 4, gun: k % 8, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 0.0, variant: k, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: None, salute: 0.0 };
                 soldier(&mut g, V3::ZERO, 0.4, None, 1.0, 1.0, &look);
             }
         }

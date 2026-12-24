@@ -1104,6 +1104,8 @@ struct App {
     /// Paso del equipamiento: 0 ejército, 1 arma principal, 2 secundaria
     kit_step: u8,
     /// Hacia dónde mira el soldado del equipamiento
+    /// Lo que hace el soldado al elegir: 0 saluda, 1 prueba la corta, 2 la larga; y desde cuándo
+    kit_act: u8,
     kit_turn: f32,
     screen: Screen,
     world: World,
@@ -1223,6 +1225,7 @@ impl App {
             binding: None,
             kit_nation: nation::US,
             kit_step: 0,
+            kit_act: 0,
             kit_turn: 0.0,
             settings,
             screen: Screen::Main,
@@ -2816,6 +2819,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 reload: self.reloading.get(&p.id).filter(|r| r.0 == p.gun && r.1 < 1.0).map(|r| r.1),
                 flinch: self.flinch.get(&p.id).map_or(0.0, |t| (t / 0.05).min(1.0) * (1.0 - t / 0.40).max(0.0)),
                 spare: None,
+                salute: 0.0,
             };
             let walk = self.walk.get(&p.id).map(|w| w.1).unwrap_or(0.0);
             let sun = sun_vis(&self.world, p.pos + V3::UP * 1.2);
@@ -2842,7 +2846,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             }
         }
         for k in &self.corpses {
-            let look = SoldierLook { nation: k.nation, gun: k.gun, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k.id, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: None };
+            let look = SoldierLook { nation: k.nation, gun: k.gun, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k.id, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: None, salute: 0.0 };
             let sun = sun_vis(&self.world, k.pos + V3::UP * 0.4);
             let pose = arte::SoldierPose { pos: k.pos, yaw: k.yaw, pitch: 0.0, moving: 0.0, sprint: false, crouch: 0.0, time: 0.0, dead: Some(k.t), sun };
             if k.nation == nation::ZOMBIE || !self.r.art.draw_soldier(k.side, false, &pose) {
@@ -2879,6 +2883,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                     flinch: if view == 7 && k == 2 { 1.0 } else { 0.0 },
                     reload: (view == 7 && k >= 3).then_some(0.24 * k as f32 - 0.44),
                     spare: None,
+                    salute: 0.0,
                 };
                 let yaw = if view == 1 { 1.9 } else { -1.15 } + if view == 3 { 0.8 } else { 0.0 };
                 figura::soldier(&mut dg, pos, yaw, None, 0.9, if view == 7 && k >= 2 { 1.0 } else { matches!(pose, 1 | 4) as u8 as f32 }, &look);
@@ -3716,6 +3721,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         self.kit_turn = 0.0;
         let c = self.client.as_ref();
         self.kit_step = c.is_some_and(|c| c.ready) as u8;
+        self.kit_act = self.kit_step;
         let mine = c.filter(|c| c.ready).and_then(|c| c.me_info()).map(|p| p.nation);
         let default = c.and_then(|c| c.snap.as_ref()).map_or(self.settings.host_nation, |s| s.allied_nation);
         let armies = self.armies();
@@ -3749,14 +3755,10 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
 
     /// El soldado del equipamiento, con lo elegido hasta ahora.
     fn kit_soldier(&self, dg: &mut geo::Geo) {
-        let ready = self.client.as_ref().is_some_and(|c| c.ready);
         let [long, short] = self.kit_guns();
-        // Primero empuña la corta; al llegar a la larga, la corta pasa al cinto
-        let (held, spare) = match self.kit_step {
-            0 if !ready => (figura::NO_GUN, None),
-            1 => (short, None),
-            _ => (long, Some(short)),
-        };
+        // Primero prueba la corta; al llegar a la larga, la corta pasa al cinto
+        let (held, spare) = [(figura::NO_GUN, None), (short, None), (long, Some(short))][self.kit_act as usize];
+        let (reload, aim, salute) = kit_pose(self.kit_act, self.kit_turn);
         let (back, up) = (-kit_side(), V3::UP);
         dg.set(geo::m::PLAIN);
         dg.obox(KIT_STAGE + back * 3.2 + up * 0.5, [back.cross(up).norm(), up, back], [18.0, 8.0, 0.05], [0.86, 0.84, 0.78, 1.0]);
@@ -3768,22 +3770,29 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             crouch: 0.0,
             pitch: 0.0,
             has_flag: None,
-            aim: 0.0,
+            aim,
             variant: self.client.as_ref().map_or(0, |c| c.my_id),
             melee: 0.0,
             shout: false,
             flinch: 0.0,
-            reload: None,
+            reload,
             spare,
+            salute,
         };
-        // De frente se balancea; con las dos armas puestas, da la vuelta para enseñarlas
-        let sway = if self.kit_step == 2 { self.kit_turn * 0.55 } else { (self.kit_turn * 0.7).sin() * 0.35 };
+        // Quieto mientras actúa, algo de lado al apuntar; luego se balancea o, con las dos armas, da la vuelta
+        let idle = (self.kit_turn - KIT_ACT[self.kit_act as usize]).max(0.0);
+        let sway = 0.55 * aim + if self.kit_act == 2 { idle * 0.55 } else { (idle * 0.7).sin() * 0.35 };
         figura::soldier(dg, KIT_STAGE, kit_side().yaw() + sway + 0.25, None, 0.0, 0.0, &look);
     }
 
     fn draw_loadout_menu(&mut self) {
         let (sw, sh) = (screen_width(), screen_height());
         self.kit_turn += get_frame_time().min(0.1);
+        // Acaba lo que está haciendo antes de coger el arma siguiente
+        if self.kit_act < self.kit_step && self.kit_turn >= KIT_ACT[self.kit_act as usize] {
+            self.kit_act += 1;
+            self.kit_turn = 0.0;
+        }
         let w = (sw * 0.58).min(860.0);
         let x = sw - w - sw * 0.025;
         let (y, h) = (24.0, sh - 48.0);
@@ -3806,6 +3815,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             txt_c(&label, r.x + r.w / 2.0, r.y + 27.0, fit(FontKind::Ui, &label, 20.0, r.w - 12.0), if open { CREAM } else { DIM });
             if open && click && r.contains(mouse) {
                 self.kit_step = k as u8;
+                (self.kit_act, self.kit_turn) = (k as u8, 0.0);
             }
         }
 
@@ -3894,6 +3904,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 1 => self.settings.secondary = g,
                 _ => self.set_primary(g),
             }
+            (self.kit_act, self.kit_turn) = (step, 0.0);
             if go && step < 2 {
                 self.kit_step += 1;
             }
@@ -3912,6 +3923,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         txt_c(&hint, px + pw / 2.0, by + 68.0, fit(FontKind::Ui, &hint, 14.0, pw), DIM);
         if step > 0 && step < 3 && (button(Rect::new(px, by + 6.0, 150.0, 40.0), "Atrás") || is_key_pressed(KeyCode::Backspace)) {
             self.kit_step = step - 1;
+            (self.kit_act, self.kit_turn) = (step - 1, 0.0);
         }
         let enter = is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter);
         if step < 2 && (button(Rect::new(px + pw / 2.0 - 120.0, by + 6.0, 240.0, 40.0), "Siguiente") || enter) && pick.is_none() {
@@ -4200,6 +4212,27 @@ fn hud_health(h: f32, sh: f32) {
 /// como en las láminas.
 const KIT_STAGE: V3 = V3 { x: 0.0, y: 60.0, z: 0.0 };
 
+/// Lo que dura el saludo y lo que duran la recarga y el encare de cada arma (segundos)
+const KIT_ACT: [f32; 3] = [1.8, 3.6, 4.2];
+/// Saludo: segundo y postura, según la tabla del dueño (0 firmes, 0,45 brazo ante el cinturón, 1 en la visera)
+const SALUTE: [(f32, f32); 7] = [(0.0, 0.0), (0.18, 0.45), (0.32, 0.85), (0.40, 1.0), (1.30, 1.0), (1.55, 0.45), (1.80, 0.0)];
+
+/// Recarga, encare y saludo del soldado del equipamiento, `t` segundos después de elegir.
+fn kit_pose(act: u8, t: f32) -> (Option<f32>, f32, f32) {
+    let end = KIT_ACT[act as usize];
+    // Sube, se mantiene y baja; `slow`, lo que tarda en subir o bajar
+    let hold = |from: f32, slow: f32| {
+        let k = ((t - from) / slow).min((end - t) / slow).clamp(0.0, 1.0);
+        k * k * (3.0 - 2.0 * k)
+    };
+    if act == 0 {
+        let pose = SALUTE.windows(2).find(|w| t < w[1].0).map_or(0.0, |w| w[0].1 + (w[1].1 - w[0].1) * (t - w[0].0) / (w[1].0 - w[0].0));
+        return (None, 0.0, pose);
+    }
+    let load = end - 1.6;
+    ((t < load).then_some(t / load), hold(load, 0.32), 0.0)
+}
+
 /// De dónde mira la cámara del equipamiento: con el sol de lado, que marca las sombras.
 fn kit_side() -> V3 {
     V3::from_yaw(geo::sun_dir().yaw() - 0.85)
@@ -4351,10 +4384,10 @@ impl App {
                     ([13.0, 1.75, -20.0], [22.5, 1.5, 4.0], 74.0),
                     ([10.5, 1.75, 1.0], [-14.0, 2.0, 0.0], 74.0),
                     ([52.0, 34.0, -44.0], [2.0, 0.0, 4.0], 74.0),
-                    ([-28.0, 1.75, -4.5], [-47.0, 1.4, 1.0], 76.0),
+                    ([-30.4, 1.75, -5.6], [-36.6, 2.0, -13.0], 78.0),
                     ([20.0, 1.65, 1.0], [38.0, 1.0, 6.0], 76.0),
-                    ([-39.0, 1.75, -10.0], [-49.0, 1.6, -20.0], 74.0),
-                    ([-4.0, 1.75, 20.0], [-12.0, 4.6, 34.0], 74.0),
+                    ([-38.9, 1.75, -4.6], [-43.0, 1.3, -14.0], 76.0),
+                    ([-8.0, 5.0, 33.0], [6.0, 1.5, 6.0], 80.0),
                     ([13.0, 1.75, -20.0], [22.5, 1.5, 4.0], 74.0),
                 ]
             } else if self.world.map_id == deia::world::BURGUNDY {
@@ -4521,7 +4554,7 @@ impl App {
                 if !self.loadout_menu {
                     self.open_kit();
                 }
-                self.kit_step = 2;
+                (self.kit_step, self.kit_act) = (2, 2);
                 if demo.t > 1.0 {
                     shot("equipamiento", &demo.dir);
                     self.loadout_menu = false;
@@ -4646,5 +4679,22 @@ async fn main() {
             }
         }
         next_frame().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn el_soldado_saluda_recarga_y_apunta() {
+        // Empieza y acaba firmes, y a mitad tiene la mano en la visera
+        assert_eq!([0.0, 0.18, 0.40, 1.20, 1.55, 9.0].map(|t| kit_pose(0, t).2), [0.0, 0.45, 1.0, 1.0, 0.45, 0.0]);
+        for act in 1..3 {
+            let end = KIT_ACT[act as usize];
+            assert!(matches!(kit_pose(act, 0.5), (Some(_), aim, _) if aim == 0.0));
+            assert_eq!(kit_pose(act, end - 0.8), (None, 1.0, 0.0));
+            assert_eq!(kit_pose(act, end + 1.0), (None, 0.0, 0.0));
+        }
     }
 }

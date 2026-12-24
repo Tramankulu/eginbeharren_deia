@@ -16,7 +16,7 @@ pub const SOLDIER: &str = "Soldier";
 pub const WEAPON: &str = "Weapon";
 /// Las que usa lo que se mueve (macroquad admite pocas por material)
 pub const DYNAMIC: [usize; 6] = [0, 4, 7, 8, 9, 10];
-const FILES: [&[u8]; 21] = [
+const FILES: [&[u8]; 23] = [
     include_bytes!("../assets/texturas/silleria.jpg"),
     include_bytes!("../assets/texturas/revoco.jpg"),
     include_bytes!("../assets/texturas/mamposteria.jpg"),
@@ -36,6 +36,8 @@ const FILES: [&[u8]; 21] = [
     include_bytes!("../assets/texturas/ladrillo_fino.jpg"),
     include_bytes!("../assets/texturas/teja.jpg"),
     include_bytes!("../assets/texturas/atlas_euskal.png"),
+    include_bytes!("../assets/texturas/zigzag.jpg"),
+    include_bytes!("../assets/texturas/atlas_lago.png"),
     include_bytes!("../assets/texturas/soldados.jpg"),
     include_bytes!("../assets/texturas/materiales.png"),
 ];
@@ -81,6 +83,8 @@ pub struct Town {
     autumn: Texture2D,
     /// Ladrillo de pisos, teja curva y rótulos en euskera, en Barañáin y Pamplona
     flats: Texture2D,
+    /// Adoquín en zigzag y atlas con las hojas sin color, del lago de Barañáin
+    park: [Texture2D; 2],
     clay: Texture2D,
     basque: Texture2D,
     /// Luz: (amanecer, invierno, nieve posada)
@@ -146,6 +150,8 @@ impl Town {
         let mut textures = load_textures(ctx);
         let weapon = textures.pop().expect("falta la textura de las armas");
         let soldier = textures.pop().expect("falta la textura de los soldados");
+        let leaves = textures.pop().expect("falta el atlas del lago");
+        let paving = textures.pop().expect("falta el adoquín en zigzag");
         let basque = textures.pop().expect("falta el atlas en euskera");
         let clay = textures.pop().expect("falta la teja");
         let flats = textures.pop().expect("falta el ladrillo de los pisos");
@@ -191,7 +197,7 @@ impl Town {
         let zbuf = ctx.new_render_texture(tp(TextureFormat::Depth));
         let shadow_pass = ctx.new_render_pass(color, Some(zbuf));
         textures.push(Texture2D::from_miniquad_texture(color));
-        let mut town = Town { pipeline: main, depth, shadow_pass, tiles: Vec::new(), textures, desert, snow, brick, roof: tiles_tex, autumn, flats, clay, basque, mood: Vec3::ZERO, soldier, weapon, sun_proj };
+        let mut town = Town { pipeline: main, depth, shadow_pass, tiles: Vec::new(), textures, desert, snow, brick, roof: tiles_tex, autumn, flats, park: [paving, leaves], clay, basque, mood: Vec3::ZERO, soldier, weapon, sun_proj };
         town.rebuild(geos, map_id);
         town
     }
@@ -245,6 +251,10 @@ impl Town {
         if matches!(map_id, LAKE | PAMPLONA) {
             images[6] = self.clay.raw_miniquad_id();
             images[8] = self.basque.raw_miniquad_id();
+        }
+        if map_id == LAKE {
+            images[3] = self.park[0].raw_miniquad_id();
+            images[8] = self.park[1].raw_miniquad_id();
         }
         if map_id == STATION {
             images[2] = self.brick.raw_miniquad_id();

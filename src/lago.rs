@@ -1,7 +1,8 @@
 //! El parque del lago de Barañáin, medido sobre la foto aérea que pasó el dueño: el
 //! lago con sus entrantes, la isla alargada y el mirador redondo; el paseo doble hasta
 //! la glorieta, el estanque, la plaza roja, el skate y el parque infantil; y alrededor,
-//! las hileras de adosados de ladrillo. Encogido para jugar, sobre todo a lo largo.
+//! las hileras de adosados de ladrillo. El detalle (adoquín en zigzag, redes de
+//! trepar, valla verde, montículos) sale de sus fotos a pie de calle. Encogido para jugar, sobre todo a lo largo.
 //! El norte es +Z y el este, -X (como en el minimapa).
 
 use crate::math::*;
@@ -29,6 +30,14 @@ pub const PATHS: [f32; 4] = [38.0, 15.0, -7.3, -29.0];
 pub const AVENUE: [f32; 2] = [-61.5, -55.0];
 pub const STREET: [f32; 2] = [43.0, 51.0];
 
+/// Mástiles de las redes de trepar
+pub const NETS: [V3; 2] = [V3 { x: -35.8, y: 0.0, z: -9.6 }, V3 { x: -35.8, y: 0.0, z: -15.4 }];
+
+const GREEN: [f32; 3] = [0.09, 0.30, 0.22];
+const ROPE: [f32; 3] = [0.76, 0.24, 0.22];
+const LOG: [f32; 3] = [0.40, 0.34, 0.29];
+const CORTEN: [f32; 3] = [0.52, 0.25, 0.16];
+const STEEL: [f32; 3] = [0.62, 0.65, 0.67];
 const YELLOW: [f32; 3] = [0.92, 0.74, 0.18];
 const RED: [f32; 3] = [0.78, 0.24, 0.18];
 const BLUE: [f32; 3] = [0.20, 0.42, 0.66];
@@ -134,13 +143,145 @@ impl World {
     fn tiers(&mut self, x: f32, z: [f32; 2], n: usize, run: f32, dir: f32, mat: Mat) {
         for k in 0..n {
             let a = x + dir * k as f32 * run;
-            self.add(v3(a, 0.0, z[0]), v3(a + dir * run, 0.36 * (k + 1) as f32, z[1]), mat);
+            let (p, q) = (v3(a, 0.0, z[0]), v3(a + dir * run, 0.36 * (k + 1) as f32, z[1]));
+            // Las rampas del skate se dibujan lisas en `pueblo::lake`
+            if mat == Mat::Ashlar { self.add_hidden(p, q, mat) } else { self.add(p, q, mat) }
+        }
+    }
+
+    fn rod(&mut self, a: V3, b: V3, r: f32, col: [f32; 3]) {
+        self.props.push(Prop::Rod { a, b, r: [r, r], col });
+    }
+
+    /// Montículo: por debajo, escalones de treinta centímetros en tiras de medio metro.
+    fn mound(&mut self, c: V3, r: f32, h: f32) {
+        self.props.push(Prop::Mound { c, r, h });
+        for k in 0..(h / 0.3).round() as i32 {
+            let top = 0.3 * (k + 1) as f32;
+            let reach = r * r * (1.0 - (top - 0.15) / h);
+            let n = (reach.sqrt() / 0.5) as i32;
+            for j in -n..n {
+                let z = (j as f32 + 0.5) * 0.5;
+                let x = (reach - z * z).max(0.0).sqrt();
+                if x > 0.2 {
+                    self.add_hidden(c + v3(-x, top - 0.3, z - 0.25), c + v3(x, top, z + 0.25), Mat::Ground);
+                }
+            }
+        }
+        self.waypoints.push(c + V3::UP * h);
+    }
+
+    /// Red de trepar colgada de un mástil. Las cuerdas no paran a nadie: solo el mástil.
+    fn net(&mut self, c: V3) {
+        self.add_hidden(c - v3(0.12, 0.0, 0.12), c + v3(0.12, 5.4, 0.12), Mat::Metal);
+        self.rod(c, c + V3::UP * 5.4, 0.12, STEEL);
+        self.props.push(Prop::Rod { a: c + V3::UP * 5.4, b: c + V3::UP * 5.62, r: [0.24, 0.03], col: RED });
+        let rings = [(0.95f32, 2.5f32), (1.75, 1.95), (2.2, 1.2), (3.0, 1.35), (3.9, 0.7), (4.5, 0.45)];
+        let at = |(y, r): (f32, f32), k: usize, half: f32| {
+            let a = (k as f32 + half) * PI / 4.0;
+            // Los nudos no van a nivel: la red cuelga
+            c + v3(a.cos() * r, y + 0.16 * ((k * 5 % 8) as f32 / 4.0 - 0.9), a.sin() * r)
+        };
+        for (i, &ring) in rings.iter().enumerate() {
+            let half = 0.5 * (i % 2) as f32;
+            for k in 0..8 {
+                let p = at(ring, k, half);
+                self.rod(p, at(ring, (k + 1) % 8, half), 0.024, ROPE);
+                if let Some(&next) = rings.get(i + 1) {
+                    self.rod(p, at(next, k, 0.5 - half), 0.024, ROPE);
+                    self.rod(p, at(next, (k + if half > 0.0 { 1 } else { 7 }) % 8, 0.5 - half), 0.024, ROPE);
+                }
+            }
+        }
+        for k in 0..4 {
+            let a = (k as f32 + 0.5) * FRAC_PI_2;
+            self.rod(c + V3::UP * 5.35, c + v3(a.cos() * 3.4, 0.02, a.sin() * 3.4), 0.022, [0.12, 0.13, 0.14]);
+        }
+    }
+
+    /// Valla verde de barrotes torcidos. Entre ellos pasan las balas y la vista, no la
+    /// gente: por eso solo son macizos los travesaños, a la altura de rodilla y pecho.
+    fn railing(&mut self, a: V3, b: V3) {
+        let d = (b - a).norm();
+        let len = (b - a).len();
+        let w = v3(0.04, 0.0, 0.04);
+        for (y0, y1) in [(0.0f32, 0.12f32), (0.44, 0.56), (1.24, 1.36), (2.0, 2.08)] {
+            self.add_hidden(a - w + V3::UP * y0, b + w + V3::UP * y1, Mat::Metal);
+            if y0 != 1.24 {
+                self.props.push(Prop::Cloth { b: Aabb::new(a - w * 0.6 + V3::UP * y0, b + w * 0.6 + V3::UP * y1), col: GREEN });
+            }
+        }
+        for k in 0..=(len / 0.15) as usize {
+            let p = a + d * (k as f32 * 0.15);
+            let (h, t) = (hash3(p), hash3(p + V3::X));
+            if k % 14 == 0 {
+                self.rod(p, p + V3::UP * 2.4, 0.05, GREEN);
+            } else {
+                self.rod(p + d * ((h - 0.5) * 0.22) + V3::UP * 0.08, p + d * ((t - 0.5) * 0.22) + V3::UP * (2.12 + 0.22 * h), 0.02, GREEN);
+            }
+        }
+    }
+
+    /// Troncos cruzados entre postes, para trepar.
+    fn logs(&mut self, c: V3) {
+        self.add_hidden(c + v3(-2.0, 0.0, -0.45), c + v3(2.0, 0.8, 0.45), Mat::Wood);
+        for (x, z, h) in [(-1.7f32, 0.3f32, 1.9f32), (-0.9, -0.4, 0.95), (-0.2, 0.35, 1.7), (0.6, -0.35, 1.3), (1.1, 0.4, 2.0), (1.8, -0.2, 1.25)] {
+            self.rod(c + v3(x, 0.0, z), c + v3(x, h, z), 0.13, LOG);
+        }
+        for (x0, y0, z0, x1, y1, z1) in [(-2.2f32, 0.18f32, -0.2f32, 0.6f32, 0.3f32, 0.3f32), (-1.6, 0.6, 0.15, 1.2, 0.36, -0.25), (-0.4, 0.2, -0.3, 2.3, 0.55, 0.15), (-2.0, 0.42, 0.35, 0.3, 0.72, -0.15), (0.0, 0.7, 0.2, 2.2, 0.76, -0.1), (-1.0, 0.14, 0.4, 2.0, 0.16, 0.35)] {
+            self.rod(c + v3(x0, y0, z0), c + v3(x1, y1, z1), 0.12, LOG);
+        }
+    }
+
+    /// Tirolina a lo largo de X, entre dos caballetes.
+    fn zipline(&mut self, a: V3, len: f32) {
+        for (x, s) in [(0.0f32, 1.0f32), (len, -1.0)] {
+            let p = a + V3::X * x;
+            self.rod(p - V3::X * (s * 0.35), p + v3(0.0, 3.5, 0.0), 0.13, [0.72, 0.50, 0.30]);
+            for z in [-1.0f32, 1.0] {
+                self.rod(p + v3(s * 1.0, 0.0, z), p + v3(s * 0.1, 2.7, z * 0.1), 0.05, STEEL);
+            }
+            self.add_hidden(p - v3(0.16, 0.0, 0.16), p + v3(0.16, 3.2, 0.16), Mat::Wood);
+        }
+        self.rod(a + V3::UP * 3.3, a + v3(len, 3.0, 0.0), 0.02, [0.2, 0.2, 0.2]);
+        self.add(a + v3(0.3, 0.0, -0.6), a + v3(1.5, 0.34, 0.6), Mat::Wood);
+    }
+
+    /// Fuente de hierro verde sobre su losa.
+    fn fountain(&mut self, c: V3) {
+        let teal = [0.10, 0.52, 0.42];
+        for (y0, y1, r0, r1) in [(0.0f32, 0.14f32, 0.24f32, 0.21f32), (0.14, 0.92, 0.16, 0.15), (0.92, 1.0, 0.23, 0.23), (1.0, 1.14, 0.20, 0.17), (1.14, 1.24, 0.17, 0.08), (1.24, 1.38, 0.035, 0.01)] {
+            self.props.push(Prop::Rod { a: c + V3::UP * y0, b: c + V3::UP * y1, r: [r0, r1], col: teal });
+        }
+        self.rod(c + v3(0.12, 0.84, 0.0), c + v3(0.3, 0.78, 0.0), 0.035, teal);
+        self.add_hidden(c - v3(0.18, 0.0, 0.18), c + v3(0.18, 1.2, 0.18), Mat::Metal);
+        self.props.push(Prop::Cloth { b: Aabb::new(c + v3(-0.45, 0.0, -0.55), c + v3(1.3, 0.05, 0.55)), col: [0.66, 0.64, 0.60] });
+    }
+
+    /// Eguzkilore de acero oxidado, nuestra: el parque de verdad tiene otra escultura, con autor.
+    fn eguzkilore(&mut self, c: V3) {
+        self.add(c - v3(0.45, 0.0, 0.8), c + v3(0.45, 1.5, 0.8), Mat::Ashlar);
+        let hub = c + V3::UP * 3.5;
+        self.rod(c + V3::UP * 1.5, hub, 0.1, CORTEN);
+        self.rod(hub - V3::X * 0.14, hub + V3::X * 0.14, 0.42, CORTEN);
+        for k in 0..20 {
+            let a = k as f32 * PI / 10.0;
+            let out = v3(0.0, a.cos(), a.sin());
+            let side = if k % 2 == 0 { 0.07 } else { -0.07 };
+            self.props.push(Prop::Rod { a: hub + out * 0.3 + V3::X * side, b: hub + out * if k % 2 == 0 { 1.45 } else { 1.05 } + V3::X * (side * 2.5), r: [0.11, 0.015], col: CORTEN });
         }
     }
 
     pub(crate) fn bench(&mut self, c: V3, along_x: bool) {
         let (l, d) = if along_x { (v3(0.9, 0.0, 0.0), v3(0.0, 0.0, 0.25)) } else { (v3(0.0, 0.0, 0.9), v3(0.25, 0.0, 0.0)) };
-        self.add(c - l - d, c + l + d + V3::UP * 0.46, Mat::Wood);
+        self.add_hidden(c - l - d, c + l + d + V3::UP * 0.46, Mat::Wood);
+        let brown = [0.42, 0.24, 0.19];
+        self.props.push(Prop::Cloth { b: Aabb::new(c - l - d + V3::UP * 0.40, c + l + d + V3::UP * 0.46), col: brown });
+        self.props.push(Prop::Cloth { b: Aabb::new(c - l + d * 0.84 + V3::UP * 0.62, c + l + d + V3::UP * 0.86), col: brown });
+        for s in [-0.8f32, 0.8] {
+            self.rod(c + l * s + d * 0.9, c + l * s + d * 0.9 + V3::UP * 0.82, 0.025, [0.16, 0.16, 0.17]);
+            self.rod(c + l * s - d * 0.8, c + l * s - d * 0.8 + V3::UP * 0.42, 0.025, [0.16, 0.16, 0.17]);
+        }
     }
 
     /// Autobús atravesado en la avenida, a lo largo de X.
@@ -166,10 +307,16 @@ impl World {
         }
     }
 
-    /// Árbol de otro color: ciruelo rojo, tilo o sauce gris.
+    /// Árbol de otro color: frutal en flor, tilo, abedul…
     fn leafy(&mut self, p: V3, size: f32, tone: Tone) {
         self.add_hidden(p - v3(0.22, 0.0, 0.22), p + v3(0.22, 3.0, 0.22), Mat::Bark);
         self.props.push(Prop::Leafy { pos: p, size, tone });
+    }
+
+    /// Arboleda de primavera: abedules entre árboles de hoja nueva.
+    fn grove(&mut self, x: f32, z: f32) {
+        let k = hash3(v3(x, 7.0, z));
+        self.leafy(v3(x, 0.0, z), 0.95 + 0.25 * k, if k < 0.5 { Tone::Birch } else { Tone::Lime });
     }
 
     /// Conífera hasta el suelo; `slim`, ciprés.
@@ -186,11 +333,36 @@ impl World {
             let a = x0 + k as f32 * w;
             let (z0, z1) = if s > 0.0 { (32.5, 42.0) } else { (-42.0, -32.5) };
             self.house_styled([a, a + w, z0, z1], 3, kind, &[N, S], 4);
-            // Jardincito con su seto bajo, abierto delante de la puerta
-            for (q0, q1) in [(a + 0.2, a + w * 0.5 - 1.3), (a + w * 0.5 + 1.3, a + w - 0.2)] {
-                let (lo, hi) = (v3(q0, 0.0, s * 30.2 - 0.25), v3(q1, 0.95, s * 30.2 + 0.25));
-                self.add_hidden(lo, hi, Mat::Hedge);
-                self.props.push(Prop::Vines(Aabb::new(lo, hi)));
+            // Jardincito tras su tapia de ladrillo y lona verde, abierta delante de la puerta
+            let z = s * 30.2;
+            for (n, (q0, q1)) in [(a + 0.2, a + w * 0.5 - 1.3), (a + w * 0.5 + 1.3, a + w - 0.2)].into_iter().enumerate() {
+                self.add(v3(q0, 0.0, z - 0.14), v3(q1, 0.42, z + 0.14), Mat::Plaster);
+                if hash3(v3(q0, s, 4.0)) < 0.35 {
+                    // Aquí la hiedra se ha comido la lona
+                    let b = Aabb::new(v3(q0, 0.0, z - 0.3), v3(q1, 1.3, z + 0.3));
+                    self.add_hidden(b.min, b.max, Mat::Hedge);
+                    self.props.push(Prop::Vines(b));
+                } else {
+                    self.painted(v3(q0, 0.42, z - 0.03), v3(q1, 1.18, z + 0.03), GREEN, Mat::Wood);
+                    for q in [q0 + 0.2, q1 - 0.2] {
+                        self.add(v3(q - 0.2, 0.42, z - 0.2), v3(q + 0.2, 1.3, z + 0.2), Mat::Plaster);
+                        self.painted(v3(q - 0.24, 1.3, z - 0.24), v3(q + 0.24, 1.38, z + 0.24), [0.94, 0.93, 0.90], Mat::Ashlar);
+                    }
+                }
+                // Un olivo o una palmera en algún jardín
+                let (x, luck) = ((q0 + q1) * 0.5, hash3(v3(q0, s, 9.0)));
+                if n == 1 && luck < 0.45 {
+                    self.leafy(v3(x, 0.0, s * 31.3), 0.42, Tone::Olive);
+                } else if n == 1 && luck < 0.6 {
+                    self.add_hidden(v3(x - 0.18, 0.0, s * 31.3 - 0.18), v3(x + 0.18, 3.0, s * 31.3 + 0.18), Mat::Bark);
+                    self.props.push(Prop::Palm { pos: v3(x, 0.0, s * 31.3), h: 4.2 });
+                }
+            }
+            if k > 0 {
+                // Muro de ladrillo entre jardines, con su albardilla
+                let (n, f) = ((s * 30.4).min(s * 32.5), (s * 30.4).max(s * 32.5));
+                self.add(v3(a - 0.12, 0.0, n), v3(a + 0.12, 1.45, f), Mat::Plaster);
+                self.painted(v3(a - 0.18, 1.45, n), v3(a + 0.18, 1.55, f), [0.84, 0.82, 0.77], Mat::Ashlar);
             }
         }
     }
@@ -238,15 +410,16 @@ let p = c.lerp(p, 0.97);
 
         // ---- Isla y orillas, arboladas como en la foto
         for (x, y, h) in [(420.0, 300.0, 0.0f32), (412.0, 345.0, 0.0), (392.0, 408.0, 0.0), (372.0, 455.0, 0.0), (468.0, 296.0, 0.0), (530.0, 280.0, 1.0)] {
-            w.leafy(photo(x, y), 0.8, if h > 0.0 { Tone::Lime } else { Tone::Silver });
+            w.leafy(photo(x, y), 0.8, if h > 0.0 { Tone::Birch } else { Tone::Silver });
         }
-        for (x, y, h) in [(296.0, 172.0, 7.5f32), (285.0, 235.0, 9.0), (262.0, 310.0, 8.0), (205.0, 352.0, 9.0), (308.0, 318.0, 7.0), (345.0, 325.0, 6.0), (245.0, 255.0, 8.5), (232.0, 520.0, 8.0), (270.0, 545.0, 7.0), (200.0, 480.0, 7.5)] {
+        for (x, y, h) in [(296.0, 172.0, 7.5f32), (285.0, 235.0, 9.0), (262.0, 310.0, 8.0), (205.0, 352.0, 9.0), (308.0, 318.0, 7.0), (245.0, 255.0, 8.5), (232.0, 520.0, 8.0), (270.0, 545.0, 7.0), (200.0, 480.0, 7.5)] {
             w.conifer(photo(x, y), h, false);
         }
         for (x, y) in [(432.0, 165.0), (468.0, 188.0), (590.0, 118.0), (640.0, 170.0), (240.0, 200.0), (250.0, 580.0), (330.0, 640.0), (440.0, 612.0), (180.0, 420.0)] {
             let p = photo(x, y);
-            w.tree(p.x, p.z);
+            w.grove(p.x, p.z);
         }
+        w.leafy(photo(352.0, 330.0), 0.9, Tone::Willow);
         // Barrera de árboles oscuros entre el lago y la pradera
         for (x, y) in [(725.0, 285.0), (712.0, 325.0), (695.0, 360.0), (672.0, 395.0), (520.0, 562.0), (555.0, 535.0), (588.0, 520.0)] {
             w.leafy(photo(x, y), 0.85, Tone::Dark);
@@ -256,20 +429,28 @@ let p = c.lerp(p, 0.97);
         }
 
         // ---- Paseo doble con los árboles redondos en medio, y la glorieta
-        for (x, tone) in [(3.0f32, Tone::Lime), (-1.5, Tone::Dark), (-23.5, Tone::Lime), (-27.5, Tone::Dark)] {
-            w.leafy(v3(x, 0.0, 0.0), 0.75, tone);
+        for x in [3.0f32, -1.5, -28.4] {
+            w.leafy(v3(x, 0.0, 0.0), 0.75, Tone::Lime);
         }
+        w.eguzkilore(v3(-24.4, 0.0, 0.0));
         let g = CIRCLE.0;
         w.add(g + v3(-3.0, 0.0, -1.6), g + v3(3.0, 0.36, 1.6), Mat::Ashlar);
-        for (x, h) in [(-1.4f32, 3.4f32), (0.0, 4.6), (1.4, 3.0)] {
-            // La escultura del 0,7 %: aquí, tres prismas nuestros
-            w.add(g + v3(x - 0.3, 0.36, -0.3), g + v3(x + 0.3, h, 0.3), Mat::Metal);
+        // Farola alta de dos brazos
+        w.add_hidden(g - v3(0.1, 0.0, 0.1), g + v3(0.1, 7.0, 0.1), Mat::Metal);
+        w.rod(g, g + V3::UP * 7.0, 0.09, [0.30, 0.34, 0.36]);
+        w.rod(g + v3(0.0, 6.9, -0.7), g + v3(0.0, 6.9, 0.7), 0.04, [0.30, 0.34, 0.36]);
+        for z in [-0.75f32, 0.75] {
+            w.props.push(Prop::Rod { a: g + v3(0.0, 6.75, z), b: g + v3(0.0, 7.0, z), r: [0.28, 0.14], col: [0.90, 0.80, 0.52] });
         }
         for s in [-1.0f32, 1.0] {
-            // Hileras cruzadas: tilos en la glorieta y ciruelos rojos antes del estanque
+            // Túnel de ramas sobre el paseo que cruza, y frutales en flor antes del estanque
+            for k in 0..4 {
+                for x in [-16.5f32, -11.5] {
+                    w.leafy(v3(x, 0.0, s * (10.8 + 4.4 * k as f32)), 0.85, Tone::Lime);
+                }
+            }
             for k in 0..5 {
-                w.leafy(v3(-14.0 + 0.8 * (k % 2) as f32, 0.0, s * (10.5 + 3.6 * k as f32)), 0.85, Tone::Lime);
-                w.leafy(v3(-30.4 - 0.7 * (k % 2) as f32, 0.0, s * (8.0 + 3.9 * k as f32)), 0.95, Tone::Plum);
+                w.leafy(v3(-30.4 - 0.7 * (k % 2) as f32, 0.0, s * (8.0 + 3.9 * k as f32)), 0.85, Tone::Blossom);
             }
             // Arbustos a los lados del paseo
             for (x, l) in [(7.0f32, 2.4f32), (0.5, 3.0), (-4.5, 2.2), (-22.8, 3.0), (-27.2, 1.6)] {
@@ -278,15 +459,15 @@ let p = c.lerp(p, 0.97);
                 w.props.push(Prop::Vines(Aabb::new(lo, hi)));
             }
             for (x, z) in [(1.5f32, 11.0f32), (-3.0, 13.5), (4.5, 14.5), (-7.5, 11.5)] {
-                w.leafy(v3(x, 0.0, s * z), 0.75, if (x + z) as i32 % 2 == 0 { Tone::Dark } else { Tone::Plum });
+                w.leafy(v3(x, 0.0, s * z), 0.75, if (x + z) as i32 % 2 == 0 { Tone::Birch } else { Tone::Lime });
             }
         }
         // Al norte, pradera y coníferas; al sur, arboleda cerrada
-        for (x, z, h, slim) in [(-19.5, 12.0, 7.5, false), (-24.0, 15.0, 6.5, false), (-19.0, 18.5, 9.5, true), (-22.0, 22.5, 9.0, true), (-26.5, 20.0, 8.0, false), (-26.0, 10.5, 10.0, true), (-35.5, 20.5, 7.0, false), (-50.5, 21.0, 7.5, false), (-36.0, -21.5, 8.0, false), (-37.5, -11.0, 7.0, false)] {
+        for (x, z, h, slim) in [(-19.5, 12.0, 7.5, false), (-24.0, 15.0, 6.5, false), (-19.5, 18.5, 16.0, true), (-22.0, 22.5, 13.5, true), (-26.5, 20.0, 8.0, false), (-26.0, 10.5, 15.0, true), (-38.4, -21.6, 10.0, false), (-33.0, -25.0, 8.5, false)] {
             w.conifer(v3(x, 0.0, z), h, slim);
         }
-        for (x, z) in [(-19.0, -12.0), (-24.5, -13.5), (-20.0, -18.5), (-26.0, -20.0), (-19.0, -24.0), (5.0, -20.0), (-1.0, -22.5), (-7.0, -19.0), (9.0, -24.0), (5.0, 23.5), (-10.0, 23.5), (-47.5, 10.5), (-51.0, 14.5), (-36.0, 11.0), (-52.0, -28.0)] {
-            w.tree(x, z);
+        for (x, z) in [(-19.0, -12.0), (-22.5, -11.5), (-20.0, -18.5), (-26.0, -20.0), (-19.0, -24.0), (5.0, -20.0), (-1.0, -22.5), (-7.0, -19.0), (9.0, -24.0), (5.0, 23.5), (-9.0, 23.5), (-47.5, 10.5), (-36.0, 10.6)] {
+            w.grove(x, z);
         }
 
         // ---- Estanque verdoso entre sauces grises, y la plaza roja
@@ -296,13 +477,37 @@ let p = c.lerp(p, 0.97);
             w.add_hidden(a, b, Mat::Ground);
         }
         for (x, z) in [(-33.0, 4.6), (-36.8, 5.2), (-40.5, 4.5), (-33.4, -4.8), (-37.2, -5.2), (-41.0, -4.7)] {
-            w.leafy(v3(x, 0.0, z), 0.85, Tone::Silver);
+            w.leafy(v3(x, 0.0, z), 0.95, Tone::Poplar);
         }
+        w.fountain(v3(-29.4, 0.0, 6.2));
+
+        // ---- Montículos junto a la plazoleta; al sur, redes, troncos y tirolina
+        w.mound(v3(-50.2, 0.0, 20.5), 5.5, 1.2);
+        w.mound(v3(-35.4, 0.0, 19.8), 4.3, 0.9);
+        for c in NETS {
+            w.net(c);
+        }
+        w.logs(v3(-35.2, 0.0, -21.8));
+        w.zipline(v3(-27.6, 0.0, -15.8), 8.6);
+        // Caseta de la luz
+        w.painted(v3(-40.4, 0.0, -25.6), v3(-38.8, 2.1, -23.8), [0.55, 0.56, 0.58], Mat::Ashlar);
+        w.painted(v3(-40.5, 2.1, -25.7), v3(-38.7, 2.22, -23.7), [0.84, 0.80, 0.70], Mat::Ashlar);
 
         // ---- Skate: losa con rampas enfrentadas y cajón
         w.tiers(-50.6, [-14.5, -8.0], 4, 0.6, -1.0, Mat::Ashlar);
         w.tiers(-44.0, [-14.5, -8.0], 4, 0.6, 1.0, Mat::Ashlar);
         w.add(v3(-48.9, 0.0, -11.7), v3(-45.7, 0.5, -10.7), Mat::Ashlar);
+
+        w.railing(v3(-40.7, 0.0, -16.2), v3(-40.7, 0.0, -6.5));
+        w.railing(v3(-46.4, 0.0, -6.5), v3(-40.7, 0.0, -6.5));
+        // Barra de deslizar, murete de la entrada y panel de aviso
+        w.rod(v3(-48.6, 0.42, -13.2), v3(-46.0, 0.42, -13.2), 0.035, STEEL);
+        for x in [-48.4f32, -46.2] {
+            w.rod(v3(x, 0.0, -13.2), v3(x, 0.42, -13.2), 0.03, STEEL);
+        }
+        w.add(v3(-53.4, 0.0, -6.6), v3(-51.0, 0.5, -6.2), Mat::Ashlar);
+        w.painted(v3(-50.6, 0.15, -6.5), v3(-50.0, 2.3, -6.38), [0.90, 0.90, 0.88], Mat::Metal);
+        w.props.push(Prop::Cloth { b: Aabb::new(v3(-50.48, 1.3, -6.52), v3(-50.12, 1.62, -6.36)), col: YELLOW });
 
         // ---- Parque infantil: nave abierta de cubierta blanca y remate oscuro
         let [x0, x1, z0, z1] = PLAYGROUND;
@@ -368,6 +573,9 @@ let p = c.lerp(p, 0.97);
             }
             w.bus(v3(8.0 * s, 0.0, 46.0 * s + s));
             for (x, z, along) in [(27.0, 27.0, true), (3.0, 26.0, true), (-12.0, 26.8, true), (-33.5, 26.0, true), (-21.0, 9.5, true), (-9.5, 16.5, false), (9.5, 9.0, true), (-34.0, 13.5, false), (-46.0, 6.6, true), (-54.0, 9.0, false), (44.0, 30.0, true), (-58.0, 22.0, true), (-58.0, 38.0, true), (25.0, 46.0, false), (-24.0, 46.0, false), (-42.0, 46.5, false), (52.0, 28.0, false)] {
+                if s < 0.0 && x == -34.0 {
+                    continue; // ahí están las redes
+                }
                 let (hx, hz) = if along { (1.5, 0.4) } else { (0.4, 1.5) };
                 w.sandbags(v3(x - hx, 0.0, z * s - hz), v3(x + hx, 1.05, z * s + hz));
             }
