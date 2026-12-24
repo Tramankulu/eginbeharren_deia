@@ -67,6 +67,17 @@ const EXTRA: usize = 10;
 /// Gorra pilotka (URSS)
 const PILOTKA: usize = 11;
 
+/// Cabeza del soldado `variant`: las caras segunda y tercera van al final del
+/// archivo, tranquila y gritando. No va a la par del gorro (`variant % 3`).
+fn head(nat: u8, variant: u8, shout: bool) -> usize {
+    let n = pieces()[if nat == na::ZOMBIE { na::DE } else { nat.min(3) } as usize].len();
+    match (variant / 3).wrapping_add(variant) % 3 {
+        0 if shout => SHOUT,
+        0 => HEAD,
+        k => n - 6 + 2 * k as usize + shout as usize,
+    }
+}
+
 /// Torso con abrigo largo, en los ejércitos que lo llevan.
 fn coat(nat: u8) -> Option<usize> {
     match nat {
@@ -87,7 +98,7 @@ fn put(g: &mut Geo, nat: u8, piece: usize, left: bool, f: impl Fn(V3, V3) -> (V3
     let base = g.v.len() as u32;
     // Donde cambia el número hay contorno de tinta; la manga nace del hombro sin él
     const ID: [f32; 13] = [0.15, 0.45, 0.70, 0.95, 0.60, 0.85, 0.38, 0.68, 0.70, 0.68, 0.95, 0.95, 0.15];
-    let id = if coat(nat) == Some(piece) { ID[TORSO] } else { ID[piece] } + if left { 0.13 } else { 0.0 };
+    let id = if coat(nat) == Some(piece) { ID[TORSO] } else { *ID.get(piece).unwrap_or(&ID[HEAD]) } + if left { 0.13 } else { 0.0 };
     for &(q, n, uv) in &p.v {
         let (p, n) = f(q, n);
         let id = if piece == ARM { lerp(ID[TORSO], id, ((-q.y - 0.03) * 9.0).clamp(0.0, 1.0)) } else { id };
@@ -256,7 +267,7 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
     let hr = hf.cross(au).norm();
     let hax = [hr, hr.cross(hf).norm(), hf];
     let neck = on(0.0, 0.55, 0.01);
-    place(g, nat, if look.shout || zombie { SHOUT } else { HEAD }, neck, hax, 1.0);
+    place(g, nat, head(nat, look.variant, look.shout || zombie), neck, hax, 1.0);
     // Solo algunos zombis conservan el casco; los soviéticos llevan casco, gorro o gorra
     if !zombie || look.variant % 2 == 0 {
         let hat = if nat == na::RU { [HELMET, EXTRA, PILOTKA][look.variant as usize % 3] } else { HELMET };
@@ -481,6 +492,13 @@ mod tests {
     fn todas_las_armas_y_naciones() {
         assert!(pieces().iter().all(|p| p.len() > PALM));
         assert!(pieces()[na::US as usize].len() > EXTRA && pieces()[na::RU as usize].len() > PILOTKA);
+        // Las tres caras son piezas distintas y ninguna es un gorro ni un abrigo
+        for nat in [na::US, na::UK, na::RU, na::DE] {
+            let faces: std::collections::HashSet<_> = (0..9).flat_map(|v| [head(nat, v, false), head(nat, v, true)]).collect();
+            assert_eq!(faces.len(), 6);
+            assert!(faces.iter().all(|&k| k == HEAD || k == SHOUT || k >= pieces()[nat as usize].len() - 4));
+            assert!(coat(nat).is_none_or(|c| !faces.contains(&c)));
+        }
         let mut g = Geo::new();
         for idx in 0..crate::sim::GUNS.len() as u8 {
             for nation in [na::US, na::UK, na::RU, na::DE, na::ZOMBIE] {

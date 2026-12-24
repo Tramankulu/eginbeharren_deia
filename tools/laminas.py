@@ -17,19 +17,14 @@ _hojas = {}
 
 
 def hoja(nombre, k=4):
-    """Lámina ampliada, con la línea de tinta nítida y sin el grano del papel."""
+    """Lámina ampliada por cuatro (`amplia.py`), con los colores del original."""
     if nombre not in _hojas:
-        i = cv2.imread(os.path.join(AQUI, nombre + ".png"))
-        i = cv2.fastNlMeansDenoisingColored(i, None, 4, 6, 5, 15)
-        i = cv2.resize(i, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC)
-        # Filtro de choque: devuelve el filo a los bordes que emborrona ampliar
-        for _ in range(2):
-            g = cv2.GaussianBlur(cv2.cvtColor(i, cv2.COLOR_BGR2GRAY), (0, 0), k * 0.45).astype(np.float32)
-            lap = cv2.GaussianBlur(cv2.Laplacian(g, cv2.CV_32F, ksize=5), (0, 0), 1.0)[..., None]
-            m = np.clip(lap / 140, -1, 1)
-            n = np.ones((3, 3), np.uint8)
-            i = np.clip(i + np.maximum(m, 0) * (cv2.erode(i, n).astype(np.float32) - i) - np.minimum(m, 0) * (cv2.dilate(i, n).astype(np.float32) - i), 0, 255).astype(np.uint8)
-        _hojas[nombre] = i[..., ::-1].astype(np.float32) / 255
+        chica = cv2.imread(os.path.join(AQUI, nombre + ".png")).astype(np.float32)
+        i = cv2.imread(os.path.join(AQUI, "x4", nombre + ".webp")).astype(np.float32)
+        # Al ampliar se va un poco el tono: se corrige lo que cambia despacio
+        d = chica - cv2.resize(i, chica.shape[1::-1], interpolation=cv2.INTER_AREA)
+        i += cv2.resize(cv2.GaussianBlur(d, (0, 0), 3), i.shape[1::-1], interpolation=cv2.INTER_LINEAR)
+        _hojas[nombre] = np.clip(i[..., ::-1] / 255, 0, 1)
     return _hojas[nombre]
 
 

@@ -156,7 +156,7 @@ mod tests {
 
     #[test]
     fn el_disparo_manda_en_la_mezcla() {
-        println!("explosión {:.1}, acierto {:.1}, golpe {:.1}, ambiente {:.1}", loud(&crate::sfx::explosion(), 1.0), loud(&crate::sfx::hitmarker(), 0.8), loud(&crate::sfx::hurt(), 0.8), loud(&crate::sfx::ambience(), 0.5));
+        println!("explosión {:.1}, golpe {:.1}, ambiente {:.1}", loud(&crate::sfx::explosion(), 1.0), loud(&crate::sfx::hurt(), 0.8), loud(&crate::sfx::ambience(), 0.5));
         // Con los volúmenes que usa el juego para lo de uno mismo
         let shot = TIROS.iter().flat_map(|t| t.1).map(|o| loud(&muestras(o), 0.85)).fold(0.0, f32::min);
         for (name, set, volume, below) in [("correr", &CORRE[..], 0.6, 9.0), ("quejido", &QUEJIDO, 0.9, 3.0), ("grito", &GRITO, 0.9, 3.0), ("impacto", &IMPACTO, 1.0, 1.5), ("mecanismos", PIEZAS, 0.7, 6.0)] {

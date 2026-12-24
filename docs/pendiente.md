@@ -6,9 +6,8 @@ De más a menos importante. Quien termine algo, que lo quite de aquí.
 
 - [ ] **Medir los fps** en equipos de verdad con tarjeta gráfica (salen arriba a la derecha).
 - [ ] **Actualizar en Windows**: comprobar que se instala en silencio y vuelve a abrir el juego (`src/update.rs`).
-- [ ] **Ropa más nítida de cerca**: la textura de los soldados se emborrona a menos de un metro.
 - [ ] **Ametralladoras montadas**: la cinta no se mueve al disparar.
-- [ ] **Soldados**: espalda y perfil del británico; caras distintas dentro de cada ejército.
+- [ ] **Soldados**: espalda y perfil del británico (la lámina que hay es la del estadounidense).
 - [ ] **Más mapas** (hay nueve). Son sitios reales con plano nuestro: no se copia el de ningún otro juego,
       ni sus nombres de mapa, texturas o casas.
 - [ ] **Barañáin y Pamplona**: que los mire alguien de allí y diga qué no cuadra.

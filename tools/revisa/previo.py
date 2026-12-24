@@ -87,9 +87,11 @@ def manos(armas_):
 def cabezas(grito):
     import figuras as F
     filas = []
-    for nac, gorro in (("us", ""), ("uk", ""), ("ru", ""), ("de", ""), ("ru", "pilotka"), ("ru", "ushanka")):
+    # Las tres caras de cada ejército; los soviéticos, además, con sus tres gorros
+    for nac, q in ((n, q) for n in ("us", "uk", "ru", "de") for q in range(3)):
+        gorro = ("", "pilotka", "ushanka")[q] if nac == "ru" else ""
         D, tex, b = [[], [], [], [], []], [], 0
-        for tinta, (P, pinta_, lo, hi, *_) in ((.2, F.cabeza(nac, grito)), (.7, F.casco(nac, gorro))):
+        for tinta, (P, pinta_, lo, hi, *_) in ((.2, F.cabeza(nac, grito, q)), (.7, F.casco(nac, gorro))):
             v, f, n = F.malla(P, lo, hi, 10 ** 9, .0022)
             c = F.colorea(P, pinta_, v.astype(float), None, F.PAL[nac], .0009)
             tex.append(c)
@@ -107,8 +109,8 @@ def cabezas(grito):
         P_, N_ = np.concatenate(D[0])[caras].reshape(-1, 3), np.concatenate(D[1])[caras].reshape(-1, 3)
         uv = np.stack([(i % lado + .5) / lado, (i // lado + .5) / lado], -1)[np.repeat(caras[:, 0], 3)]
         M = [P_, N_, uv, np.concatenate(D[3])[caras].reshape(-1), np.arange(len(P_)).reshape(-1, 3)]
-        filas.append(np.hstack([pinta(M, t.reshape(lado, lado, 3), (1.6 * np.sin(a), .16, 1.6 * np.cos(a)), (0, .14, 0), 16, 300, 340) for a in (0, .7, 1.57, 3.14)]))
-    return np.vstack([np.hstack(filas[k:k + 2]) for k in (0, 2, 4)])
+        filas.append(np.hstack([pinta(M, t.reshape(lado, lado, 3), (1.6 * np.sin(a), .16, 1.6 * np.cos(a)), (0, .14, 0), 16, 300, 340) for a in (0, .7, 1.57)]))
+    return np.vstack([np.hstack(filas[k:k + 3]) for k in (0, 3, 6, 9)])
 
 
 if __name__ == "__main__":

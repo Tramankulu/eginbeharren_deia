@@ -199,7 +199,6 @@ struct Sounds {
     bg: u8,
     bg_volume: f32,
     ping: Option<Sound>,
-    hit: Option<Sound>,
     hurt: Option<Sound>,
     bounce: Option<Sound>,
     throw: Option<Sound>,
@@ -258,7 +257,6 @@ impl Sounds {
             bg: 0,
             bg_volume: -1.0,
             ping: snd(sfx::ping()).await,
-            hit: snd(sfx::hitmarker()).await,
             hurt: snd(sfx::hurt()).await,
             bounce: snd(sfx::bounce()).await,
             throw: snd(sfx::throw()).await,
@@ -2355,10 +2353,7 @@ impl App {
                     }
                 }
                 Ev::Hit { shooter } if *shooter == me => {
-                    // Una granada que da a varios suena una sola vez
-                    if self.hitmarker < HIT_TIME {
-                        self.sounds.play(&self.sounds.hit, 0.8);
-                    }
+                    // Solo la cruz en la mira: el dueño no quiere que suene
                     self.hitmarker = HIT_TIME;
                     self.hit_kill = false;
                 }
@@ -2366,7 +2361,9 @@ impl App {
                 Ev::Hurt { victim, from } => {
                     let k = self.rng.index(4);
                     if *victim == me {
-                        self.indicators.push((*from, 1.6));
+                        // Varios balazos del mismo sitio son un solo arco: si no, se suman y ciegan
+                        self.indicators.retain(|i| i.0.dist(*from) > 3.0);
+                        self.indicators.push((*from, 1.2));
                         self.shake = (self.shake + 0.3).min(1.0);
                         self.sounds.play(&self.sounds.hurt, 0.8);
                         self.sounds.play(&self.sounds.flesh[k % 3].0[2], 1.0);
@@ -3037,7 +3034,7 @@ impl App {
         // Fogonazo rojo en el instante del balazo
         let k = self.jolt.0 * self.jolt.0;
         if k > 0.01 {
-            draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.65, 0.02, 0.02, 0.34 * k));
+            draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.65, 0.02, 0.02, 0.14 * k));
         }
         let f = cam.fwd.flat().norm();
         let r = f.cross(V3::UP).norm();
@@ -3045,11 +3042,11 @@ impl App {
             let d = (*from - cam.eye).flat();
             let ang = d.dot(r).atan2(d.dot(f));
             let a = (ttl / 0.9).min(1.0);
-            // Arco más grueso en el centro, con borde oscuro para que resalte
-            for (grow, col) in [(0.007, Color::new(0.0, 0.0, 0.0, 0.55 * a)), (0.0, Color::new(0.95, 0.06, 0.05, 0.95 * a))] {
+            // Arco fino y translúcido: avisa sin tapar
+            for (grow, col) in [(0.003, Color::new(0.0, 0.0, 0.0, 0.14 * a)), (0.0, Color::new(0.80, 0.10, 0.08, 0.42 * a))] {
                 let inner = sh * (0.225 - grow);
-                let at = |k: f32, r: f32| vec2(cx + (ang + k * (0.46 + grow * 2.0)).sin() * r, cy - (ang + k * (0.46 + grow * 2.0)).cos() * r);
-                let rim = |k: f32| sh * (0.225 + grow + 0.045 * (1.0 - k * k));
+                let at = |k: f32, r: f32| vec2(cx + (ang + k * (0.30 + grow * 2.0)).sin() * r, cy - (ang + k * (0.30 + grow * 2.0)).cos() * r);
+                let rim = |k: f32| sh * (0.225 + grow + 0.018 * (1.0 - k * k));
                 for i in -8..8 {
                     let (a, b) = (i as f32 / 8.0, (i + 1) as f32 / 8.0);
                     draw_triangle(at(a, inner), at(b, inner), at(a, rim(a)), col);
@@ -4356,7 +4353,8 @@ impl App {
                 }
             }
             1 => {
-                if demo.t > 6.0 {
+                // Para mirar solo soldados y armas no hace falta que empiece la batalla
+                if demo.t > if std::env::var_os("DEIA_SOLDADOS").is_some() { 1.5 } else { 6.0 } {
                     demo.step = if std::env::var_os("DEIA_SOLDADOS").is_some() { 8 } else { 2 };
                     demo.t = 0.0;
                 }

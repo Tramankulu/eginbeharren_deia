@@ -122,6 +122,22 @@ pub struct Brain {
 
 const FOV_COS: f32 = 0.35;
 
+/// Paso de un zombi de la oleada `wave` (fracción de la carrera o del andar de una
+/// persona, y si corre), con `luck` de 0 a 1. Al principio se arrastran; luego cada vez
+/// más trotan y, desde la octava, alguno corre: más que quien anda, menos que quien esprinta.
+pub fn zombie_pace(wave: u16, luck: f32) -> (f32, bool) {
+    let w = wave as f32;
+    let runs = ((w - 7.0) * 0.04).clamp(0.0, 0.25);
+    let trots = ((w - 3.0) * 0.08).clamp(0.0, 0.50);
+    if luck < runs {
+        (0.75, true)
+    } else if luck < runs + trots {
+        (0.85, false)
+    } else {
+        ((0.46 + 0.02 * w).min(0.68), false)
+    }
+}
+
 impl Brain {
     pub fn new(skill: f32, zombie: bool, seed: u64) -> Brain {
         let mut rng = Rng::new(seed.max(1));
@@ -593,8 +609,7 @@ impl Brain {
             let r = V3::right_of_yaw(self.yaw);
             cmd.fwd = Cmd::axis(m.dot(f) * self.zombie_speed);
             cmd.strafe = Cmd::axis(m.dot(r) * self.zombie_speed);
-            if self.zombie_sprint && d < 25.0 {
-                cmd.fwd = Cmd::axis(1.0);
+            if self.zombie_sprint {
                 cmd.buttons |= btn::SPRINT;
             }
         }

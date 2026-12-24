@@ -173,7 +173,7 @@ En Windows hay un acceso «Servidor dedicado de Eginbeharraren deia» en el men�
 | Buscar y destruir | Rondas sin reaparición, 2 min 30 s. Los atacantes colocan la bomba (mantener F, 5 s) en el objetivo A o B; los defensores la desactivan (7 s) antes de 45 s. También se gana eliminando al otro equipo. Cambio de papeles a las 3 rondas; gana quien llegue a 4. Los caídos ven la ronda desde un compañero. |
 | Captura la bandera | Roba la bandera enemiga y llévala a tu base con la tuya en casa. Si muere el portador, cae; un compañero la devuelve tocándola o vuelve sola en 30 s. 5 capturas (15 min). |
 | Cuartel General | Aparece una radio en algún punto del pueblo. El primer equipo que se queda 8 s a su lado la toma y suma un punto cada 2 s; el enemigo la destruye quedándose 8 s sin defensores cerca. A los 90 s se traslada. Quien tiene el cuartel tarda más en reaparecer. 150 puntos (15 min). |
-| Zombis | Cooperativo: todos contra oleadas de zombis cada vez más numerosos, duros y rápidos. Quien cae vuelve en la siguiente oleada; si caen todos, se acaba. |
+| Zombis | Cooperativo: todos contra oleadas de zombis cada vez más numerosos y duros; algunos acaban corriendo, pero esprintando se les deja atrás. Quien cae vuelve en la siguiente oleada; si caen todos, se acaba, y jugando a solas se repite la oleada. |
 
 Con bots, la partida espera a que quien la crea elija sus armas.
 Empieza cuando hay al menos dos jugadores (uno por equipo en los modos por equipos),

@@ -1233,7 +1233,7 @@ impl Server {
         let side = self.side_of(id, team);
         let (pos, yaw) = self.pick_spawn(id, team);
         let nat = self.nation_of(side);
-        let zhealth = 60.0 + 15.0 * self.wave as f32;
+        let zhealth = 60.0 + 12.0 * self.wave as f32;
         let s = self.slots[id].as_mut().unwrap();
         s.ps = PState::equip(pos, yaw, side, if s.zombie { nation::ZOMBIE } else { nat }, &s.loadout);
         if self.cfg.training && !s.is_bot() {
@@ -2407,7 +2407,7 @@ impl Server {
             .filter_map(|i| self.slots[i].as_ref().filter(|s| !s.zombie && s.alive).map(|s| (i, s.ps.pos)))
             .collect();
         let zombies: Vec<usize> = (0..self.slots.len()).filter(|&i| self.slots[i].as_ref().map(|s| s.zombie).unwrap_or(false)).collect();
-        let dmg = 28.0 + 2.0 * self.wave as f32;
+        let dmg = (28.0 + 1.5 * self.wave as f32).min(45.0);
         for &z in &zombies {
             let s = self.slots[z].as_mut().unwrap();
             s.melee_cd -= dt;
@@ -2442,20 +2442,30 @@ impl Server {
             return;
         }
         let alive_z = self.slots.iter().flatten().filter(|s| s.zombie && s.alive).count();
-        let cap = (8 + self.wave as usize).min(14);
+        // Cuantos menos quedan para defenderse, menos zombis a la vez
+        let living = self.slots.iter().flatten().filter(|s| !s.zombie && s.alive).count();
+        let cap = (5 + self.wave as usize).min(8 + 2 * living).min(14);
         if self.zombies_to_spawn > 0 && alive_z < cap && self.rng.chance(0.04) {
             if let Some(id) = self.add_bot(AXIS, true) {
                 self.zombies_to_spawn -= 1;
                 self.spawn(id);
-                // Más rápidos en cada oleada
-                let wave = self.wave;
+                let pace = crate::bots::zombie_pace(self.wave, self.rng.range(0.0, 1.0));
                 if let Some(b) = self.slots[id].as_mut().and_then(|s| s.bot.as_mut()) {
-                    b.zombie_speed = (0.5 + 0.06 * wave as f32).min(1.0);
-                    b.zombie_sprint = wave >= 5;
+                    (b.zombie_speed, b.zombie_sprint) = pace;
                 }
             }
         }
-        let living = self.slots.iter().flatten().filter(|s| !s.zombie && s.alive).count();
+        if living == 0 && self.human_count() == 1 {
+            // A solas contra la máquina, caer no acaba la partida: se repite la oleada
+            for s in self.slots.iter_mut().filter(|s| s.as_ref().is_some_and(|s| s.zombie)) {
+                *s = None;
+            }
+            self.zombies_to_spawn = 0;
+            self.announce(format!("Oleada {}: habéis caído, empieza de nuevo", self.wave), tone::ALERT);
+            self.wave -= 1;
+            self.wave_break = 5.0;
+            return;
+        }
         if living == 0 {
             self.team_scores[0] = self.wave.saturating_sub(1);
             self.end_match();

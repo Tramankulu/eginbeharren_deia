@@ -59,7 +59,8 @@ Son **archivos generados**: no edites a mano `assets/figuras/*.bin`, `soldados.j
 | Forma de un arma | `tools/arsenal.py` (medidas en cm; y = 0 es la línea de mira) | `python3 tools/exporta.py` |
 | Manos y mangas | `tools/manos.py` | `python3 tools/exporta.py` |
 | Materiales de las armas | `MAT` en `tools/volumen.py` | `python3 tools/exporta.py` |
-| Cabezas, cascos, botas | `tools/figuras.py` | `python3 tools/figuras.py` |
+| Cabezas, cascos, botas | `tools/figuras.py`; las tres caras de cada ejército, en `CARAS` | `python3 tools/figuras.py` |
+| Una lámina | `tools/laminas/` | `python3 tools/amplia.py PESOS.pth LÁMINA` y después `tools/figuras.py` |
 | Cuerpos y ropa | `tools/laminas.py` y `tools/laminas/` | `python3 tools/figuras.py` |
 | Calles, cielo y suelos | `tools/texturas.py`, `src/pueblo.rs` | `python3 tools/texturas.py` |
 | Un mapa | `village()` en `src/world.rs`, `src/granja.rs`, `src/tunez.rs`, `src/sainte_mere.rs`, `src/estacion.rs`, `src/brecourt.rs`, `src/borgona.rs`, `src/lago.rs` o `src/pamplona.rs`; uno nuevo se añade a `MAPS` | compilar; `DEIA_MAPA=1` en las capturas |

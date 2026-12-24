@@ -112,7 +112,8 @@ fn waves(map: u32) {
         s.update();
         max_wave = max_wave.max(s.wave);
         zombies_seen = zombies_seen.max(s.slots.iter().flatten().filter(|p| p.zombie).count());
-        if s.phase == Phase::Intermission {
+        // A solas la partida no acaba: han caído todos y la oleada se repite
+        if s.wave < max_wave {
             break;
         }
     }
@@ -308,5 +309,63 @@ fn los_amigos_empiezan_sin_quien_la_crea() {
         run(&mut s, &mut cs, 5);
         assert_eq!(s.phase, Phase::Playing, "{mode:?} se ha parado al llegar el anfitrión");
         assert!(s.human_count() == 2 && cs[1].snap.is_some(), "{mode:?}: el anfitrión no entra");
+    }
+}
+
+/// Jugando a solas, que te maten no acaba la partida en ningún modo que reaparezca,
+/// y en zombis se repite la oleada.
+#[test]
+fn morir_a_solas_no_acaba_la_partida() {
+    for mode in [Mode::Dm, Mode::Tdm, Mode::Ctf, Mode::Hq, Mode::Zombies] {
+        let mut s = server(vec![mode], if mode == Mode::Zombies { 0 } else { 6 }, None);
+        s.cfg.min_players = 1;
+        let addr: SocketAddr = format!("127.0.0.1:{}", s.local_port()).parse().unwrap();
+        let world = World::village();
+        let mut c = NetClient::connect(addr, "Solo").unwrap();
+        c.ready = true;
+        let (mut deaths, mut back, mut was) = (0, 0, false);
+        for _ in 0..90 * TICK_HZ {
+            c.update(&FrameInput::default(), DT, &world);
+            s.update();
+            assert_ne!(s.phase, Phase::Intermission, "{mode:?}: la partida ha acabado al morir");
+            let Some(me) = s.slots.iter_mut().flatten().find(|p| !p.is_bot()) else { continue };
+            if me.alive && s.phase == Phase::Playing {
+                // A tiro de cualquiera
+                me.health = me.health.min(1.0);
+            }
+            deaths += (was && !me.alive) as u32;
+            back += (deaths > 0 && !was && me.alive) as u32;
+            was = me.alive;
+        }
+        if mode == Mode::Zombies {
+            assert!(deaths > 0 && back > 0, "{deaths} muertes y {back} vueltas");
+            assert_eq!(s.wave, 1, "no se repite la oleada");
+        }
+    }
+}
+
+/// Un zombi nunca corre tanto como una persona que esprinta, y en la quinta oleada
+/// casi todos siguen siendo más lentos que quien anda.
+#[test]
+fn de_los_zombis_se_puede_huir() {
+    let w = World::village();
+    let speed = |cmd: Cmd| {
+        let mut p = PState::new(w.allied_spawns[0], 0.0, ALLIES);
+        let mut rng = deia::math::Rng::new(1);
+        let mut top = 0.0f32;
+        for _ in 0..TICK_HZ {
+            step(&w, &mut p, &cmd, &mut rng);
+            top = top.max(p.vel.flat().len());
+        }
+        top
+    };
+    let run = |fwd: f32, sprint: bool| speed(Cmd { fwd: Cmd::axis(fwd), buttons: if sprint { btn::SPRINT } else { 0 }, ..Default::default() });
+    let (walk, sprint) = (run(1.0, false), run(1.0, true));
+    for wave in 1..40 {
+        let paces: Vec<f32> = (0..20).map(|k| deia::bots::zombie_pace(wave, k as f32 / 20.0)).map(|(f, s)| run(f, s)).collect();
+        assert!(paces.iter().all(|&v| v < sprint * 0.85), "oleada {wave}: {paces:?} contra {sprint}");
+        if wave <= 7 {
+            assert!(paces.iter().all(|&v| v < walk), "oleada {wave}: {paces:?} contra {walk}");
+        }
     }
 }
