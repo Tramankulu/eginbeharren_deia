@@ -18,6 +18,7 @@ pub mod mapas;
 pub mod math;
 pub mod model;
 pub mod net;
+pub mod pamplona;
 pub mod pueblo;
 pub mod sainte_mere;
 pub mod server;

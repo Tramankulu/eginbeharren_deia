@@ -81,7 +81,7 @@ impl World {
         }
     }
 
-    fn bench(&mut self, c: V3, along_x: bool) {
+    pub(crate) fn bench(&mut self, c: V3, along_x: bool) {
         let (l, d) = if along_x { (v3(0.9, 0.0, 0.0), v3(0.0, 0.0, 0.25)) } else { (v3(0.0, 0.0, 0.9), v3(0.25, 0.0, 0.0)) };
         self.add(c - l - d, c + l + d + V3::UP * 0.46, Mat::Wood);
     }

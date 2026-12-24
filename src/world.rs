@@ -1,6 +1,6 @@
 //! Los mapas (Carentan, aquí; la granja, en `granja.rs`; Túnez, en `tunez.rs`;
 //! Sainte-Mère-Église, en `sainte_mere.rs`; Stalingrado, en `estacion.rs`;
-//! Brécourt, en `brecourt.rs`; Borgoña, en `borgona.rs`; Barañáin, en `lago.rs`), hechos de cajas alineadas a los ejes,
+//! Brécourt, en `brecourt.rs`; Borgoña, en `borgona.rs`; Barañáin, en `lago.rs`; Pamplona, en `pamplona.rs`), hechos de cajas alineadas a los ejes,
 //! con colisiones, trazado de rayos y línea de visión.
 
 use crate::math::*;
@@ -203,6 +203,11 @@ pub enum Prop {
     Hut(V3),
     /// Pato, a flote
     Duck(V3),
+    /// Fachada del Ayuntamiento de Pamplona, mirando a -Z
+    TownHall(Aabb),
+    /// Quiosco de música
+    Kiosk(V3),
+    Bullring { c: V3, r: f32 },
     /// Bomba de agua de hierro
     Pump(V3),
     /// Vidriera: rectángulo de `a` a `b` en el plano del muro, mirando a `n`.
@@ -273,6 +278,8 @@ pub enum Kind {
     /// Se entra y se sube al primer piso
     Stairs,
     Ruin,
+    /// Con porche en la fachada de su primera puerta; lo demás, macizo
+    Porch,
     /// Telón de fondo, fuera del mapa
     Backdrop,
 }
@@ -301,6 +308,7 @@ pub struct House {
     pub kind: Kind,
     pub doors: Vec<Side>,
     pub mat: Mat,
+    /// Los 32 bits altos son el estilo: 1, casa de Pamplona; 2, con el caballete en X
     pub seed: u64,
     /// Altura de los muros cuando no tiene pisos (iglesia, granero)
     pub tall: f32,
@@ -315,12 +323,19 @@ impl House {
             self.floors as f32 * FLOOR_H + 0.25
         }
     }
+    /// Casa de Pamplona: revoco de color y tejado tendido, con el alero a la calle.
+    pub fn basque(&self) -> bool {
+        self.seed >> 32 != 0
+    }
     pub fn ridge_x(&self) -> bool {
+        if self.basque() {
+            return self.seed >> 33 != 0;
+        }
         self.floors != 0 && self.x1 - self.x0 >= self.z1 - self.z0
     }
     pub fn rise(&self) -> f32 {
         let span = if self.ridge_x() { self.z1 - self.z0 } else { self.x1 - self.x0 };
-        (span * 0.42).min(4.6)
+        if self.basque() { span * 0.17 } else { (span * 0.42).min(4.6) }
     }
     /// Inicio y fin del muro a lo largo de la fachada y su eje.
     pub fn wall_line(&self, side: Side) -> (f32, f32, f32) {
@@ -608,15 +623,37 @@ impl World {
 
     /// Una casa de Carentan. `doors` son las fachadas con puerta.
     pub(crate) fn house(&mut self, r: [f32; 4], floors: u8, kind: Kind, doors: &[Side]) {
+        self.house_styled(r, floors, kind, doors, 0);
+    }
+
+    pub(crate) fn house_styled(&mut self, r: [f32; 4], floors: u8, kind: Kind, doors: &[Side], style: u64) {
         let [x0, x1, z0, z1] = r;
         let hv = hash3(v3(x0, floors as f32, z0));
         // En Barañáin los bloques son de ladrillo
         let mat = if kind == Kind::Ruin || hv < 0.3 && self.map_id != LAKE { Mat::Ashlar } else { Mat::Plaster };
-        let house = House { x0, x1, z0, z1, floors, kind, doors: doors.to_vec(), mat, seed: (hv * 1e6) as u64, tall: 0.0 };
+        let house = House { x0, x1, z0, z1, floors, kind, doors: doors.to_vec(), mat, seed: (hv * 1e6) as u64 | style << 32, tall: 0.0 };
         let (h, t) = (house.eaves(), WALL_T);
         match kind {
             Kind::Backdrop => {}
             Kind::Solid => self.add(v3(x0, 0.0, z0), v3(x1, h, z1), mat),
+            Kind::Porch => {
+                let (front, d) = (doors[0], crate::pamplona::PORCH);
+                let n = front.normal();
+                let (a0, a1) = if front.along_x() { (x0, x1) } else { (z0, z1) };
+                let depth = if front.along_x() { z1 - z0 } else { x1 - x0 };
+                self.add(v3(x0, FLOOR_H, z0), v3(x1, h, z1), mat);
+                self.add(house.at(front, a0, 0.0, -d), house.at(front, a1, FLOOR_H, -depth), mat);
+                let k = ((a1 - a0) / 3.6).round().max(1.0) as i32;
+                for i in 0..=k {
+                    let q = lerp(a0 + 0.35, a1 - 0.35, i as f32 / k as f32);
+                    self.add(house.at(front, q - 0.35, 0.0, -0.75), house.at(front, q + 0.35, FLOOR_H, -0.05), Mat::Ashlar);
+                }
+                let mid = house.at(front, (a0 + a1) * 0.5, 0.0, 0.0);
+                self.waypoints.extend([mid - n * 2.4, house.at(front, a0 + 1.0, 0.0, -2.4), house.at(front, a1 - 1.0, 0.0, -2.4)]);
+                for i in 0..k {
+                    self.waypoints.push(house.at(front, lerp(a0 + 0.35, a1 - 0.35, (i as f32 + 0.5) / k as f32), 0.0, 1.0));
+                }
+            }
             Kind::Open | Kind::Stairs => {
                 let real = if kind == Kind::Stairs { 2 } else { 1 };
                 for f in 0..real {
@@ -1275,7 +1312,7 @@ impl World {
 
 /// Mapas del juego; su número es el `map_id`. Los escenarios de Blender llevan
 /// como número la huella del archivo.
-pub const MAPS: [&str; 8] = ["Carentan", "La granja", "Túnez", "Sainte-Mère-Église", "Estación de Stalingrado", "Batería de Brécourt", "Borgoña", "Lago de Barañáin"];
+pub const MAPS: [&str; 9] = ["Carentan", "La granja", "Túnez", "Sainte-Mère-Église", "Estación de Stalingrado", "Batería de Brécourt", "Borgoña", "Lago de Barañáin", "Pamplona"];
 pub const FARM: u32 = 1;
 pub const TUNIS: u32 = 2;
 pub const MERE: u32 = 3;
@@ -1283,6 +1320,7 @@ pub const STATION: u32 = 4;
 pub const BRECOURT: u32 = 5;
 pub const BURGUNDY: u32 = 6;
 pub const LAKE: u32 = 7;
+pub const PAMPLONA: u32 = 8;
 
 pub fn builtin(map_id: u32) -> bool {
     (map_id as usize) < MAPS.len()
@@ -1316,6 +1354,7 @@ impl World {
             BRECOURT => World::brecourt(),
             BURGUNDY => World::burgundy(),
             LAKE => World::lake(),
+            PAMPLONA => World::pamplona(),
             _ => World::village(),
         }
     }

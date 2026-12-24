@@ -7,7 +7,7 @@ los clásicos de 2005. Aliados contra Eje en Normandía, Túnez y Stalingrado.
 - **Siete mapas**: Carentan, de calles y casas; la granja, de campos abiertos entre setos; Túnez, de
   callejones y azoteas; Sainte-Mère-Église, con la plaza y su iglesia al amanecer; la estación de
   Stalingrado, nevada y llena de vagones; la batería de Brécourt, de trincheras y cañones; y un
-  pueblo de Borgoña, con viñas y bodega, y el lago de Barañáin. Quien aloja puede jugar en uno suyo hecho en Blender: el juego se lo manda a los demás.
+  pueblo de Borgoña, con viñas y bodega, el lago de Barañáin y el casco viejo de Pamplona. Quien aloja puede jugar en uno suyo hecho en Blender: el juego se lo manda a los demás.
 - **Seis modos**: Todos contra todos, Por equipos, Buscar y destruir, Captura la bandera, Cuartel General y Zombis.
 - **Como en los viejos tiempos**: cualquiera crea partida desde el menú o lanza un servidor
   dedicado; los demás entran con un código o la ven aparecer sola en la red local.
@@ -66,12 +66,19 @@ En el **lago de Barañáin** se cruza con el agua por la rodilla, a la vista de 
 el anfiteatro y el parque infantil. La orilla cubre a quien se agacha dentro, y en medio está la isla con
 su barandilla amarilla. El sitio es real; las medidas y la colocación son nuestras.
 
+![Pamplona](docs/capturas/pamplona.jpg)
+
+El **casco viejo de Pamplona** está en sanfermines. El encierro es la espina del mapa: Santo Domingo, la plaza
+Consistorial, Mercaderes, la curva y la Estafeta, larga y estrecha, hasta la plaza de toros. Para no correrla de
+frente están el zaguán del Ayuntamiento, la nave de San Cernin y los porches de la plaza del Castillo, con su
+quiosco. Las calles se cruzan como en la ciudad, con el norte en su sitio; las medidas están encogidas.
+
 Los soldados salen de las láminas dibujadas de `tools/laminas/`: `tools/laminas.py` mide en ellas la
 silueta (de frente, de perfil y de espaldas), le da volumen y la viste con el propio dibujo, y
 `tools/figuras.py` añade cabeza, casco y manos y lo junta todo. Las armas y las manos en primera persona
 son volúmenes hechos con código (`tools/arsenal.py`, `tools/manos.py`; se exportan con `tools/exporta.py`). No hay modelos de terceros:
 `tools/texturas.py` pinta las texturas y el cielo
-y `src/pueblo.rs` levanta el mapa (`src/world.rs`, `src/granja.rs`, `src/tunez.rs`, `src/sainte_mere.rs`, `src/estacion.rs`, `src/brecourt.rs`, `src/borgona.rs`, `src/lago.rs`). La tinta se puede quitar en
+y `src/pueblo.rs` levanta el mapa (`src/world.rs`, `src/granja.rs`, `src/tunez.rs`, `src/sainte_mere.rs`, `src/estacion.rs`, `src/brecourt.rs`, `src/borgona.rs`, `src/lago.rs`, `src/pamplona.rs`). La tinta se puede quitar en
 *Ajustes › Contorno de tinta*. Si el equipo va por debajo de 40 imágenes por segundo, el
 juego baja solo la calidad de la imagen.
 
@@ -146,7 +153,7 @@ eginbeharraren-deia-server --nombre "Mi servidor" --max 20 --modos tdm,hq,sd,ctf
 | `--nombre` | Nombre que ven los jugadores |
 | `--puerto` | Puerto UDP (por defecto 28960) |
 | `--max` | Jugadores máximos (2–20) |
-| `--mapas` | Rotación: `carentan`, `granja`, `tunez`, `sainte-mere`, `stalingrado`, `brecourt`, `borgona`, `baranain` |
+| `--mapas` | Rotación: `carentan`, `granja`, `tunez`, `sainte-mere`, `stalingrado`, `brecourt`, `borgona`, `baranain`, `pamplona` |
 | `--modos` | Rotación: `dm`, `tdm`, `sd`, `ctf`, `hq`, `zombis` |
 | `--limite` | Límite de puntuación (sustituye al del modo) |
 | `--tiempo` | Límite de tiempo en minutos |

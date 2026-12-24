@@ -11,7 +11,7 @@ use crate::sainte_mere;
 use crate::tunez;
 use crate::math::*;
 use crate::world::*;
-use std::f32::consts::TAU;
+use std::f32::consts::{FRAC_PI_2, TAU};
 
 const WHITE: Col = [1.0, 1.0, 1.0, 1.0];
 /// Piedra clara de los marcos y las esquinas
@@ -171,6 +171,9 @@ pub fn build(w: &World, skip: &[&str]) -> Vec<(Aabb, Geo)> {
                 }
                 g.set(m::CARD).card(*c + v3(0.0, 1.02, -2.24), V3::X * 0.55, V3::UP * 1.02, -V3::Z, DOOR, WHITE);
             }
+            Prop::TownHall(b) => town_hall(&mut g, b),
+            Prop::Kiosk(c) => kiosk(&mut g, *c),
+            Prop::Bullring { c, r } => bullring(&mut g, *c, *r),
             Prop::Duck(p) => {
                 let d = v3((p.x * 7.0).cos(), 0.0, (p.x * 7.0).sin());
                 let (body, head) = if hash3(*p) < 0.5 { ([0.94, 0.93, 0.88, 1.0], [0.94, 0.93, 0.88, 1.0]) } else { ([0.60, 0.52, 0.44, 1.0], [0.14, 0.40, 0.28, 1.0]) };
@@ -237,6 +240,10 @@ fn side_of(n: V3) -> V3 {
 fn ground_mix(w: &World, x: f32, z: f32) -> (f32, f32) {
     if w.map_id == FARM {
         return farm_mix(w, x, z);
+    }
+    if w.map_id == PAMPLONA {
+        // Adoquín, gastado a trechos
+        return ((1.1 - 1.3 * (noise2(x * 0.11, z * 0.11 + 9.0) - 0.55).max(0.0)).clamp(0.0, 1.0), 0.0);
     }
     if w.map_id == LAKE {
         // Césped, con la avenida, el paseo del lago y los caminos
@@ -952,6 +959,10 @@ fn blocks(g: &mut Geo, w: &World) {
 
 /// Tono del revoco: cada casa el suyo.
 fn house_tint(h: &House) -> Col {
+    if h.basque() {
+        let t = [[1.0, 0.86, 0.62], [0.98, 0.76, 0.64], [1.0, 0.97, 0.88], [0.80, 0.88, 0.76], [0.90, 0.64, 0.52], [0.80, 0.87, 0.94], [1.0, 0.92, 0.76]][(h.seed % 7) as usize];
+        return [t[0], t[1], t[2], 1.0];
+    }
     let t = [[1.0, 0.99, 0.97], [0.96, 0.92, 0.90], [1.0, 0.95, 0.88], [0.92, 0.94, 0.96], [1.02, 1.01, 1.0]][(h.seed % 5) as usize];
     [t[0], t[1], t[2], 1.0]
 }
@@ -1017,6 +1028,10 @@ fn house(g: &mut Geo, w: &World, h: &House, rng: &mut Rng) {
             }
         }
         for f in 0..h.floors {
+            // El porche solo tiene huecos abajo por detrás; sus portales los pone el mapa
+            if h.kind == Kind::Porch && f == 0 && n.dot(h.doors[0].normal()) > -0.5 {
+                continue;
+            }
             let y = f as f32 * FLOOR_H;
             let real = match h.kind {
                 Kind::Open => f == 0,
@@ -1064,6 +1079,9 @@ fn house(g: &mut Geo, w: &World, h: &House, rng: &mut Rng) {
                     }
                     continue;
                 }
+                if h.basque() && !real && f > 0 && rng.chance(0.8) {
+                    iron_balcony(g, h, side, q, y, rng);
+                }
                 if h.kind == Kind::Ruin || w.map_id == STATION || rng.chance(0.12) {
                     continue;
                 }
@@ -1081,7 +1099,7 @@ fn house(g: &mut Geo, w: &World, h: &House, rng: &mut Rng) {
             }
         }
         // Hiedra
-        if !backdrop && w.map_id != STATION && !flat && rng.chance(0.28) {
+        if !backdrop && w.map_id != STATION && !flat && !h.basque() && rng.chance(0.28) {
             let q0 = if rng.chance(0.5) { lo + 0.9 } else { hi - 0.9 };
             let top = rng.range(2.5, eaves * 0.8);
             g.set(m::CARD);
@@ -1096,6 +1114,194 @@ fn house(g: &mut Geo, w: &World, h: &House, rng: &mut Rng) {
                     g.card(h.at(side, q, y + 0.2, 0.08 + 0.05 * rng.f()), (r * a.cos() + V3::UP * a.sin()) * s, (V3::UP * a.cos() - r * a.sin()) * s, n, IVY, WHITE);
                 }
             }
+        }
+    }
+}
+
+/// Balcón de forja, alguno engalanado de rojo. Como los de piso, por encima de quien juega.
+fn iron_balcony(g: &mut Geo, h: &House, side: Side, q: f32, y: f32, rng: &mut Rng) {
+    let n = side.normal();
+    let ax = [side_of(n), V3::UP, n];
+    let iron = [0.17, 0.18, 0.20, 1.0];
+    g.set(m::ASHLAR).obox(h.at(side, q, y + 0.42, 0.28), ax, [0.95, 0.07, 0.3], TRIM);
+    g.set(m::METAL);
+    let id = g.id;
+    g.auto = false;
+    for k in 0..9 {
+        g.id = id;
+        g.quad(h.at(side, q - 0.9 + k as f32 * 0.225, y + 0.95, 0.54), ax[0] * 0.016, V3::UP * 0.46, n, iron);
+    }
+    g.auto = true;
+    g.obox(h.at(side, q, y + 1.42, 0.54), ax, [0.95, 0.03, 0.03], iron);
+    for s in [-1.0f32, 1.0] {
+        g.obox(h.at(side, q + s * 0.92, y + 1.42, 0.28), ax, [0.025, 0.03, 0.28], iron);
+    }
+    if rng.chance(0.2) {
+        g.set(m::CLOTH).obox(h.at(side, q, y + 0.9, 0.58), ax, [0.62, 0.52, 0.015], [0.76, 0.13, 0.14, 1.0]);
+        g.obox(h.at(side, q, y + 0.46, 0.585), ax, [0.62, 0.05, 0.016], [0.88, 0.70, 0.30, 1.0]);
+    }
+}
+
+/// Fachada barroca de tres cuerpos de columnas, con reloj, Hércules y la Fama.
+fn town_hall(g: &mut Geo, b: &Aabb) {
+    let (cx, z) = (b.center().x, b.min.z);
+    let half = b.size().x * 0.5;
+    let n = -V3::Z;
+    let ax = [V3::X, V3::UP, V3::Z];
+    let at = |q: f32, y: f32, out: f32| v3(cx + q, y, z - out);
+    let gold = [0.86, 0.66, 0.26, 1.0];
+    let iron = [0.17, 0.18, 0.20, 1.0];
+    let stone = shade(TRIM, 1.04);
+    let tiers = [(0.0f32, 4.4f32), (4.4, 9.0), (9.0, 13.6)];
+    for (t, &(y0, y1)) in tiers.iter().enumerate() {
+        let r = 0.3 - 0.03 * t as f32;
+        for q in [-8.2f32, -7.2, -3.3, -2.3, 2.3, 3.3, 7.2, 8.2] {
+            g.set(m::ASHLAR).obox(at(q, y0 + 0.35, 0.52), ax, [0.36, 0.35, 0.36], stone);
+            g.cylinder(at(q, y0 + 0.7, 0.52), at(q, y1 - 0.85, 0.52), r, r * 0.86, 14, stone, false);
+            g.cylinder(at(q, y1 - 0.85, 0.52), at(q, y1 - 0.6, 0.52), r * 0.9, r * 1.3, 14, if t == 2 { gold } else { stone }, true);
+        }
+        // Cornisa de cada cuerpo, más volada sobre las columnas
+        g.set(m::ASHLAR).obox(at(0.0, y1 - 0.42, 0.42), ax, [half + 0.1, 0.18, 0.5], stone);
+        g.obox(at(0.0, y1 - 0.16, 0.55), ax, [half + 0.3, 0.1, 0.62], shade(stone, 0.95));
+        if t == 0 {
+            g.set(m::CARD);
+            for q in [-5.3f32, 5.3] {
+                g.card(at(q, 2.1, 0.02), V3::X * 0.75, V3::UP * 1.2, n, WINDOW[0], WHITE);
+            }
+            g.set(m::ASHLAR);
+            for s in [-1.0f32, 1.0] {
+                g.obox(at(s * 1.78, 1.75, 0.1), ax, [0.17, 1.75, 0.16], stone);
+                // Prudencia y Justicia, a los lados de la puerta
+                statue(g, at(s * 4.05, 0.35, 0.45), 1.0, 0.0);
+            }
+            continue;
+        }
+        // Balcón corrido abajo; arriba, uno por hueco
+        let rails: &[(f32, f32)] = if t == 1 { &[(0.0, half - 0.1)] } else { &[(-5.3, 1.35), (0.0, 1.5), (5.3, 1.35)] };
+        for &(q, w) in rails {
+            g.set(m::ASHLAR).obox(at(q, y0 + 0.05, 0.75), ax, [w, 0.09, 0.62], stone);
+            g.set(m::METAL).obox(at(q, y0 + 1.12, 1.3), ax, [w, 0.04, 0.04], iron);
+            let k = (w * 2.0 / 0.3) as usize;
+            let id = g.id;
+            g.auto = false;
+            for i in 0..=k {
+                g.id = id;
+                g.obox(at(q - w + i as f32 * 2.0 * w / k as f32, y0 + 0.6, 1.3), ax, [0.018, 0.5, 0.018], iron);
+            }
+            g.auto = true;
+        }
+        for q in [-5.3f32, 0.0, 5.3] {
+            g.set(m::ASHLAR).obox(at(q, y0 + 1.85, 0.05), ax, [0.98, 1.72, 0.07], stone);
+            g.obox(at(q, y0 + 3.66, 0.16), ax, [1.15, 0.1, 0.2], stone);
+            g.set(m::CARD).card(at(q, y0 + 1.75, 0.14), V3::X * 0.74, V3::UP * 1.55, n, WINDOW[0], WHITE);
+            // Leones dorados en la reja: de lejos, un medallón
+            g.set(m::PLAIN).sphere_hi(at(q, y0 + 0.62, 1.34), v3(0.24, 0.27, 0.04), gold);
+        }
+    }
+    let top = b.max.y;
+    // Balaustrada y ático con el reloj
+    g.set(m::ASHLAR);
+    for i in 0..=30 {
+        let q = -half + i as f32 * half / 15.0;
+        if q.abs() > 2.9 {
+            g.obox(at(q, top + 0.45, 0.3), ax, [0.1, 0.4, 0.1], stone);
+        }
+    }
+    g.obox(at(0.0, top + 0.92, 0.3), ax, [half + 0.1, 0.09, 0.2], stone);
+    g.obox(at(0.0, top + 1.9, 0.0), ax, [2.6, 1.9, 0.6], stone);
+    for s in [-1.0f32, 1.0] {
+        g.cylinder(at(s * 2.2, top, 0.75), at(s * 2.2, top + 3.4, 0.75), 0.24, 0.21, 12, stone, true);
+        g.obox(at(s * 3.0, top + 0.9, 0.1), ax, [0.5, 0.9, 0.4], stone);
+    }
+    g.obox(at(0.0, top + 3.75, 0.2), ax, [2.9, 0.16, 0.85], stone);
+    // Frontón curvo, a dovelas
+    for k in 0..9 {
+        let a = (k as f32 + 0.5) * std::f32::consts::PI / 9.0;
+        let d = V3::X * a.cos() + V3::UP * a.sin();
+        g.obox(at(0.0, top + 3.7, 0.2) + v3(a.cos() * 2.3, a.sin() * 1.35, 0.0), [d, d.cross(n), n], [0.2, 0.5, 0.7], stone);
+    }
+    g.obox(at(0.0, top + 4.2, 0.0), ax, [1.9, 0.6, 0.45], stone);
+    let (uv, _) = SIGNS[7];
+    g.set(m::METAL).cylinder(at(0.0, top + 2.0, 0.58), at(0.0, top + 2.0, 0.72), 1.12, 1.12, 24, gold, true);
+    g.set(m::CARD).card(at(0.0, top + 2.0, 0.74), V3::X * 0.98, V3::UP * 0.98, n, uv, WHITE);
+    for s in [-1.0f32, 1.0] {
+        statue(g, at(s * 7.7, top + 0.95, 0.3), 1.15, s);
+    }
+    statue(g, at(0.0, top + 5.1, 0.2), 1.1, 2.0);
+    // Colgaduras y banderas lisas en el balcón
+    for q in [-5.3f32, 0.0, 5.3] {
+        g.set(m::CLOTH).obox(at(q, 4.85, 1.38), ax, [0.8, 0.62, 0.02], [0.74, 0.13, 0.14, 1.0]);
+        g.obox(at(q, 4.27, 1.385), ax, [0.8, 0.06, 0.022], gold);
+    }
+    for (q, col) in [(-1.6f32, [0.76, 0.14, 0.15, 1.0]), (1.6, [0.16, 0.44, 0.28, 1.0])] {
+        let (a, d) = (at(q, 5.3, 1.3), v3(0.0, 0.8, -0.6));
+        g.set(m::METAL).cylinder(a, a + d * 2.6, 0.035, 0.03, 6, iron, false);
+        g.set(m::CLOTH).quad(a + d * 1.9 - V3::UP * 0.55, d * 0.62, V3::UP * 0.55, V3::X, col);
+        g.quad(a + d * 1.9 - V3::UP * 0.55, d * 0.62, V3::UP * 0.55, -V3::X, col);
+    }
+}
+
+/// Estatua de piedra: túnica, cabeza y brazo. `pose` 0, serena; ±1, con la maza al
+/// hombro; 2, con la trompeta.
+fn statue(g: &mut Geo, p: V3, k: f32, pose: f32) {
+    let col = shade(TRIM, 0.9);
+    let up = |y: f32| p + V3::UP * (y * k);
+    g.set(m::ASHLAR).obox(up(0.12), IDENT, [0.34 * k, 0.12 * k, 0.3 * k], shade(col, 0.92));
+    g.set(m::PLAIN).cylinder(up(0.24), up(1.15), 0.3 * k, 0.2 * k, 10, col, false);
+    g.cylinder(up(1.1), up(1.62), 0.2 * k, 0.25 * k, 10, col, true);
+    g.sphere_hi(up(1.88), v3(0.14, 0.17, 0.14) * k, col);
+    let hand = up(1.55) + if pose == 2.0 { v3(0.3, 0.5, -0.2) } else { v3(0.42 * if pose == 0.0 { 1.0 } else { pose }, 0.05, -0.12) } * k;
+    g.cylinder(up(1.52), hand, 0.075 * k, 0.06 * k, 8, col, true);
+    if pose == 2.0 {
+        g.set(m::METAL).cylinder(up(1.86) - V3::Z * (0.14 * k), hand + v3(0.2, 0.5, -0.15) * k, 0.02 * k, 0.1 * k, 10, [0.86, 0.66, 0.26, 1.0], false);
+    } else if pose != 0.0 {
+        g.cylinder(hand - V3::UP * (0.35 * k), hand + v3(0.12 * pose, 0.85, 0.1) * k, 0.05 * k, 0.13 * k, 10, shade(col, 0.8), true);
+    }
+}
+
+fn kiosk(g: &mut Geo, c: V3) {
+    let stone = shade(TRIM, 1.03);
+    g.set(m::ASHLAR);
+    for k in 0..3 {
+        g.cylinder(c + V3::UP * (0.36 * k as f32 - 0.02), c + V3::UP * (0.36 * (k + 1) as f32), 6.0 - 0.6 * k as f32, 6.0 - 0.6 * k as f32, 32, shade(stone, 0.96), true);
+    }
+    for k in 0..8 {
+        let a = (k as f32 + 0.5) * TAU / 8.0;
+        let p = c + v3(a.cos() * 3.9, 1.08, a.sin() * 3.9);
+        g.cylinder(p, p + V3::UP * 0.3, 0.32, 0.28, 12, stone, true);
+        g.cylinder(p + V3::UP * 0.3, p + V3::UP * 3.85, 0.23, 0.19, 12, stone, false);
+        g.cylinder(p + V3::UP * 3.85, p + V3::UP * 4.2, 0.2, 0.36, 12, stone, true);
+        // Remates sobre la cornisa
+        let q = c + v3(a.cos() * 4.1, 6.35, a.sin() * 4.1);
+        g.cylinder(q, q + V3::UP * 0.5, 0.2, 0.2, 10, stone, true);
+        g.sphere_hi(q + V3::UP * 0.7, v3(0.24, 0.24, 0.24), stone);
+    }
+    for (y0, y1, r0, r1) in [(5.28f32, 5.95f32, 4.25f32, 4.25f32), (5.95, 6.35, 4.3, 4.75)] {
+        g.cylinder(c + V3::UP * y0, c + V3::UP * y1, r0, r1, 32, stone, true);
+    }
+    // Cúpula de escamas y linterna
+    g.set(m::ROOF);
+    for k in 0..5 {
+        let (a, b) = (k as f32 / 5.0, (k + 1) as f32 / 5.0);
+        g.cylinder(c + V3::UP * (6.35 + 2.0 * (a * FRAC_PI_2).sin()), c + V3::UP * (6.35 + 2.0 * (b * FRAC_PI_2).sin()), 3.7 * (a * FRAC_PI_2).cos() + 0.4, 3.7 * (b * FRAC_PI_2).cos() + 0.4, 32, WHITE, true);
+    }
+    g.set(m::ASHLAR).cylinder(c + V3::UP * 8.2, c + V3::UP * 9.3, 0.42, 0.42, 12, stone, true);
+    g.set(m::METAL).cylinder(c + V3::UP * 9.3, c + V3::UP * 10.4, 0.5, 0.02, 12, [0.30, 0.42, 0.38, 1.0], true);
+}
+
+/// Plaza de toros: dos pisos de arcos alrededor del ruedo.
+fn bullring(g: &mut Geo, c: V3, r: f32) {
+    let wall = [0.98, 0.90, 0.76, 1.0];
+    g.set(m::PLASTER).cylinder(c, c + V3::UP * 9.0, r, r, 48, wall, true);
+    for y in [4.3f32, 8.7] {
+        g.set(m::ASHLAR).cylinder(c + V3::UP * y, c + V3::UP * (y + 0.4), r + 0.2, r + 0.2, 48, [0.86, 0.46, 0.36, 1.0], true);
+    }
+    let (uv, k) = SIGNS[6];
+    for i in 0..28 {
+        let a = i as f32 * TAU / 28.0;
+        let n = v3(a.cos(), 0.0, a.sin());
+        for (y, w) in [(0.0f32, 0.95f32), (4.8, 0.85)] {
+            g.set(m::CARD).card(c + n * (r + 0.07) + V3::UP * (y + w * k * 0.97), side_of(n) * w, V3::UP * (w * k), n, uv, WHITE);
         }
     }
 }
@@ -1159,7 +1365,7 @@ fn roof(g: &mut Geo, h: &House, rng: &mut Rng) {
             g.quad_n([e + down, e, t, t + down], dir(sg, 0.0), [0.62, 0.56, 0.5, 1.0]);
         }
         // Buhardillas
-        if nave {
+        if nave || h.basque() {
             continue;
         }
         let k = (((l1 - l0) / 3.6) as usize).max(1);
@@ -1555,7 +1761,7 @@ fn distance(g: &mut Geo, w: &World, rng: &mut Rng) {
     g.set(m::GROUND);
     g.id = 0.42;
     // En la granja se ve el horizonte desde el pajar
-    let far = if farm || matches!(w.map_id, STATION | LAKE) { 1500.0 } else { 400.0 };
+    let far = if farm || matches!(w.map_id, STATION | LAKE | PAMPLONA) { 1500.0 } else { 400.0 };
     for (x0, x1, z0, z1) in [(-far, far, 76.0, far), (-far, far, -far, -76.0), (76.0, far, -76.0, 76.0), (-far, -76.0, -76.0, 76.0)] {
         g.quad_grid(v3(x0, -0.05, z0), V3::X * (x1 - x0), V3::Z * (z1 - z0), V3::UP, if farm || w.map_id == STATION { [0.0, 1.0, 1.0, 0.42] } else { [0.2, 0.6, 1.0, 0.42] }, 8, 8);
     }
@@ -1569,6 +1775,13 @@ fn distance(g: &mut Geo, w: &World, rng: &mut Rng) {
             g.set(m::LEAVES).aabb(&Aabb::new(c - e, c + e + V3::UP * rng.range(3.0, 5.0)), shade(if w.map_id == BURGUNDY { [0.60, 0.34, 0.18, 1.0] } else { [0.36, 0.44, 0.22, 1.0] }, rng.range(0.85, 1.1)));
         }
         tower(g, &Aabb::new(v3(-64.0, 0.0, 196.0), v3(-56.8, 25.0, 203.2)), 41.0);
+    }
+    if w.map_id == PAMPLONA {
+        // La catedral, asomada por detrás de la Navarrería
+        for x in [-60.0f32, -42.0] {
+            tower(g, &Aabb::new(v3(x - 3.6, 0.0, 84.0), v3(x + 3.6, 25.0, 91.2)), 34.0);
+        }
+        g.set(m::ASHLAR).aabb(&Aabb::new(v3(-56.4, 0.0, 85.0), v3(-45.6, 17.0, 120.0)), WHITE);
     }
     for _ in 0..if farm { 9 } else { 120 } {
         let a = rng.range(0.0, TAU);

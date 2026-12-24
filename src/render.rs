@@ -4,7 +4,7 @@
 use deia::geo::{sun_dir, Geo};
 use deia::math::*;
 use deia::shader;
-use deia::world::{Aabb, BRECOURT, BURGUNDY, LAKE, MERE, STATION, TUNIS};
+use deia::world::{Aabb, BRECOURT, BURGUNDY, LAKE, MERE, PAMPLONA, STATION, TUNIS};
 use macroquad::miniquad::*;
 use macroquad::prelude::{get_internal_gl, Mat4, Texture2D, Vec3};
 
@@ -79,7 +79,7 @@ pub struct Town {
     /// Tejas esmaltadas y hojas de otoño, en Borgoña
     roof: Texture2D,
     autumn: Texture2D,
-    /// Ladrillo de pisos, teja curva y rótulos en euskera, en Barañáin
+    /// Ladrillo de pisos, teja curva y rótulos en euskera, en Barañáin y Pamplona
     flats: Texture2D,
     clay: Texture2D,
     basque: Texture2D,
@@ -241,6 +241,8 @@ impl Town {
         }
         if map_id == LAKE {
             images[1] = self.flats.raw_miniquad_id();
+        }
+        if matches!(map_id, LAKE | PAMPLONA) {
             images[6] = self.clay.raw_miniquad_id();
             images[8] = self.basque.raw_miniquad_id();
         }

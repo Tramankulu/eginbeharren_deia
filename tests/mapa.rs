@@ -26,7 +26,7 @@ fn walk(w: &World, a: V3, b: V3, secs: f32) -> V3 {
 
 #[test]
 fn se_sube_al_primer_piso_sin_saltar() {
-    for (w, floors) in [(World::village(), 6), (World::farm(), 4), (World::tunis(), 20), (World::sainte_mere(), 8), (World::station(), 14), (World::brecourt(), 6), (World::burgundy(), 8), (World::lake(), 8)] {
+    for (w, floors) in [(World::village(), 6), (World::farm(), 4), (World::tunis(), 20), (World::sainte_mere(), 8), (World::station(), 14), (World::brecourt(), 6), (World::burgundy(), 8), (World::lake(), 8), (World::pamplona(), 8)] {
         let up: Vec<V3> = w.waypoints.iter().copied().filter(|p| p.y > 2.5).collect();
         assert!(up.len() >= floors, "faltan puntos en los primeros pisos: {}", up.len());
         let start = w.allied_spawns[6];
@@ -52,7 +52,7 @@ fn se_sale_del_canal_andando() {
 
 #[test]
 fn todas_las_salidas_llegan_a_los_objetivos() {
-    for w in [World::village(), World::farm(), World::tunis(), World::sainte_mere(), World::station(), World::brecourt(), World::burgundy(), World::lake()] {
+    for w in [World::village(), World::farm(), World::tunis(), World::sainte_mere(), World::station(), World::brecourt(), World::burgundy(), World::lake(), World::pamplona()] {
         for s in w.allied_spawns.iter().chain(&w.axis_spawns) {
             assert!(w.body_free(*s, 0.4, 1.8), "salida tapada: {s:?}");
             for goal in w.bomb_sites.into_iter().chain(w.flag_bases) {
@@ -208,4 +208,24 @@ fn se_vadea_el_lago() {
     let wet = v3(-9.0, deia::lago::BED, 0.0);
     assert_eq!(w.floor_at(wet), deia::lago::BED);
     assert!(PRONE_EYE + deia::lago::BED > deia::lago::WATER, "tumbado, los ojos quedan bajo el agua");
+}
+
+/// El encierro, de Santo Domingo a la plaza de toros, y los atajos: el zaguán del
+/// Ayuntamiento, la nave de San Cernin, el quiosco y los porches.
+#[test]
+fn se_corre_el_encierro() {
+    let w = World::pamplona();
+    let p = |x: f32, y: f32, z: f32| v3(x, y, z);
+    let run = [p(17.0, 0.0, 52.0), p(16.0, 0.0, 28.0), p(-12.0, 0.0, 17.5), p(-32.0, 0.0, 16.0), p(-32.0, 0.0, -20.0), p(-32.0, 0.0, -52.0)];
+    let others = [(p(4.0, 0.0, 28.0), p(4.0, 0.0, 51.0)), (p(20.0, 0.0, 20.0), p(43.0, 0.0, 19.0)), (p(-6.0, 0.0, -25.0), pamplona_kiosk()), (p(10.0, 0.0, -10.0), p(20.0, 0.0, -5.6))];
+    for (a, b) in run.windows(2).map(|q| (q[0], q[1])).chain(others) {
+        for (a, b) in [(a, b), (b, a)] {
+            let end = walk(&w, a, b, 60.0);
+            assert!(end.dist(b) < 1.0, "de {a:?} a {b:?} se queda en {end:?}");
+        }
+    }
+}
+
+fn pamplona_kiosk() -> V3 {
+    deia::pamplona::KIOSK + V3::UP * 1.08
 }

@@ -9,8 +9,9 @@ De más a menos importante. Quien termine algo, que lo quite de aquí.
 - [ ] **Ropa más nítida de cerca**: la textura de los soldados se emborrona a menos de un metro.
 - [ ] **Ametralladoras montadas**: la cinta no se mueve al disparar.
 - [ ] **Soldados**: espalda y perfil del británico; caras distintas dentro de cada ejército.
-- [ ] **Más mapas** (hay ocho). El siguiente es el casco viejo de Pamplona. Son sitios reales con plano nuestro:
-      no se copia el de ningún otro juego, ni sus nombres de mapa, texturas o casas.
+- [ ] **Más mapas** (hay nueve). Son sitios reales con plano nuestro: no se copia el de ningún otro juego,
+      ni sus nombres de mapa, texturas o casas.
+- [ ] **Barañáin y Pamplona**: que los mire alguien de allí y diga qué no cuadra.
 - [ ] **Mapas propios**: elegir entre varios en el menú (hoy el juego usa el que diga `modelos.txt`).
 - [ ] **Traducción al bretón**: que la revise alguien que lo hable.
 
