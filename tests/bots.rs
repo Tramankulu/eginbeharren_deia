@@ -339,7 +339,8 @@ fn morir_a_solas_no_acaba_la_partida() {
         }
         if mode == Mode::Zombies {
             assert!(deaths > 0 && back > 0, "{deaths} muertes y {back} vueltas");
-            assert_eq!(s.wave, 1, "no se repite la oleada");
+            // 0: justo en los cinco segundos antes de repetirla
+            assert!(s.wave <= 1, "no se repite la oleada: va por la {}", s.wave);
         }
     }
 }
@@ -366,6 +367,38 @@ fn de_los_zombis_se_puede_huir() {
         assert!(paces.iter().all(|&v| v < sprint * 0.85), "oleada {wave}: {paces:?} contra {sprint}");
         if wave <= 7 {
             assert!(paces.iter().all(|&v| v < walk), "oleada {wave}: {paces:?} contra {walk}");
+        }
+    }
+}
+
+/// Se lucha con el ejército que se elige: su bando, su uniforme y sus armas.
+#[test]
+fn se_elige_el_ejercito() {
+    let addr = |s: &Server| -> SocketAddr { format!("127.0.0.1:{}", s.local_port()).parse().unwrap() };
+    for (map, mode, army, team, want) in [
+        (0, Mode::Tdm, nation::UK, 1, nation::UK),
+        (0, Mode::Tdm, nation::DE, 2, nation::DE),
+        (0, Mode::Dm, nation::RU, 1, nation::RU),
+        (0, Mode::Dm, nation::DE, 2, nation::DE),
+        (0, Mode::Zombies, nation::RU, 1, nation::RU),
+        // En Stalingrado solo hay soviéticos y alemanes; y un número raro no rompe nada
+        (deia::world::STATION, Mode::Tdm, nation::US, 1, nation::RU),
+        (0, Mode::Tdm, 77, 1, nation::US),
+    ] {
+        let mut s = server(vec![mode], 4, None);
+        s.reconfigure(ServerConfig { maps: vec![map], min_players: 1, wait_humans: true, ..s.cfg.clone() });
+        let world = World::load_map(map);
+        let mut c = NetClient::connect(addr(&s), "Quinto").unwrap();
+        (c.army, c.team_req, c.ready) = (army, team, true);
+        for _ in 0..10 * TICK_HZ {
+            c.update(&FrameInput::default(), DT, &world);
+            s.update();
+        }
+        let me = s.slots.iter().flatten().find(|p| !p.is_bot()).unwrap();
+        assert_eq!(me.ps.nation, want, "mapa {map}, {mode:?}, ejército {army}");
+        assert_eq!(gun(me.ps.guns[0]).nation, want);
+        if mode.teams() {
+            assert_eq!(me.team, team - 1);
         }
     }
 }

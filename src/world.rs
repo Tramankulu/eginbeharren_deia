@@ -150,6 +150,18 @@ pub struct Block {
 
 /// Elementos que se dibujan con formas propias (no son cajas).
 /// No afectan a la jugabilidad: las colisiones siguen siendo los bloques.
+/// Color de las hojas de un árbol del parque.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tone {
+    /// Tilo, verde claro
+    Lime,
+    /// Ciruelo rojo, casi morado
+    Plum,
+    /// Sauce, gris plateado
+    Silver,
+    Dark,
+}
+
 #[derive(Clone, Debug)]
 pub enum Prop {
     House(House),
@@ -203,6 +215,10 @@ pub enum Prop {
     Hut(V3),
     /// Pato, a flote
     Duck(V3),
+    /// Árbol frondoso de otro color
+    Leafy { pos: V3, size: f32, tone: Tone },
+    /// Conífera de `h` metros; `slim`, ciprés
+    Conifer { pos: V3, h: f32, slim: bool },
     /// Fachada del Ayuntamiento de Pamplona, mirando a -Z
     TownHall(Aabb),
     /// Quiosco de música
@@ -308,7 +324,7 @@ pub struct House {
     pub kind: Kind,
     pub doors: Vec<Side>,
     pub mat: Mat,
-    /// Los 32 bits altos son el estilo: 1, casa de Pamplona; 2, con el caballete en X
+    /// Los 32 bits altos son el estilo: 1, casa de Pamplona; 2, con el caballete en X; 4, adosado (5, con el caballete en X)
     pub seed: u64,
     /// Altura de los muros cuando no tiene pisos (iglesia, granero)
     pub tall: f32,
@@ -323,13 +339,20 @@ impl House {
             self.floors as f32 * FLOOR_H + 0.25
         }
     }
+    /// Adosado de Barañáin: tejado de teja a dos aguas y hastial a la calle.
+    pub fn terraced(&self) -> bool {
+        self.seed >> 34 != 0
+    }
     /// Casa de Pamplona: revoco de color y tejado tendido, con el alero a la calle.
     pub fn basque(&self) -> bool {
-        self.seed >> 32 != 0
+        matches!(self.seed >> 32, 1..=3)
     }
     pub fn ridge_x(&self) -> bool {
         if self.basque() {
             return self.seed >> 33 != 0;
+        }
+        if self.terraced() {
+            return self.seed >> 32 & 1 != 0;
         }
         self.floors != 0 && self.x1 - self.x0 >= self.z1 - self.z0
     }
@@ -743,7 +766,7 @@ impl World {
                 self.add(v3(cx - 0.7, 0.8, cz - 0.14), v3(cx + 0.7, 1.05, cz + 0.14), Mat::Wood);
             }
         }
-        if !matches!(kind, Kind::Ruin | Kind::Backdrop) && self.map_id != LAKE {
+        if !matches!(kind, Kind::Ruin | Kind::Backdrop) && (self.map_id != LAKE || house.terraced()) {
             self.roof(&house);
         }
         self.props.push(Prop::House(house));
@@ -1183,10 +1206,17 @@ impl World {
             .props
             .iter()
             .filter_map(|p| match p {
-                Prop::Tree { pos, size } => Some((*pos + V3::UP * (5.6 * size), 2.9 * size)),
+                Prop::Tree { pos, size } | Prop::Leafy { pos, size, .. } => Some((*pos + V3::UP * (5.6 * size), 2.9 * size)),
                 _ => None,
             })
             .collect();
+        // Las coníferas tapan desde el suelo: varias bolas, cada vez menores
+        for p in &self.props {
+            if let Prop::Conifer { pos, h, slim } = *p {
+                let r = if slim { 0.95 } else { 0.24 * h };
+                self.foliage.extend((0..5).map(|k| { let t = k as f32 / 5.0; (pos + V3::UP * (0.6 + r + (h - r) * t * 0.9), r * (1.0 - 0.75 * t)) }));
+            }
+        }
     }
 
     /// ¿Se ve `b` desde `a`? Como `los`, pero también tapan las copas de los árboles.

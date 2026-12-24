@@ -22,7 +22,7 @@ Usa siempre `--release`: sin optimizar, las pruebas con bots no llegan a tiempo.
   texturas, carteles o ejemplos, aunque salga en una lámina de referencia.
 - El idioma de serie es el **euskera**. Hay diez en total.
 - Sin barra de salud, sin rangos ni desbloqueos.
-- Antes de aparecer se eligen **dos armas**. Quien crea una partida con bots no empieza sin elegir.
+- Antes de aparecer se eligen ejército y **dos armas**: primero la corta y luego la larga. Quien crea una partida con bots no empieza sin elegir.
 - Todo lo que se incluya tiene que ser **libre**: hecho aquí o de dominio público (CC0). Se apunta de
   dónde sale (`assets/sonidos/CREDITOS.md`). Nada extraído de otros juegos.
 - **Licencia:** gratis para uso no comercial; quien gane dinero con el juego paga, salvo con vídeos y

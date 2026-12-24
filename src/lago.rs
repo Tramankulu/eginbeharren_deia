@@ -1,32 +1,89 @@
-//! El parque del lago de Barañáin: agua por la rodilla con una isla en medio,
-//! rodeada de paseo, césped y bloques de pisos de ladrillo. A un lado, el
-//! anfiteatro; al otro, el parque infantil cubierto y las rampas.
-//! El sitio es real; las medidas y la colocación, nuestras.
+//! El parque del lago de Barañáin, medido sobre la foto aérea que pasó el dueño: el
+//! lago con sus entrantes, la isla alargada y el mirador redondo; el paseo doble hasta
+//! la glorieta, el estanque, la plaza roja, el skate y el parque infantil; y alrededor,
+//! las hileras de adosados de ladrillo. Encogido para jugar, sobre todo a lo largo.
+//! El norte es +Z y el este, -X (como en el minimapa).
 
 use crate::math::*;
-use crate::tunez::turn;
 use crate::world::*;
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, PI};
+use std::sync::OnceLock;
 
 /// Fondo del lago y superficie del agua: tumbado en el fondo, asoman los ojos
 pub const BED: f32 = -0.6;
 pub const WATER: f32 = -0.27;
-/// Avenida a cada lado del parque: de `z` a `z`
-pub const AVENUE: [f32; 2] = [22.5, 32.5];
-/// Pasos entre bloques, que siguen como caminos hasta el agua
-pub const PATHS: [f32; 4] = [-38.5, -13.0, 13.0, 38.5];
-/// Arena del parque infantil
-pub const SAND: [f32; 4] = [40.0, 57.0, -8.0, 8.0];
+/// Mirador redondo: centro y radio de la barandilla
+pub const LOOKOUT: (V3, f32) = (V3 { x: 18.0, y: 0.0, z: 2.0 }, 6.35);
+/// Glorieta del paseo
+pub const CIRCLE: (V3, f32) = (V3 { x: -14.0, y: 0.0, z: 0.0 }, 8.0);
+/// Estanque: x0, x1, z0, z1
+pub const POND: [f32; 4] = [-41.0, -32.0, -2.0, 2.0];
+pub const RED_SQUARE: [f32; 4] = [-51.5, -43.0, -4.5, 4.5];
+pub const SKATE: [f32; 4] = [-53.0, -41.0, -16.0, -6.5];
+pub const PLAYGROUND: [f32; 4] = [-53.5, -40.5, -26.0, -17.0];
+/// Plazoleta redonda del nordeste
+pub const ROUND: (V3, f32) = (V3 { x: -42.0, y: 0.0, z: 16.0 }, 4.2);
+/// Pasos entre los adosados, que siguen como senderos por el césped
+pub const PATHS: [f32; 4] = [38.0, 15.0, -7.3, -29.0];
+/// Avenida del Valle, de `x` a `x`, y calles de detrás de las casas, de |z| a |z|
+pub const AVENUE: [f32; 2] = [-61.5, -55.0];
+pub const STREET: [f32; 2] = [43.0, 51.0];
 
 const YELLOW: [f32; 3] = [0.92, 0.74, 0.18];
 const RED: [f32; 3] = [0.78, 0.24, 0.18];
 const BLUE: [f32; 3] = [0.20, 0.42, 0.66];
 
-/// Metros hacia dentro del agua (negativo, en tierra; aproximado).
+/// De un punto de la foto aérea (píxeles) al mapa: el paseo queda a lo largo de X.
+fn photo(px: f32, py: f32) -> V3 {
+    let (dx, dy) = (px - 550.0, py - 412.0);
+    v3(LOOKOUT.0.x - 0.098 * (0.819 * dx + 0.574 * dy), 0.0, LOOKOUT.0.z + 0.098 * (0.574 * dx - 0.819 * dy))
+}
+
+/// Orillas, a línea cerrada y ya suavizada: la de fuera (con el mirador) y la de la isla.
+pub fn shores() -> &'static [Vec<V3>; 2] {
+    static S: OnceLock<[Vec<V3>; 2]> = OnceLock::new();
+    S.get_or_init(|| {
+        let mut outer = vec![(345.0, 140.0), (395.0, 143.0), (402.0, 168.0), (430.0, 195.0), (455.0, 212.0), (480.0, 220.0), (497.0, 205.0), (497.0, 150.0), (507.0, 122.0), (545.0, 125.0), (580.0, 150.0), (615.0, 188.0), (660.0, 233.0), (712.0, 252.0), (700.0, 300.0), (670.0, 350.0), (645.0, 395.0), (630.0, 418.0)];
+        for k in 0..=13 {
+            let a = (5.0 - 283.0 * k as f32 / 13.0).to_radians();
+            outer.push((550.0 + 68.0 * a.cos(), 412.0 + 68.0 * a.sin()));
+        }
+        outer.extend([(566.0, 492.0), (545.0, 508.0), (520.0, 520.0), (490.0, 548.0), (420.0, 570.0), (360.0, 592.0), (318.0, 600.0), (305.0, 580.0), (300.0, 540.0), (290.0, 495.0), (262.0, 470.0), (235.0, 455.0), (213.0, 430.0), (207.0, 385.0), (238.0, 350.0), (280.0, 350.0), (330.0, 362.0), (372.0, 348.0), (383.0, 330.0), (355.0, 290.0), (320.0, 262.0), (316.0, 200.0), (322.0, 165.0)]);
+        let isle = vec![(335.0, 440.0), (350.0, 405.0), (395.0, 385.0), (400.0, 330.0), (420.0, 280.0), (500.0, 265.0), (545.0, 258.0), (555.0, 280.0), (520.0, 310.0), (470.0, 330.0), (440.0, 370.0), (430.0, 430.0), (400.0, 480.0), (375.0, 492.0), (345.0, 470.0)];
+        [outer, isle].map(|p| {
+            let mut p: Vec<V3> = p.into_iter().map(|(x, y)| photo(x, y)).collect();
+            for _ in 0..2 {
+                // Recorta las esquinas (Chaikin)
+                let n = p.len();
+                p = (0..n).flat_map(|i| [p[i].lerp(p[(i + 1) % n], 0.25), p[i].lerp(p[(i + 1) % n], 0.75)]).collect();
+            }
+            p
+        })
+    })
+}
+
+/// Distancia con signo a una línea cerrada: positiva dentro.
+fn inside(line: &[V3], x: f32, z: f32) -> f32 {
+    let (mut d, mut odd) = (f32::MAX, false);
+    for (i, a) in line.iter().enumerate() {
+        let b = line[(i + 1) % line.len()];
+        let (ex, ez, px, pz) = (b.x - a.x, b.z - a.z, x - a.x, z - a.z);
+        let t = ((px * ex + pz * ez) / (ex * ex + ez * ez).max(1e-9)).clamp(0.0, 1.0);
+        d = d.min((px - ex * t).hypot(pz - ez * t));
+        if (a.z > z) != (b.z > z) && x < a.x + (z - a.z) / (b.z - a.z) * ex {
+            odd = !odd;
+        }
+    }
+    if odd { d } else { -d }
+}
+
+/// Metros hacia dentro del agua (negativo, en tierra).
 pub fn shore(x: f32, z: f32) -> f32 {
-    let bent = z - 3.0 * (x * 0.12).sin();
-    let lake = (1.0 - ((x / 26.0).powi(2) + (bent / 13.5).powi(2)).sqrt()) * 13.5;
-    lake.min(x.hypot(z) - 5.4)
+    if x < 4.0 || z.abs() > 40.0 {
+        return -20.0;
+    }
+    let [outer, isle] = shores();
+    inside(outer, x, z).min(-inside(isle, x, z))
 }
 
 impl World {
@@ -37,15 +94,15 @@ impl World {
 
     /// El vaso del lago, por hileras de un metro, con un escalón en la orilla.
     fn basin(&mut self) {
-        for j in -20..20 {
+        for j in -32..32 {
             let z = j as f32;
             let at = |i: i32| shore(i as f32 + 0.5, z + 0.5);
-            let mut i = -30;
-            while i < 30 {
+            let mut i = 6;
+            while i < 58 {
                 // 0 tierra firme, 1 borde de tierra, 2 escalón, 3 fondo
                 let kind = |s: f32| if s < -1.7 { 0 } else if s < 0.0 { 1 } else if s < 1.0 { 2 } else { 3 };
                 let (k, i0) = (kind(at(i)), i);
-                while i < 30 && kind(at(i)) == k {
+                while i < 58 && kind(at(i)) == k {
                     i += 1;
                 }
                 let (a, b) = (v3(i0 as f32, BED, z), v3(i as f32, 0.0, z + 1.0));
@@ -63,9 +120,9 @@ impl World {
                 }
             }
         }
-        for i in -6..=6 {
-            for j in -4..=4 {
-                let p = v3(i as f32 * 4.2, BED, j as f32 * 4.2);
+        for i in 2..=13 {
+            for j in -7..=7 {
+                let p = v3(i as f32 * 4.0, BED, j as f32 * 4.0);
                 if shore(p.x, p.z) > 1.8 {
                     self.waypoints.push(p);
                 }
@@ -109,6 +166,35 @@ impl World {
         }
     }
 
+    /// Árbol de otro color: ciruelo rojo, tilo o sauce gris.
+    fn leafy(&mut self, p: V3, size: f32, tone: Tone) {
+        self.add_hidden(p - v3(0.22, 0.0, 0.22), p + v3(0.22, 3.0, 0.22), Mat::Bark);
+        self.props.push(Prop::Leafy { pos: p, size, tone });
+    }
+
+    /// Conífera hasta el suelo; `slim`, ciprés.
+    fn conifer(&mut self, p: V3, h: f32, slim: bool) {
+        self.add_hidden(p - v3(0.2, 0.0, 0.2), p + v3(0.2, 3.5, 0.2), Mat::Bark);
+        self.props.push(Prop::Conifer { pos: p, h, slim });
+    }
+
+    /// Hilera de adosados de `x0` a `x1`, con los hastiales hacia el parque.
+    fn terrace(&mut self, x0: f32, x1: f32, s: f32, kinds: &[Kind]) {
+        use Side::*;
+        let w = (x1 - x0) / kinds.len() as f32;
+        for (k, &kind) in kinds.iter().enumerate() {
+            let a = x0 + k as f32 * w;
+            let (z0, z1) = if s > 0.0 { (32.5, 42.0) } else { (-42.0, -32.5) };
+            self.house_styled([a, a + w, z0, z1], 3, kind, &[N, S], 4);
+            // Jardincito con su seto bajo, abierto delante de la puerta
+            for (q0, q1) in [(a + 0.2, a + w * 0.5 - 1.3), (a + w * 0.5 + 1.3, a + w - 0.2)] {
+                let (lo, hi) = (v3(q0, 0.0, s * 30.2 - 0.25), v3(q1, 0.95, s * 30.2 + 0.25));
+                self.add_hidden(lo, hi, Mat::Hedge);
+                self.props.push(Prop::Vines(Aabb::new(lo, hi)));
+            }
+        }
+    }
+
     pub fn lake() -> World {
         use Kind::*;
         use Side::*;
@@ -123,8 +209,8 @@ impl World {
             half: 64.0,
             allied_spawns: Vec::new(),
             axis_spawns: Vec::new(),
-            flag_bases: [v3(0.0, 0.0, -57.5), v3(0.0, 0.0, 57.5)],
-            bomb_sites: [v3(-46.0, 0.0, 0.0), v3(45.0, 0.0, 0.0)],
+            flag_bases: [v3(0.0, 0.0, -47.0), v3(0.0, 0.0, 47.0)],
+            bomb_sites: [LOOKOUT.0, v3(-47.2, 0.0, 0.0)],
             waypoints: Vec::new(),
             links: Vec::new(),
             map_id: LAKE,
@@ -132,163 +218,202 @@ impl World {
         };
         w.basin();
 
-        // ---- La isla: bordillo con barandilla amarilla, abierta en las esquinas
+        // ---- Mirador: pretil blanco por todo el borde menos por donde llega el paseo
+        let (c, r) = LOOKOUT;
+        for k in 0..28 {
+            let a = k as f32 * PI / 14.0;
+            let p = c + v3(a.cos() * r, 0.0, a.sin() * r);
+            // El cuello mira al sudeste de la foto: hacia el paseo
+            if lookout_gap(a) {
+                continue;
+            }
+let p = c.lerp(p, 0.97);
+            w.add_hidden(v3(p.x - 0.55, BED, p.z - 0.55), v3(p.x + 0.55, 1.0, p.z + 0.55), Mat::Ashlar);
+        }
+        w.waypoints.extend([c, c + v3(3.0, 0.0, 1.5), c + v3(1.0, 0.0, -3.5), c + v3(-5.0, 0.0, -3.0), c + v3(0.0, 0.0, 4.0)]);
+        for (x, z) in [(2.6, 2.6), (3.2, -2.0), (-1.2, 4.0)] {
+            w.leafy(c + v3(x, 0.0, z), 0.55, Tone::Lime);
+        }
+        w.sandbags(c + v3(-1.6, 0.0, -1.2), c + v3(1.4, 1.05, -0.4));
+
+        // ---- Isla y orillas, arboladas como en la foto
+        for (x, y, h) in [(420.0, 300.0, 0.0f32), (412.0, 345.0, 0.0), (392.0, 408.0, 0.0), (372.0, 455.0, 0.0), (468.0, 296.0, 0.0), (530.0, 280.0, 1.0)] {
+            w.leafy(photo(x, y), 0.8, if h > 0.0 { Tone::Lime } else { Tone::Silver });
+        }
+        for (x, y, h) in [(296.0, 172.0, 7.5f32), (285.0, 235.0, 9.0), (262.0, 310.0, 8.0), (205.0, 352.0, 9.0), (308.0, 318.0, 7.0), (345.0, 325.0, 6.0), (245.0, 255.0, 8.5), (232.0, 520.0, 8.0), (270.0, 545.0, 7.0), (200.0, 480.0, 7.5)] {
+            w.conifer(photo(x, y), h, false);
+        }
+        for (x, y) in [(432.0, 165.0), (468.0, 188.0), (590.0, 118.0), (640.0, 170.0), (240.0, 200.0), (250.0, 580.0), (330.0, 640.0), (440.0, 612.0), (180.0, 420.0)] {
+            let p = photo(x, y);
+            w.tree(p.x, p.z);
+        }
+        // Barrera de árboles oscuros entre el lago y la pradera
+        for (x, y) in [(725.0, 285.0), (712.0, 325.0), (695.0, 360.0), (672.0, 395.0), (520.0, 562.0), (555.0, 535.0), (588.0, 520.0)] {
+            w.leafy(photo(x, y), 0.85, Tone::Dark);
+        }
+        for (x, y) in [(300.0, 440.0), (330.0, 520.0), (440.0, 470.0), (460.0, 240.0), (560.0, 180.0), (600.0, 270.0), (240.0, 400.0)] {
+            w.props.push(Prop::Duck(v3(photo(x, y).x, WATER, photo(x, y).z)));
+        }
+
+        // ---- Paseo doble con los árboles redondos en medio, y la glorieta
+        for (x, tone) in [(3.0f32, Tone::Lime), (-1.5, Tone::Dark), (-23.5, Tone::Lime), (-27.5, Tone::Dark)] {
+            w.leafy(v3(x, 0.0, 0.0), 0.75, tone);
+        }
+        let g = CIRCLE.0;
+        w.add(g + v3(-3.0, 0.0, -1.6), g + v3(3.0, 0.36, 1.6), Mat::Ashlar);
+        for (x, h) in [(-1.4f32, 3.4f32), (0.0, 4.6), (1.4, 3.0)] {
+            // La escultura del 0,7 %: aquí, tres prismas nuestros
+            w.add(g + v3(x - 0.3, 0.36, -0.3), g + v3(x + 0.3, h, 0.3), Mat::Metal);
+        }
         for s in [-1.0f32, 1.0] {
-            for (y0, y1) in [(0.42f32, 0.48f32), (0.86, 0.94)] {
-                w.painted(v3(-2.0, y0, s * 4.5 - 0.04), v3(2.0, y1, s * 4.5 + 0.04), YELLOW, Mat::Metal);
-                w.painted(v3(s * 4.5 - 0.04, y0, -2.0), v3(s * 4.5 + 0.04, y1, 2.0), YELLOW, Mat::Metal);
+            // Hileras cruzadas: tilos en la glorieta y ciruelos rojos antes del estanque
+            for k in 0..5 {
+                w.leafy(v3(-14.0 + 0.8 * (k % 2) as f32, 0.0, s * (10.5 + 3.6 * k as f32)), 0.85, Tone::Lime);
+                w.leafy(v3(-30.4 - 0.7 * (k % 2) as f32, 0.0, s * (8.0 + 3.9 * k as f32)), 0.95, Tone::Plum);
             }
-            for q in [-2.0f32, 0.0, 2.0] {
-                for (x, z) in [(q, s * 4.5), (s * 4.5, q)] {
-                    w.painted(v3(x - 0.05, 0.0, z - 0.05), v3(x + 0.05, 0.94, z + 0.05), YELLOW, Mat::Metal);
-                }
+            // Arbustos a los lados del paseo
+            for (x, l) in [(7.0f32, 2.4f32), (0.5, 3.0), (-4.5, 2.2), (-22.8, 3.0), (-27.2, 1.6)] {
+                let (lo, hi) = (v3(x - l * 0.5, 0.0, s * 7.2 - 0.4), v3(x + l * 0.5, 1.1, s * 7.2 + 0.4));
+                w.add_hidden(lo, hi, Mat::Hedge);
+                w.props.push(Prop::Vines(Aabb::new(lo, hi)));
             }
-            w.tree(1.6 * s, -1.5 * s);
-            w.sandbags(v3(-1.4 * s - 1.2, 0.0, -2.6 * s - 0.4), v3(-1.4 * s + 1.2, 1.05, -2.6 * s + 0.4));
+            for (x, z) in [(1.5f32, 11.0f32), (-3.0, 13.5), (4.5, 14.5), (-7.5, 11.5)] {
+                w.leafy(v3(x, 0.0, s * z), 0.75, if (x + z) as i32 % 2 == 0 { Tone::Dark } else { Tone::Plum });
+            }
         }
-        // La caseta de los patos
-        w.add(v3(-0.5, 0.0, -0.45), v3(0.5, 0.75, 0.45), Mat::Wood);
-        w.painted(v3(-0.65, 0.75, -0.6), v3(0.65, 0.85, 0.6), RED, Mat::Wood);
-        for (x, z) in [(-9.0, -3.0), (-10.1, -2.2), (-8.6, -1.4), (11.5, 4.6), (12.6, 5.6), (15.0, -2.0), (-15.5, 1.5)] {
-            w.props.push(Prop::Duck(v3(x, WATER, z)));
+        // Al norte, pradera y coníferas; al sur, arboleda cerrada
+        for (x, z, h, slim) in [(-19.5, 12.0, 7.5, false), (-24.0, 15.0, 6.5, false), (-19.0, 18.5, 9.5, true), (-22.0, 22.5, 9.0, true), (-26.5, 20.0, 8.0, false), (-26.0, 10.5, 10.0, true), (-35.5, 20.5, 7.0, false), (-50.5, 21.0, 7.5, false), (-36.0, -21.5, 8.0, false), (-37.5, -11.0, 7.0, false)] {
+            w.conifer(v3(x, 0.0, z), h, slim);
+        }
+        for (x, z) in [(-19.0, -12.0), (-24.5, -13.5), (-20.0, -18.5), (-26.0, -20.0), (-19.0, -24.0), (5.0, -20.0), (-1.0, -22.5), (-7.0, -19.0), (9.0, -24.0), (5.0, 23.5), (-10.0, 23.5), (-47.5, 10.5), (-51.0, 14.5), (-36.0, 11.0), (-52.0, -28.0)] {
+            w.tree(x, z);
         }
 
-        // ---- Bloques de pisos; los del norte son los del sur girados
-        let flats: [([f32; 4], u8, Kind); 5] =
-            [([-60.0, -43.0, -46.0, -34.5], 5, Stairs), ([-34.0, -17.0, -46.0, -34.5], 7, Open), ([-9.0, 9.0, -46.0, -34.5], 8, Solid), ([17.0, 34.0, -46.0, -34.5], 6, Stairs), ([43.0, 60.0, -46.0, -34.5], 4, Open)];
-        for (r, floors, kind) in flats {
-            for r in [r, turn(r)] {
-                w.house(r, floors, kind, &[N, S]);
-                if kind == Solid {
-                    continue;
-                }
-                // Tabique entre dos ventanas, con su puerta
-                let x = lerp(r[0] + 0.4, r[1] - 0.4, 4.0 / 6.0);
-                for f in 0..if kind == Stairs { 2 } else { 1 } {
-                    let y = f as f32 * FLOOR_H;
-                    w.wall(false, r[2] + 0.4, r[3] - 0.4, x, 0.2, y, FLOOR_H - 0.18, vec![(3.2, 1.5, 0.0, 2.4)], Mat::Wood);
-                    w.waypoints.extend([v3(x - 1.0, y, r[2] + 3.6), v3(x + 1.2, y, r[2] + 3.6)]);
-                }
-            }
+        // ---- Estanque verdoso entre sauces grises, y la plaza roja
+        let [x0, x1, z0, z1] = POND;
+        w.pits.push(Aabb::new(v3(x0, -0.36, z0), v3(x1, 0.0, z1)));
+        for (a, b) in [(v3(x0 - 1.0, -0.36, z0 - 1.0), v3(x0, 0.0, z1 + 1.0)), (v3(x1, -0.36, z0 - 1.0), v3(x1 + 1.0, 0.0, z1 + 1.0)), (v3(x0, -0.36, z0 - 1.0), v3(x1, 0.0, z0)), (v3(x0, -0.36, z1), v3(x1, 0.0, z1 + 1.0))] {
+            w.add_hidden(a, b, Mat::Ground);
+        }
+        for (x, z) in [(-33.0, 4.6), (-36.8, 5.2), (-40.5, 4.5), (-33.4, -4.8), (-37.2, -5.2), (-41.0, -4.7)] {
+            w.leafy(v3(x, 0.0, z), 0.85, Tone::Silver);
         }
 
-        // ---- Anfiteatro al oeste: gradas en U frente a la tarima
-        w.tiers(-50.0, [-9.0, 9.0], 6, 1.0, -1.0, Mat::Stone);
-        w.add(v3(-56.5, 0.0, -9.0), v3(-56.0, 3.1, 9.0), Mat::Stone);
-        w.waypoints.extend([-6.0f32, 0.0, 6.0].map(|z| v3(-55.4, 2.16, z)));
-        for s in [-1.0f32, 1.0] {
-            for k in 0..3 {
-                let (h, z) = (0.36 * (k + 1) as f32, 9.0 + k as f32);
-                w.add(v3(-50.0, 0.0, s * z), v3(-44.0, h, s * (z + 1.0)), Mat::Stone);
-            }
-        }
-        w.add(v3(-43.5, 0.0, -3.5), v3(-39.0, 0.36, 3.5), Mat::Ashlar);
-        for z in [-3.2f32, 2.8] {
-            w.add(v3(-39.5, 0.36, z), v3(-39.1, 3.2, z + 0.4), Mat::Wood);
-        }
-        w.painted(v3(-39.6, 2.7, -3.4), v3(-39.0, 3.3, 3.4), RED, Mat::Wood);
-        w.house([-54.0, -44.0, 14.5, 21.5], 1, Open, &[E, S]);
-        w.sign(v3(-44.0, 3.0, 19.7), V3::X, 2, 2.6);
+        // ---- Skate: losa con rampas enfrentadas y cajón
+        w.tiers(-50.6, [-14.5, -8.0], 4, 0.6, -1.0, Mat::Ashlar);
+        w.tiers(-44.0, [-14.5, -8.0], 4, 0.6, 1.0, Mat::Ashlar);
+        w.add(v3(-48.9, 0.0, -11.7), v3(-45.7, 0.5, -10.7), Mat::Ashlar);
 
-        // ---- Parque infantil al este, bajo su cubierta
-        for x in [41.0f32, 48.5, 56.0] {
-            for z in [-7.0f32, 7.0] {
-                w.add(v3(x - 0.12, 0.0, z - 0.12), v3(x + 0.12, 4.6, z + 0.12), Mat::Metal);
+        // ---- Parque infantil: nave abierta de cubierta blanca y remate oscuro
+        let [x0, x1, z0, z1] = PLAYGROUND;
+        for x in [x0 + 0.3, (x0 + x1) * 0.5, x1 - 0.3] {
+            for z in [z0 + 0.3, z1 - 0.3] {
+                w.add(v3(x - 0.14, 0.0, z - 0.14), v3(x + 0.14, 4.8, z + 0.14), Mat::Metal);
             }
         }
-        for (k, col) in [[0.93, 0.92, 0.88], [0.55, 0.74, 0.42], [0.93, 0.92, 0.88], [0.55, 0.74, 0.42], [0.93, 0.92, 0.88]].into_iter().enumerate() {
-            // Cubierta abombada
-            let (z, y) = (-7.75 + 3.1 * k as f32, 4.6 + [0.0, 0.35, 0.5, 0.35, 0.0][k]);
-            w.painted(v3(40.4, y, z), v3(56.6, y + 0.14, z + 3.1), col, Mat::Metal);
+        w.painted(v3(x0, 4.8, z0), v3(x1, 5.0, z1), [0.94, 0.94, 0.92], Mat::Metal);
+        let dark = [0.17, 0.19, 0.25];
+        for (a, b) in [(v3(x0, 3.2, z0), v3(x1, 4.8, z0 + 0.12)), (v3(x0, 3.2, z1 - 0.12), v3(x1, 4.8, z1)), (v3(x0, 3.2, z0), v3(x0 + 0.12, 4.8, z1)), (v3(x1 - 0.12, 3.2, z0), v3(x1, 4.8, z1))] {
+            w.painted(a, b, dark, Mat::Metal);
         }
         // Torre con escalera y tobogán
-        w.painted(v3(50.0, 1.32, -4.4), v3(52.6, 1.44, -1.8), YELLOW, Mat::Wood);
-        w.tiers(48.4, [-4.0, -2.2], 4, 0.4, 1.0, Mat::Wood);
-        for (x, z) in [(50.1f32, -4.3f32), (52.5, -4.3), (50.1, -1.9), (52.5, -1.9)] {
-            w.painted(v3(x - 0.08, 0.0, z - 0.08), v3(x + 0.08, 3.0, z + 0.08), BLUE, Mat::Wood);
+        let o = v3(-49.0, 0.0, -21.6);
+        w.painted(o + v3(0.0, 1.32, -1.3), o + v3(2.6, 1.44, 1.3), YELLOW, Mat::Wood);
+        w.tiers(o.x - 1.6, [o.z - 0.9, o.z + 0.9], 4, 0.4, 1.0, Mat::Wood);
+        for (x, z) in [(0.1f32, -1.2f32), (2.5, -1.2), (0.1, 1.2), (2.5, 1.2)] {
+            w.painted(o + v3(x - 0.08, 0.0, z - 0.08), o + v3(x + 0.08, 3.0, z + 0.08), BLUE, Mat::Wood);
         }
-        w.painted(v3(49.9, 3.0, -4.5), v3(52.7, 3.14, -1.7), RED, Mat::Wood);
-        w.painted(v3(50.1, 1.44, -4.4), v3(52.5, 2.3, -4.3), BLUE, Mat::Wood);
-        w.painted(v3(50.1, 1.44, -1.9), v3(52.5, 2.3, -1.8), BLUE, Mat::Wood);
-        w.waypoints.push(v3(51.3, 1.44, -3.1));
+        w.painted(o + v3(-0.1, 3.0, -1.4), o + v3(2.7, 3.14, 1.4), RED, Mat::Wood);
+        for z in [-1.3f32, 1.2] {
+            w.painted(o + v3(0.1, 1.44, z), o + v3(2.5, 2.3, z + 0.1), BLUE, Mat::Wood);
+        }
+        w.waypoints.push(o + v3(1.3, 1.44, 0.0));
         for k in 0..8 {
-            let (x, y) = (52.6 + k as f32 * 0.36, 1.4 - k as f32 * 0.17);
-            w.painted(v3(x, y - 0.17, -3.6), v3(x + 0.36, y, -2.6), RED, Mat::Metal);
+            let (x, y) = (2.6 + k as f32 * 0.36, 1.4 - k as f32 * 0.17);
+            w.painted(o + v3(x, y - 0.17, -0.5), o + v3(x + 0.36, y, 0.5), RED, Mat::Metal);
         }
-        // Columpios
-        for x in [44.0f32, 49.6] {
-            w.painted(v3(x - 0.07, 0.0, 4.4), v3(x + 0.07, 2.5, 4.54), BLUE, Mat::Metal);
-        }
-        w.painted(v3(43.9, 2.42, 4.4), v3(49.7, 2.54, 4.54), BLUE, Mat::Metal);
-        for x in [45.4f32, 48.0] {
-            for dx in [-0.25f32, 0.25] {
-                w.props.push(Prop::Cloth { b: Aabb::new(v3(x + dx - 0.015, 0.55, 4.45), v3(x + dx + 0.015, 2.45, 4.48)), col: [0.3, 0.3, 0.32] });
-            }
-            w.props.push(Prop::Cloth { b: Aabb::new(v3(x - 0.28, 0.5, 4.32), v3(x + 0.28, 0.56, 4.62)), col: RED });
-        }
-        // Rampas de patinar y, enfrente, la caseta de cemento
-        w.tiers(46.0, [13.5, 19.5], 4, 0.6, -1.0, Mat::Ashlar);
-        w.tiers(52.0, [13.5, 19.5], 4, 0.6, 1.0, Mat::Ashlar);
-        w.add(v3(47.6, 0.0, 16.0), v3(50.4, 0.5, 17.0), Mat::Ashlar);
-        w.house([44.0, 54.0, -21.5, -14.5], 1, Open, &[W, N]);
 
-        // ---- Lo que se repite, girado, en las dos mitades
+        // ---- Casas: adosados al norte y al sur, bloques detrás y la curva del oeste
+        w.terrace(17.5, 35.0, 1.0, &[Solid, Stairs, Solid]);
+        w.terrace(-4.8, 12.5, 1.0, &[Open, Solid, Stairs]);
+        w.terrace(-26.5, -9.8, 1.0, &[Solid, Stairs, Solid]);
+        w.terrace(-53.5, -31.5, 1.0, &[Solid, Open, Solid, Solid]);
+        w.terrace(17.5, 35.0, -1.0, &[Solid, Stairs, Solid]);
+        w.terrace(-4.8, 12.5, -1.0, &[Stairs, Solid, Open]);
+        w.terrace(-26.5, -9.8, -1.0, &[Solid, Stairs, Solid]);
+        w.terrace(-53.5, -31.5, -1.0, &[Solid, Solid, Open, Solid]);
+        for k in 0..6 {
+            w.house_styled([56.5, 65.0, -27.0 + k as f32 * 9.0, -18.0 + k as f32 * 9.0], 3, Solid, &[W], 5);
+        }
+        for s in [-1.0f32, 1.0] {
+            w.house_styled([41.0, 53.0, if s > 0.0 { 32.5 } else { -42.0 }, if s > 0.0 { 42.0 } else { -32.5 }], 3, Solid, &[N, S], 4);
+            for (x0, x1, floors) in [(44.0, 60.0, 5), (22.0, 40.0, 6), (0.0, 18.0, 5), (-22.0, -4.0, 7), (-44.0, -26.0, 5), (-60.0, -48.0, 8)] {
+                w.house([x0, x1, if s > 0.0 { 52.5 } else { -62.5 }, if s > 0.0 { 62.5 } else { -52.5 }], floors, Solid, &[if s > 0.0 { S } else { N }]);
+            }
+            for k in 0..2 {
+                let z = 3.0 + 22.5 * k as f32;
+                w.house([-68.0, -62.2, if s > 0.0 { z } else { -z - 19.0 }, if s > 0.0 { z + 19.0 } else { -z }], 6, Solid, &[E]);
+            }
+        }
         for c in [-63.3f32, 63.3] {
             w.hedge(true, -64.0, 64.0, c, &[]);
             w.hedge(false, -62.5, 62.5, c, &[]);
         }
-        w.hedge(true, -62.5, 62.5, -52.5, &[(-50.0, 5.0), (-26.0, 4.0), (0.0, 6.0), (26.0, 4.0), (48.0, 5.0)]);
-        w.hedge(true, -62.5, 62.5, 52.5, &[(-48.0, 5.0), (-26.0, 4.0), (0.0, 6.0), (26.0, 4.0), (50.0, 5.0)]);
+
+        // ---- Lo que se repite en las dos mitades
         for s in [1.0f32, -1.0] {
-            // Tapias que cortan la vista de acera a acera
-            for (x, z) in [(-40.8, -38.0), (-11.0, -43.0), (15.2, -38.5), (36.4, -43.0)] {
-                w.wall(true, x * s - 2.0, x * s + 2.0, z * s, 0.35, 0.0, 1.9, vec![], Mat::Plaster);
+            // Tapias en los pasos entre casas: que no se vea de calle a calle
+            for (x, z, l) in [(36.6f32, 43.4f32, 2.2f32), (16.0, 43.4, 2.2), (-6.4, 43.4, 2.2), (-28.0, 43.4, 2.2)] {
+                w.wall(true, x - l * 0.5, x + l * 0.5, z * s, 0.35, 0.0, 1.9, vec![], Mat::Plaster);
             }
-            // Rosales entre el paseo y la avenida
-            for (a, b) in [(-34.0, -26.0), (-22.0, -16.5), (-9.5, -2.0), (2.0, 9.5), (16.5, 24.0), (28.0, 34.0)] {
-                let (a, b) = (v3(a * s, 0.0, -21.0 * s - 0.35), v3(b * s, 1.05, -21.0 * s + 0.35));
-                w.add_hidden(a, b, Mat::Hedge);
-                w.props.push(Prop::Vines(Aabb::new(a, b)));
-            }
-            w.bus(v3(-21.0 * s, 0.0, -29.5 * s));
-            w.sandbags(v3(20.0 * s - 1.5, 0.0, -18.6 * s - 0.4), v3(20.0 * s + 1.5, 1.05, -18.6 * s + 0.4));
-            w.turrets.push(Turret { pos: v3(20.0 * s, 1.17, -18.6 * s), stand: v3(20.0 * s, 0.0, -18.6 * s - s * 1.15), yaw: s * FRAC_PI_2, side: if s > 0.0 { 0 } else { 1 } });
-            for (x, z, along) in [(-29.0, -8.0, false), (30.0, -10.0, true), (3.0, -26.0, true), (30.0, -28.5, false), (-47.0, -28.0, true), (47.0, -27.0, true), (-6.0, -49.5, true), (13.0, -49.5, true), (-38.5, -49.0, true), (38.0, -48.5, true), (-33.5, 5.0, false), (56.0, -24.0, false)] {
+            w.bus(v3(8.0 * s, 0.0, 46.0 * s + s));
+            for (x, z, along) in [(27.0, 27.0, true), (3.0, 26.0, true), (-12.0, 26.8, true), (-33.5, 26.0, true), (-21.0, 9.5, true), (-9.5, 16.5, false), (9.5, 9.0, true), (-34.0, 13.5, false), (-46.0, 6.6, true), (-54.0, 9.0, false), (44.0, 30.0, true), (-58.0, 22.0, true), (-58.0, 38.0, true), (25.0, 46.0, false), (-24.0, 46.0, false), (-42.0, 46.5, false), (52.0, 28.0, false)] {
                 let (hx, hz) = if along { (1.5, 0.4) } else { (0.4, 1.5) };
-                w.sandbags(v3(x * s - hx, 0.0, z * s - hz), v3(x * s + hx, 1.05, z * s + hz));
+                w.sandbags(v3(x - hx, 0.0, z * s - hz), v3(x + hx, 1.05, z * s + hz));
             }
-            // Dentro del agua, para no cruzar a pecho descubierto
-            for (x, z) in [(-13.0, -7.5), (12.0, -5.5)] {
-                w.sandbags(v3(x * s - 1.4, BED, z * s - 0.4), v3(x * s + 1.4, 0.45, z * s + 0.4));
+            for (x, z, l) in [(14.0, 40.0, 0.0), (14.0, 39.0, 0.0), (14.0, 39.4, 1.0), (-8.6, 34.0, 0.0), (-30.0, 41.0, 0.0), (37.0, 35.0, 0.0), (33.0, 45.0, 0.0), (-14.0, 50.0, 0.0), (-55.0, 33.0, 0.0), (-34.0, 44.6, 0.0)] {
+                w.crate_at(x, z * s, l);
             }
-            for (x, z, l) in [(-13.0, -33.0, 0.0), (-12.1, -33.0, 0.0), (-12.6, -33.0, 1.0), (39.0, -31.5, 0.0), (-52.0, -31.0, 0.0), (11.0, -29.0, 0.0), (-58.0, -20.0, 0.0), (58.5, -11.0, 0.0), (10.0, -52.0, 0.0), (-20.0, -50.0, 0.0), (24.0, -49.0, 0.0)] {
-                w.crate_at(x * s, z * s, l);
+            for (x, z, along) in [(5.0, 6.5, true), (-20.5, 5.0, false), (-9.0, 5.8, false), (10.0, 27.5, true), (-20.0, 27.5, true)] {
+                w.bench(v3(x, 0.0, z * s), along);
             }
-            for (x, z, along) in [(-24.0, -17.5, true), (4.0, -18.8, true), (31.0, 3.0, false), (-31.5, -14.0, false)] {
-                w.bench(v3(x * s, 0.0, z * s), along);
+            for (x, z) in [(0.0, 6.4), (-10.0, 8.6), (-25.0, 6.4), (-43.5, 5.2), (22.0, 30.8), (-6.0, 30.6), (-54.4, 0.8), (-54.4, 24.0)] {
+                w.add_hidden(v3(x - 0.09, 0.0, z * s - 0.09), v3(x + 0.09, 3.6, z * s + 0.09), Mat::Metal);
+                w.props.push(Prop::Lamp(v3(x, 0.0, z * s)));
             }
-            for (x, z) in [(-16.0, -18.0), (8.0, -20.2), (28.5, -17.0), (-36.0, -33.6), (36.0, -33.6), (-32.0, 9.0)] {
-                w.add_hidden(v3(x * s - 0.09, 0.0, z * s - 0.09), v3(x * s + 0.09, 3.6, z * s + 0.09), Mat::Metal);
-                w.props.push(Prop::Lamp(v3(x * s, 0.0, z * s)));
-            }
-            // Abedules en la mediana y tilos en el césped
-            for (x, z) in [(-56.0, -26.5), (-32.0, -26.0), (-8.0, -26.5), (8.0, -26.5), (24.0, -26.0), (40.0, -26.5), (-37.0, -17.0), (36.0, -16.0), (-36.0, 12.0), (-59.5, -13.0), (59.0, -9.5), (-28.0, -56.5), (14.0, -57.5), (52.0, -56.5), (-55.0, -57.0), (32.0, -18.8)] {
-                w.tree(x * s, z * s);
+            for z in [6.0f32, 14.0, 30.0, 45.0] {
+                w.tree(-58.2, z * s);
             }
         }
-        w.tank(v3(38.5, 0.0, 27.0));
-        w.sign(v3(-7.0, 3.3, -34.5), V3::Z, 0, 2.1);
-        w.sign(v3(5.4, 3.0, -34.5), V3::Z, 1, 3.0);
-        w.sign(v3(-25.5, 3.0, 34.5), -V3::Z, 3, 3.2);
-        w.sign(v3(0.0, 3.3, 34.5), -V3::Z, 0, 2.1);
-        w.sign(v3(-44.0, 1.7, 16.1), V3::X, 5, 0.7);
+        for (x, y) in [(300.0, 575.0), (430.0, 545.0), (450.0, 225.0), (330.0, 190.0)] {
+            // Dentro del agua, junto a la orilla
+            let p = photo(x, y);
+            if shore(p.x, p.z) > 2.2 {
+                w.sandbags(v3(p.x - 1.4, BED, p.z - 0.4), v3(p.x + 1.4, 0.45, p.z + 0.4));
+            }
+        }
+        w.turrets.push(Turret { pos: v3(6.0, 1.17, -26.5), stand: v3(6.0, 0.0, -27.65), yaw: FRAC_PI_2, side: 0 });
+        w.turrets.push(Turret { pos: v3(-4.0, 1.17, 26.5), stand: v3(-4.0, 0.0, 27.65), yaw: -FRAC_PI_2, side: 1 });
+        w.sandbags(v3(4.5, 0.0, -26.9), v3(7.5, 1.05, -26.1));
+        w.sandbags(v3(-5.5, 0.0, 26.1), v3(-2.5, 1.05, 26.9));
+        w.tank(v3(-58.2, 0.0, -20.0));
+        w.sign(v3(-47.0, 4.0, PLAYGROUND[3] + 0.02), V3::Z, 0, 2.0);
+        w.sign(v3(-17.0, 2.9, -32.5), V3::Z, 1, 2.6);
+        w.sign(v3(-1.0, 2.9, 32.5), -V3::Z, 2, 2.6);
 
-        w.fires = vec![(v3(38.5, 1.8, 28.0), 0.55), (v3(-21.0, 2.7, -29.5), 0.6), (v3(100.0, 4.0, 110.0), 2.6), (v3(-130.0, 4.0, 20.0), 2.2)];
-        for x in [-58.0f32, -46.0, -38.0, -31.0, -20.0, -5.0, 5.0, 18.0, 29.0, 36.0, 46.0, 58.0] {
-            w.allied_spawns.push(v3(x, 0.0, -60.8));
-            w.axis_spawns.push(v3(-x, 0.0, 60.8));
+        w.fires = vec![(v3(-58.2, 1.8, -19.0), 0.55), (v3(8.0, 2.7, 47.0), 0.6), (v3(100.0, 4.0, 110.0), 2.6), (v3(-130.0, 4.0, 20.0), 2.2)];
+        for x in [-52.0f32, -46.0, -37.0, -29.0, -18.0, -8.0, 1.5, 16.0, 21.0, 30.0, 38.0, 46.0] {
+            w.allied_spawns.push(v3(x, 0.0, -49.8));
+            w.axis_spawns.push(v3(x, 0.0, 49.8));
         }
         w.finish();
         w
     }
+}
+
+/// Tramo del mirador sin pretil: por donde llega el paseo.
+pub fn lookout_gap(a: f32) -> bool {
+    // En la foto se abre hacia el sudeste; aquí, hacia -X y algo al sur
+    let to = photo(612.0, 478.0) - LOOKOUT.0;
+    wrap_angle(a - to.z.atan2(to.x)).abs() < 0.72
 }

@@ -1099,7 +1099,12 @@ struct App {
     /// Acción que espera su nueva tecla
     binding: Option<Action>,
     /// Entrenamiento: ejército cuyas armas enseña el menú
+    /// Ejército que se está viendo en el equipamiento
     kit_nation: u8,
+    /// Paso del equipamiento: 0 ejército, 1 arma principal, 2 secundaria
+    kit_step: u8,
+    /// Hacia dónde mira el soldado del equipamiento
+    kit_turn: f32,
     screen: Screen,
     world: World,
     r: Renderer,
@@ -1217,6 +1222,8 @@ impl App {
             keys: Keys::new(&settings.keys),
             binding: None,
             kit_nation: nation::US,
+            kit_step: 0,
+            kit_turn: 0.0,
             settings,
             screen: Screen::Main,
             roofs: roofs(&world),
@@ -1456,7 +1463,6 @@ impl App {
         let mut cfg = self.host_config();
         if let Some(m) = training {
             cfg = ServerConfig { training: true, port: 0, modes: vec![m], bots: 7, bot_skill: deia::server::bot_skill_of(0), min_players: 1, maps: vec![(self.settings.host_map as u32).min(deia::world::MAPS.len() as u32 - 1)], ..cfg };
-            self.kit_nation = self.settings.host_nation;
         }
         match spawn_listen_server(cfg) {
             Ok((port, stop, thread, live)) => {
@@ -1492,8 +1498,8 @@ impl App {
         }
         if self.world.map_id == deia::world::LAKE {
             // En la orilla, con la isla y los pisos detrás
-            let eye = v3(-24.0 + 0.8 * t.sin(), 1.9 + 0.15 * (t * 0.7).cos(), -15.5 + 0.6 * (t * 0.5).sin());
-            return Cam { eye, fwd: (v3(4.0 + 1.2 * (t * 0.6).sin(), 4.0, 12.0) - eye).norm(), up: V3::UP, fov: 66.0 };
+let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (t * 0.5).sin());
+            return Cam { eye, fwd: (v3(20.0 + 1.2 * (t * 0.6).sin(), 2.6, 4.0) - eye).norm(), up: V3::UP, fov: 68.0 };
         }
         if self.world.map_id == deia::world::BURGUNDY {
             // En la plaza, con el mercado y los tejados de colores
@@ -2092,8 +2098,7 @@ impl App {
                 self.team_menu = true;
                 self.grab(false);
             } else if self.keys.pressed(Action::Kit) {
-                self.loadout_menu = true;
-                self.grab(false);
+                self.open_kit();
             } else if self.training() && self.keys.pressed(Action::NextGun) {
                 self.set_primary(TRAINING_GUNS[self.training_gun() % TRAINING_GUNS.len()]);
             } else if is_key_pressed(KeyCode::Escape) {
@@ -2195,7 +2200,7 @@ impl App {
         self.r.ink_on = self.settings.paint;
         self.render_game(&cam);
         self.r.finish();
-        if self.demo_camera(self.demo_step).is_none() {
+        if self.demo_camera(self.demo_step).is_none() && !self.loadout_menu {
             self.hud(&cam);
         }
         if self.team_menu {
@@ -2672,6 +2677,9 @@ impl App {
     }
 
     fn game_camera(&self) -> Cam {
+        if self.loadout_menu {
+            return kit_camera();
+        }
         if let Some(cam) = self.demo_camera(self.demo_step) {
             return cam;
         }
@@ -2807,6 +2815,7 @@ impl App {
                 melee: self.bash.get(&p.id).map_or(0.0, |t| (t / 0.6).min(1.0)),
                 reload: self.reloading.get(&p.id).filter(|r| r.0 == p.gun && r.1 < 1.0).map(|r| r.1),
                 flinch: self.flinch.get(&p.id).map_or(0.0, |t| (t / 0.05).min(1.0) * (1.0 - t / 0.40).max(0.0)),
+                spare: None,
             };
             let walk = self.walk.get(&p.id).map(|w| w.1).unwrap_or(0.0);
             let sun = sun_vis(&self.world, p.pos + V3::UP * 1.2);
@@ -2833,7 +2842,7 @@ impl App {
             }
         }
         for k in &self.corpses {
-            let look = SoldierLook { nation: k.nation, gun: k.gun, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k.id, shout: false, melee: 0.0, flinch: 0.0, reload: None };
+            let look = SoldierLook { nation: k.nation, gun: k.gun, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k.id, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: None };
             let sun = sun_vis(&self.world, k.pos + V3::UP * 0.4);
             let pose = arte::SoldierPose { pos: k.pos, yaw: k.yaw, pitch: 0.0, moving: 0.0, sprint: false, crouch: 0.0, time: 0.0, dead: Some(k.t), sun };
             if k.nation == nation::ZOMBIE || !self.r.art.draw_soldier(k.side, false, &pose) {
@@ -2869,6 +2878,7 @@ impl App {
                     shout: view >= 2 && k % 2 == 0,
                     flinch: if view == 7 && k == 2 { 1.0 } else { 0.0 },
                     reload: (view == 7 && k >= 3).then_some(0.24 * k as f32 - 0.44),
+                    spare: None,
                 };
                 let yaw = if view == 1 { 1.9 } else { -1.15 } + if view == 3 { 0.8 } else { 0.0 };
                 figura::soldier(&mut dg, pos, yaw, None, 0.9, if view == 7 && k >= 2 { 1.0 } else { matches!(pose, 1 | 4) as u8 as f32 }, &look);
@@ -2929,6 +2939,9 @@ impl App {
             }
             geo::grenade_of(&mut dg, g.pos, self.clock * 8.0 + g.id as f32, g.nation, g.smoke);
         }
+        if self.loadout_menu {
+            self.kit_soldier(&mut dg);
+        }
         planes(&mut dg, self.clock);
         for c in self.casings.iter().filter(|c| c.t > 0.0) {
             armas::cartridge(&mut dg, c.pos, c.dir, c.size, false);
@@ -2937,14 +2950,14 @@ impl App {
         self.r.opaque(&dg);
 
         // Arma en primera persona (encima de todo lo demás)
-        let override_cam = self.demo_camera(self.demo_step).is_some();
+        let override_cam = self.loadout_menu || self.demo_camera(self.demo_step).is_some();
         if self.demo_step == 8 && self.demo_view == 7 {
             dg.clear();
             let vp = ViewParams { gun: 0, nation: nation::US, melee: 0.5, ads: 0.0, bob: 0.0, moving: 0.0, recoil: 0.0, lowered: 0.0, sprint: false, motion: Default::default() };
             figura::viewmodel(&mut dg, cam.eye, cam.fwd, right, up, &vp);
             self.r.opaque(&dg);
         }
-        if let Some((g, ads, motion)) = self.demo_gun {
+        if let Some((g, ads, motion)) = self.demo_gun.filter(|_| !self.loadout_menu) {
             dg.clear();
             let vp = ViewParams { gun: g, nation: gun(g).nation, melee: 0.0, ads, bob: 0.0, moving: 0.0, recoil: 0.0, lowered: 0.0, sprint: false, motion };
             figura::viewmodel(&mut dg, cam.eye, cam.fwd, right, up, &vp);
@@ -3696,50 +3709,106 @@ impl App {
         }
     }
 
-    fn draw_loadout_menu(&mut self) {
-        let (sw, sh) = (screen_width(), screen_height());
-        draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.0, 0.0, 0.0, 0.45));
-        let w = 1000.0f32.min(sw - 30.0);
-        let x = sw / 2.0 - w / 2.0;
-        let snap = self.client.as_ref().and_then(|c| c.snap.as_ref());
-        let training = self.training();
-        let my_nation = if training { self.kit_nation } else { self.client.as_ref().and_then(|c| c.me_info()).map(|p| p.nation).filter(|&n| n != nation::ZOMBIE).unwrap_or_else(|| {
-            snap.map(|s| if s.my_team == 1 && s.mode.teams() && s.mode != Mode::Zombies { nation::DE } else { s.allied_nation }).unwrap_or(nation::US)
-        }) };
-        let all = Loadout::carryable(my_nation);
-        let primaries: Vec<u8> = all.iter().copied().filter(|&g| gun(g).kind != GunKind::Pistol).collect();
-        // Lo que lleva ahora (o lo que llevaría)
-        let (mut cur, _) = Loadout { class: self.settings.class, primary: self.settings.primary, perk: self.settings.perk, secondary: self.settings.secondary }.resolve(my_nation);
-        if training {
-            for (k, g) in [self.settings.primary, self.settings.secondary].into_iter().enumerate() {
-                if TRAINING_GUNS.contains(&g) {
+    /// Abre el equipamiento: la primera vez, por el ejército; luego, por las armas.
+    fn open_kit(&mut self) {
+        self.loadout_menu = true;
+        self.grab(false);
+        self.kit_turn = 0.0;
+        let c = self.client.as_ref();
+        self.kit_step = c.is_some_and(|c| c.ready) as u8;
+        let mine = c.filter(|c| c.ready).and_then(|c| c.me_info()).map(|p| p.nation);
+        let default = c.and_then(|c| c.snap.as_ref()).map_or(self.settings.host_nation, |s| s.allied_nation);
+        let armies = self.armies();
+        self.kit_nation = [mine.unwrap_or(255), self.settings.army, default].into_iter().find(|n| armies.contains(n)).unwrap_or(armies[0]);
+    }
+
+    /// Ejércitos entre los que se puede elegir en esta partida.
+    fn armies(&self) -> Vec<u8> {
+        let zombies = self.client.as_ref().and_then(|c| c.snap.as_ref()).is_some_and(|s| s.mode == Mode::Zombies);
+        let mut v = if self.world.map_id == deia::world::STATION { vec![nation::RU] } else { vec![nation::US, nation::UK, nation::RU] };
+        if !zombies {
+            v.push(nation::DE);
+        }
+        v
+    }
+
+    /// Armas (principal y secundaria) que se llevarán con el ejército a la vista.
+    fn kit_guns(&self) -> [u8; 2] {
+        let s = &self.settings;
+        let (mut cur, _) = Loadout { class: s.class, primary: s.primary, perk: s.perk, secondary: s.secondary }.resolve(self.kit_nation);
+        if self.training() {
+            // Entrenando valen las de cualquier ejército
+            for (k, g) in [s.primary, s.secondary].into_iter().enumerate() {
+                if TRAINING_GUNS.contains(&g) && (k == 0 || gun(g).kind == GunKind::Pistol) {
                     cur[k] = g;
                 }
             }
         }
-        let mut secondaries: Vec<u8> = all.iter().copied().filter(|&g| gun(g).kind == GunKind::Pistol).collect();
-        secondaries.extend(all.iter().copied().filter(|&g| gun(g).kind != GunKind::Pistol && g != cur[0]));
-        // Filas que quepan en la ventana
-        let rows = primaries.len().max(secondaries.len()).max(perk::COUNT as usize) as f32;
-        let row = ((sh - 200.0) / rows).clamp(30.0, 50.0);
-        let h = 150.0 + rows * row;
-        let y = ((sh - h) / 2.0).max(8.0);
-        panel(Rect::new(x - 8.0, y - 8.0, w + 16.0, h + 16.0), 0.94);
-        title_c("Equipamiento", sw / 2.0, y + 30.0, 32.0, CREAM);
-        if training {
-            // Todas las armas: se pasa de un ejército a otro
-            self.kit_nation = (my_nation as i32 + stepper(x + w - 330.0, y + 2.0, 320.0, "Armas", nation_name(my_nation))).rem_euclid(4) as u8;
-        } else {
-            txt_r(nation_name(my_nation), x + w - 10.0, y + 30.0, 18.0, DIM);
-        }
-        let col_w = (w - 40.0) / 3.0;
-        let cols = [x, x + col_w + 20.0, x + 2.0 * (col_w + 20.0)];
-        let top = y + 66.0;
-        txt("Arma principal", cols[0], top, 21.0, CREAM);
-        txt("Arma secundaria", cols[1], top, 21.0, CREAM);
-        txt("Ventaja", cols[2], top, 21.0, CREAM);
+        cur
+    }
+
+    /// El soldado del equipamiento, con lo elegido hasta ahora.
+    fn kit_soldier(&self, dg: &mut geo::Geo) {
+        let ready = self.client.as_ref().is_some_and(|c| c.ready);
+        let [long, short] = self.kit_guns();
+        // Primero empuña la corta; al llegar a la larga, la corta pasa al cinto
+        let (held, spare) = match self.kit_step {
+            0 if !ready => (figura::NO_GUN, None),
+            1 => (short, None),
+            _ => (long, Some(short)),
+        };
+        let (back, up) = (-kit_side(), V3::UP);
+        dg.set(geo::m::PLAIN);
+        dg.obox(KIT_STAGE + back * 3.2 + up * 0.5, [back.cross(up).norm(), up, back], [18.0, 8.0, 0.05], [0.86, 0.84, 0.78, 1.0]);
+        dg.set(geo::m::ASHLAR);
+        dg.cylinder(KIT_STAGE - V3::UP * 0.14, KIT_STAGE, 0.78, 0.74, 40, [0.95, 0.94, 0.9, 1.0], true);
+        let look = SoldierLook {
+            nation: self.kit_nation,
+            gun: held,
+            crouch: 0.0,
+            pitch: 0.0,
+            has_flag: None,
+            aim: 0.0,
+            variant: self.client.as_ref().map_or(0, |c| c.my_id),
+            melee: 0.0,
+            shout: false,
+            flinch: 0.0,
+            reload: None,
+            spare,
+        };
+        // De frente se balancea; con las dos armas puestas, da la vuelta para enseñarlas
+        let sway = if self.kit_step == 2 { self.kit_turn * 0.55 } else { (self.kit_turn * 0.7).sin() * 0.35 };
+        figura::soldier(dg, KIT_STAGE, kit_side().yaw() + sway + 0.25, None, 0.0, 0.0, &look);
+    }
+
+    fn draw_loadout_menu(&mut self) {
+        let (sw, sh) = (screen_width(), screen_height());
+        self.kit_turn += get_frame_time().min(0.1);
+        let w = (sw * 0.58).min(860.0);
+        let x = sw - w - sw * 0.025;
+        let (y, h) = (24.0, sh - 48.0);
+        panel(Rect::new(x, y, w, h), 0.94);
+        let (px, pw) = (x + 16.0, w - 32.0);
+        let ready = self.client.as_ref().is_some_and(|c| c.ready);
+        let armies = self.armies();
+        let guns = self.kit_guns();
+        let before = self.kit_step;
+
+        // Pasos: se puede volver atrás pulsando en ellos
         let mouse: Vec2 = mouse_position().into();
         let click = is_mouse_button_pressed(MouseButton::Left);
+        for (k, name) in ["Ejército", "Arma corta", "Arma larga"].into_iter().enumerate() {
+            let r = Rect::new(px + k as f32 * (pw + 8.0) / 3.0, y + 14.0, (pw - 16.0) / 3.0, 40.0);
+            let on = self.kit_step == k as u8;
+            let open = ready || k as u8 <= self.kit_step;
+            round_rect(r, 8.0, if on { Color::new(0.62, 0.5, 0.28, 0.95) } else { Color::new(0.06, 0.10, 0.10, 0.75) });
+            let label = format!("{} · {}", k + 1, lang::tr(name));
+            txt_c(&label, r.x + r.w / 2.0, r.y + 27.0, fit(FontKind::Ui, &label, 20.0, r.w - 12.0), if open { CREAM } else { DIM });
+            if open && click && r.contains(mouse) {
+                self.kit_step = k as u8;
+            }
+        }
+
         let item = |r: Rect, sel: bool, title: &str, sub: &str, side: f32| -> bool {
             let hover = r.contains(mouse);
             let bg = if sel {
@@ -3750,10 +3819,10 @@ impl App {
                 Color::new(0.12, 0.12, 0.1, 0.85)
             };
             round_rect(r, 6.0, bg);
-            let big = (r.h * 0.42).clamp(15.0, 21.0);
-            txt(title, r.x + 10.0, r.y + r.h * 0.48, big, CREAM);
+            let big = (r.h * 0.42).clamp(15.0, 24.0);
+            txt(title, r.x + 14.0, r.y + r.h * 0.48, big, CREAM);
             if r.h >= 38.0 {
-                txt(sub, r.x + 10.0, r.y + r.h * 0.86, fit(FontKind::Ui, sub, 13.0, r.w - side - 18.0), DIM);
+                txt(sub, r.x + 14.0, r.y + r.h * 0.84, fit(FontKind::Ui, sub, 14.0, r.w - side - 24.0), DIM);
             }
             hover && click
         };
@@ -3769,65 +3838,111 @@ impl App {
             GunKind::Rocket => "lanzacohetes",
             _ => "",
         };
+        // Un clic de este fotograma en los pasos no vale también para la lista
+        let step = if self.kit_step == before { before } else { 9 };
+        let all = Loadout::carryable(self.kit_nation);
+        let pistol = |g: u8| gun(g).kind == GunKind::Pistol;
+        let list: Vec<u8> = match step {
+            0 => armies.clone(),
+            1 => all.into_iter().filter(|&g| pistol(g)).collect(),
+            2 => all.into_iter().filter(|&g| !pistol(g)).collect(),
+            _ => Vec::new(),
+        };
+        let cur = match step {
+            0 => self.kit_nation,
+            1 => guns[1],
+            _ => guns[0],
+        };
+        let top = y + 66.0;
+        let foot = y + h - if step == 2 { 146.0 } else { 86.0 };
+        let row = ((foot - top) / list.len().max(1) as f32).min(if step == 0 { 92.0 } else { 58.0 });
+        let mut pick = None;
         let mut pictures = Vec::new();
-        for (k, &g) in primaries.iter().enumerate() {
-            let d = gun(g);
-            let r = Rect::new(cols[0], top + 10.0 + k as f32 * row, col_w, row - 6.0);
-            pictures.push((g, Rect::new(r.x + r.w - 104.0, r.y + 3.0, 98.0, r.h - 6.0)));
-            if item(r, g == cur[0], d.name, &format!("{} · cargador {}", kind_name(d), d.mag), 104.0) {
-                self.set_primary(g);
-            }
-        }
-        for (k, &g) in secondaries.iter().enumerate() {
-            let d = gun(g);
-            let r = Rect::new(cols[1], top + 10.0 + k as f32 * row, col_w, row - 6.0);
-            pictures.push((g, Rect::new(r.x + r.w - 104.0, r.y + 3.0, 98.0, r.h - 6.0)));
-            if item(r, g == cur[1], d.name, &format!("{} · cargador {}", kind_name(d), d.mag), 104.0) {
-                self.settings.secondary = g;
+        for (k, &g) in list.iter().enumerate() {
+            let r = Rect::new(px, top + k as f32 * row, pw, row - 6.0);
+            let hit = if step == 0 {
+                let side = if g == nation::DE { "Eje" } else { "Aliados" };
+                let show = deia::sim::nation_gun(g, GunKind::Smg);
+                pictures.push((show, Rect::new(r.x + r.w - 230.0, r.y + 8.0, 216.0, r.h - 16.0)));
+                item(r, g == cur, nation_name(g), side, 236.0)
+            } else {
+                let d = gun(g);
+                pictures.push((g, Rect::new(r.x + r.w - 214.0, r.y + 3.0, 204.0, r.h - 6.0)));
+                item(r, g == cur, d.name, &format!("{} · cargador {}", kind_name(d), d.mag), 220.0)
+            };
+            if hit {
+                pick = Some((g, true));
             }
         }
         for (g, b) in pictures {
             gun_picture(&self.r.town.weapon, g, b);
         }
-        for k in 0..perk::COUNT {
-            let (name, desc, _) = perk_info(k);
-            let r = Rect::new(cols[2], top + 10.0 + k as f32 * row, col_w, row - 6.0);
-            if item(r, self.settings.perk == k, name, desc, 0.0) {
-                self.settings.perk = k;
-            }
-        }
-        let by = top + 10.0 + rows * row + 4.0;
-        txt_c("Ratón, o teclado: 1-9 principal · Q/E secundaria · ↑/↓ ventaja · Intro para salir al combate", sw / 2.0, by + 12.0, 15.0, DIM);
-        // También con el teclado: 1-9 arma principal, Q/E secundaria, ↑/↓ ventaja
+
+        // Teclado: 1-9 elige y pasa al paso siguiente; las flechas solo mueven la marca
         let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8, KeyCode::Key9];
-        for (k, key) in keys.iter().enumerate() {
-            if is_key_pressed(*key) {
-                if let Some(&g) = primaries.get(k) {
-                    self.set_primary(g);
-                }
+        if let Some(&g) = keys.iter().position(|&k| is_key_pressed(k)).and_then(|k| list.get(k)) {
+            pick = Some((g, true));
+        }
+        let d = is_key_pressed(KeyCode::Down) as i32 - is_key_pressed(KeyCode::Up) as i32;
+        if d != 0 && !list.is_empty() {
+            let i = list.iter().position(|&g| g == cur).unwrap_or(0) as i32;
+            pick = Some((list[(i + d).rem_euclid(list.len() as i32) as usize], false));
+        }
+        if let Some((g, go)) = pick {
+            match step {
+                0 => self.kit_nation = g,
+                1 => self.settings.secondary = g,
+                _ => self.set_primary(g),
+            }
+            if go && step < 2 {
+                self.kit_step += 1;
             }
         }
-        let si = secondaries.iter().position(|&g| g == cur[1]).unwrap_or(0) as i32;
-        let n = secondaries.len().max(1) as i32;
-        if is_key_pressed(KeyCode::E) {
-            self.settings.secondary = secondaries[((si + 1).rem_euclid(n)) as usize];
+        if step == 2 {
+            let (name, desc, _) = perk_info(self.settings.perk);
+            let d = stepper(px, foot + 2.0, pw, "Ventaja", name) + is_key_pressed(KeyCode::E) as i32 - is_key_pressed(KeyCode::Q) as i32;
+            self.settings.perk = (self.settings.perk as i32 + d).rem_euclid(perk::COUNT as i32) as u8;
+            txt(desc, px, foot + 50.0, fit(FontKind::Ui, desc, 14.0, pw), DIM);
         }
-        if is_key_pressed(KeyCode::Q) {
-            self.settings.secondary = secondaries[((si - 1).rem_euclid(n)) as usize];
+
+        // Pie: atrás, seguir o aceptar. Hasta la tercera pantalla no se sale a combatir
+        let by = y + h - 78.0;
+        let hint = "Ratón, o teclado: 1-9 elegir · Q/E ventaja · Intro seguir · Retroceso volver";
+        let hint = lang::tr(hint);
+        txt_c(&hint, px + pw / 2.0, by + 68.0, fit(FontKind::Ui, &hint, 14.0, pw), DIM);
+        if step > 0 && step < 3 && (button(Rect::new(px, by + 6.0, 150.0, 40.0), "Atrás") || is_key_pressed(KeyCode::Backspace)) {
+            self.kit_step = step - 1;
         }
-        if is_key_pressed(KeyCode::Down) {
-            self.settings.perk = (self.settings.perk + 1) % perk::COUNT;
+        let enter = is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter);
+        if step < 2 && (button(Rect::new(px + pw / 2.0 - 120.0, by + 6.0, 240.0, 40.0), "Siguiente") || enter) && pick.is_none() {
+            self.kit_step = step + 1;
         }
-        if is_key_pressed(KeyCode::Up) {
-            self.settings.perk = (self.settings.perk + perk::COUNT - 1) % perk::COUNT;
+        let mut ok = step == 2 && (button(Rect::new(px + pw / 2.0 - 120.0, by + 6.0, 240.0, 40.0), "Aceptar") || enter);
+        // Quien ya está jugando puede salir desde cualquier paso
+        if ready && step < 2 {
+            ok = button(Rect::new(px + pw - 150.0, by + 6.0, 150.0, 40.0), "Aceptar");
+        }
+
+        // Bajo el soldado, lo que lleva
+        let cx = x / 2.0;
+        let line = |k: usize, s: &str, size: f32, col: Color| txt_c(s, cx, sh - 74.0 + k as f32 * 24.0, fit(FontKind::Ui, s, size, x - 24.0), col);
+        panel(Rect::new(cx - (x - 40.0) / 2.0, sh - 130.0, x - 40.0, 96.0), 0.9);
+        title_c(nation_name(self.kit_nation), cx, sh - 98.0, 28.0, CREAM);
+        if ready || self.kit_step >= 1 {
+            line(0, gun(self.kit_guns()[1]).name, 20.0, CREAM);
+        }
+        if ready || self.kit_step == 2 {
+            line(1, gun(self.kit_guns()[0]).name, 20.0, GOLD);
         }
         if self.in_own_game() {
-            self.code_strip(sw / 2.0, (y + h + 12.0).min(sh - 46.0));
+            self.code_strip(cx, 18.0);
         }
-        let ok = button(Rect::new(sw / 2.0 - 120.0, by + 20.0, 240.0, 40.0), "Aceptar") || is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) || is_key_pressed(KeyCode::Space);
         if ok {
+            self.settings.army = self.kit_nation;
             if let Some(c) = self.client.as_mut() {
                 c.loadout = Loadout { class: self.settings.class, primary: self.settings.primary, perk: self.settings.perk, secondary: self.settings.secondary };
+                c.army = self.kit_nation;
+                c.team_req = if self.kit_nation == nation::DE { 2 } else { 1 };
                 c.ready = true;
             }
             self.settings.save();
@@ -3884,7 +3999,7 @@ impl App {
         let kit = button(Rect::new(cx + 5.0, sh * 0.25 + 100.0, 175.0, 48.0), "Equipamiento");
         if kit {
             self.pause = false;
-            self.loadout_menu = true;
+            self.open_kit();
         }
         let d = stepper(cx - 180.0, sh * 0.25 + 170.0, 360.0, "Sensibilidad", &format!("{:.1}", self.settings.sensitivity));
         if d != 0 {
@@ -3958,9 +4073,8 @@ impl App {
                         self.screen = Screen::Game;
                         self.last_mouse = None;
                         if choosing {
-                            self.loadout_menu = true;
+                            self.open_kit();
                             self.loadout_shown = true;
-                            self.grab(false);
                         } else {
                             self.grab(true);
                         }
@@ -4080,6 +4194,24 @@ fn hud_health(h: f32, sh: f32) {
     if h > 0.0 {
         round_rect(Rect::new(bx, y - 4.5, (w * h).max(9.0), 9.0), 4.5, col);
     }
+}
+
+/// Tarima del soldado que se equipa: por encima de los tejados, con un papel detrás,
+/// como en las láminas.
+const KIT_STAGE: V3 = V3 { x: 0.0, y: 60.0, z: 0.0 };
+
+/// De dónde mira la cámara del equipamiento: con el sol de lado, que marca las sombras.
+fn kit_side() -> V3 {
+    V3::from_yaw(geo::sun_dir().yaw() - 0.85)
+}
+
+/// Cámara del equipamiento: el soldado a la izquierda y sitio para las listas.
+fn kit_camera() -> Cam {
+    let side = kit_side();
+    let eye = KIT_STAGE + side * 4.3 + V3::UP * 1.2;
+    let right = (-side).cross(V3::UP).norm();
+    let aspect = (screen_width() / screen_height()).clamp(1.2, 2.4);
+    Cam { eye, fwd: (KIT_STAGE + V3::UP * 0.72 + right * (0.93 * aspect) - eye).norm(), up: V3::UP, fov: 39.0 }
 }
 
 /// El arma de perfil en el rectángulo `b` (pegada a la derecha).
@@ -4216,14 +4348,14 @@ impl App {
                 ]
             } else if self.world.map_id == deia::world::LAKE {
                 [
-                    ([-22.0, 1.75, -16.5], [6.0, 3.4, 10.0], 74.0),
-                    ([-38.0, 1.75, 9.0], [-56.0, 1.6, -4.0], 76.0),
-                    ([-44.0, 24.0, -54.0], [4.0, 0.0, 4.0], 74.0),
-                    ([38.0, 1.75, 11.0], [53.0, 1.6, -4.0], 76.0),
-                    ([-9.0, 1.05, 9.0], [2.0, 1.2, -4.0], 76.0),
-                    ([-3.0, 1.75, -24.0], [-30.0, 4.6, -33.0], 74.0),
-                    ([28.0, 4.95, -36.0], [6.0, 0.0, 4.0], 74.0),
-                    ([-22.0, 1.75, -16.5], [6.0, 3.4, 10.0], 74.0),
+                    ([13.0, 1.75, -20.0], [22.5, 1.5, 4.0], 74.0),
+                    ([10.5, 1.75, 1.0], [-14.0, 2.0, 0.0], 74.0),
+                    ([52.0, 34.0, -44.0], [2.0, 0.0, 4.0], 74.0),
+                    ([-28.0, 1.75, -4.5], [-47.0, 1.4, 1.0], 76.0),
+                    ([20.0, 1.65, 1.0], [38.0, 1.0, 6.0], 76.0),
+                    ([-39.0, 1.75, -10.0], [-49.0, 1.6, -20.0], 74.0),
+                    ([-4.0, 1.75, 20.0], [-12.0, 4.6, 34.0], 74.0),
+                    ([13.0, 1.75, -20.0], [22.5, 1.5, 4.0], 74.0),
                 ]
             } else if self.world.map_id == deia::world::BURGUNDY {
                 [
@@ -4354,7 +4486,7 @@ impl App {
             }
             1 => {
                 // Para mirar solo soldados y armas no hace falta que empiece la batalla
-                if demo.t > if std::env::var_os("DEIA_SOLDADOS").is_some() { 1.5 } else { 6.0 } {
+                if demo.t > if ["DEIA_SOLDADOS", "DEIA_MAPA"].iter().any(|v| std::env::var_os(v).is_some()) { 1.5 } else { 6.0 } {
                     demo.step = if std::env::var_os("DEIA_SOLDADOS").is_some() { 8 } else { 2 };
                     demo.t = 0.0;
                 }
@@ -4386,7 +4518,10 @@ impl App {
                 }
             }
             11 => {
-                self.loadout_menu = true;
+                if !self.loadout_menu {
+                    self.open_kit();
+                }
+                self.kit_step = 2;
                 if demo.t > 1.0 {
                     shot("equipamiento", &demo.dir);
                     self.loadout_menu = false;

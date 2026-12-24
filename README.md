@@ -62,9 +62,10 @@ una bodega con cuatro salidas. A los lados, viñas por las que se rodea agachado
 
 ![Lago de Barañáin](docs/capturas/baranain.jpg)
 
-En el **lago de Barañáin** se cruza con el agua por la rodilla, a la vista de los pisos, o se rodea por
-el anfiteatro y el parque infantil. La orilla cubre a quien se agacha dentro, y en medio está la isla con
-su barandilla amarilla. El sitio es real; las medidas y la colocación son nuestras.
+El **lago de Barañáin** está medido sobre una foto aérea: las calas del lago, la isla alargada, el mirador
+redondo, el paseo doble hasta la glorieta, el estanque, el skate, el parque infantil y los adosados de
+ladrillo. Se cruza con el agua por la rodilla, y la orilla cubre a quien se agacha dentro. Está encogido para
+jugar, sobre todo a lo largo.
 
 ![Pamplona](docs/capturas/pamplona.jpg)
 
@@ -191,8 +192,8 @@ cuando entra una persona.
 ### Naciones, clases y armas
 
 El Eje es siempre Alemania; los Aliados pueden ser estadounidenses, británicos o soviéticos
-(se elige al crear la partida), cada uno con su uniforme, su casco y sus armas. Al entrar en la partida, antes de aparecer, eliges (y luego con la tecla **L** cuando quieras) arma principal, arma secundaria (la pistola u otra arma de tu
-nación) y ventaja. Si aún no has combatido desde que apareciste, el cambio es inmediato.
+(se elige al crear la partida), cada uno con su uniforme, su casco y sus armas. Al entrar en la partida, antes de aparecer, eliges (y luego con la tecla **L** cuando quieras) ejército, un arma corta y una larga de ese
+ejército, y ventaja; el soldado sale al lado y las va empuñando. Si aún no has combatido desde que apareciste, el cambio es inmediato.
 
 | Clase | Estados Unidos | Reino Unido | Unión Soviética | Alemania |
 |---|---|---|---|---|
@@ -253,7 +254,7 @@ Son las de serie; se cambian en *Ajustes → Teclas*.
 | 1 / 2, Q o rueda | Cambiar de arma |
 | G | Granada |
 | F | Devolver una granada · mantener: colocar / desactivar bomba |
-| L | Equipamiento: clase, arma, pistola y ventaja |
+| L | Equipamiento: ejército, arma corta, arma larga y ventaja |
 | V, E o botón central | Culatazo |
 | H o 4 | Granada de humo |
 | F junto a un nido | Usar / soltar la ametralladora montada |

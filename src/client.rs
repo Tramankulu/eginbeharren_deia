@@ -102,6 +102,8 @@ pub struct NetClient {
     edges: u16,
     pub slot: u8,
     pub team_req: u8,
+    /// Ejército elegido (255 = el que toque en la partida)
+    pub army: u8,
     /// Equipamiento elegido y nivel (se mandan en cada paquete)
     pub loadout: Loadout,
     pub level: u8,
@@ -162,6 +164,7 @@ impl NetClient {
             edges: 0,
             slot: 0,
             team_req: 0,
+            army: 255,
             loadout: Loadout::default(),
             level: 1,
             // El juego lo pone a false hasta que se eligen las armas
@@ -537,6 +540,7 @@ impl NetClient {
         w.u32(self.snap.as_ref().map(|s| s.tick).unwrap_or(0));
         w.u32(self.last_event);
         w.u8(self.team_req);
+        w.u8(self.army);
         w.u8(self.loadout.class);
         w.u8(self.loadout.primary);
         w.u8(self.loadout.perk);

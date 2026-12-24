@@ -34,6 +34,8 @@ pub struct Settings {
     pub primary: u8,
     pub perk: u8,
     pub secondary: u8,
+    /// Último ejército elegido (255 = ninguno todavía)
+    pub army: u8,
     /// Idioma de la interfaz (ver `lang::LANGS`); por defecto, euskera
     pub lang: String,
     /// Teclas cambiadas: acción y tecla (ver `teclas.rs`)
@@ -64,6 +66,7 @@ impl Default for Settings {
             primary: 255,
             perk: 0,
             secondary: 255,
+            army: 255,
             lang: crate::lang::DEFAULT.into(),
             keys: Vec::new(),
         }
@@ -122,6 +125,7 @@ impl Settings {
                 "clase" => s.class = v.parse().unwrap_or(0),
                 "arma" => s.primary = v.parse().unwrap_or(255),
                 "ventaja" => s.perk = v.parse().unwrap_or(0),
+                "ejercito" => s.army = crate::sim::parse_nation(v).unwrap_or(255),
                 "pistola" => s.secondary = v.parse().unwrap_or(255),
                 "idioma" if crate::lang::LANGS.iter().any(|l| l.0 == v) => s.lang = v.to_string(),
                 k => {
@@ -146,7 +150,7 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let mut t = self.base_text();
         t.push_str(&format!(
-            "servidor_bots={}\nservidor_nivel_bots={}\nservidor_aliados={}\nservidor_mapa={}\nmusica={:.2}\nexperiencia={}\nclase={}\narma={}\nventaja={}\npistola={}\nidioma={}\n",
+            "servidor_bots={}\nservidor_nivel_bots={}\nservidor_aliados={}\nservidor_mapa={}\nmusica={:.2}\nexperiencia={}\nclase={}\narma={}\nventaja={}\npistola={}\nejercito={}\nidioma={}\n",
             self.host_bots,
             self.host_bot_skill,
             crate::sim::nation_short(self.host_nation),
@@ -157,6 +161,7 @@ impl Settings {
             self.primary,
             self.perk,
             self.secondary,
+            crate::sim::nation_short(self.army),
             self.lang
         ));
         for (a, k) in &self.keys {

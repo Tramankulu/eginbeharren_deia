@@ -198,14 +198,21 @@ fn se_cruza_por_los_tuneles() {
 #[test]
 fn se_vadea_el_lago() {
     let w = World::lake();
-    let isle = v3(-2.6, 0.0, 1.2);
-    for out in [v3(0.0, 0.0, -17.0), v3(0.0, 0.0, 17.0), v3(-29.0, 0.0, -3.0), v3(29.0, 0.0, 3.0), v3(16.0, 0.0, -14.0), v3(-16.0, 0.0, 14.0)] {
-        for (a, b) in [(out, isle), (isle, out)] {
+    // Cala del sur, isla y cala del norte
+    let (wet, isle, north) = (v3(21.0, deia::lago::BED, -9.5), v3(30.7, 0.0, -5.5), v3(20.0, deia::lago::BED, 15.0));
+    assert!(deia::lago::shore(isle.x, isle.z) < -0.5 && deia::lago::shore(wet.x, wet.z) > 1.5 && deia::lago::shore(north.x, north.z) > 1.5);
+    for (a, b) in [(v3(14.6, 0.0, -21.7), wet), (wet, isle), (v3(8.2, 0.0, 21.5), north)] {
+        for (a, b) in [(a, b), (b, a)] {
             let end = walk(&w, a, b, 60.0);
             assert!(end.dist(b) < 1.0, "de {a:?} a {b:?} se queda en {end:?}");
         }
     }
-    let wet = v3(-9.0, deia::lago::BED, 0.0);
+    // Nadie queda plantado en el agua: ni árboles, ni cajas, ni casas
+    for p in &w.props {
+        if let deia::world::Prop::Tree { pos, .. } | deia::world::Prop::Leafy { pos, .. } | deia::world::Prop::Conifer { pos, .. } = p {
+            assert!(deia::lago::shore(pos.x, pos.z) < -0.2, "árbol en el agua: {pos:?}");
+        }
+    }
     assert_eq!(w.floor_at(wet), deia::lago::BED);
     assert!(PRONE_EYE + deia::lago::BED > deia::lago::WATER, "tumbado, los ojos quedan bajo el agua");
 }

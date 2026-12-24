@@ -10,7 +10,7 @@ De más a menos importante. Quien termine algo, que lo quite de aquí.
 - [ ] **Soldados**: espalda y perfil del británico (la lámina que hay es la del estadounidense).
 - [ ] **Más mapas** (hay nueve). Son sitios reales con plano nuestro: no se copia el de ningún otro juego,
       ni sus nombres de mapa, texturas o casas.
-- [ ] **Barañáin y Pamplona**: que los mire alguien de allí y diga qué no cuadra.
+- [ ] **Pamplona**: rehacerla con fotos y plano, como se hizo con Barañáin.
 - [ ] **Mapas propios**: elegir entre varios en el menú (hoy el juego usa el que diga `modelos.txt`).
 - [ ] **Traducción al bretón**: que la revise alguien que lo hable.
 

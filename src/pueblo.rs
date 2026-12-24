@@ -111,7 +111,17 @@ pub fn build(w: &World, skip: &[&str]) -> Vec<(Aabb, Geo)> {
                 g.card(*c + *n * 0.07, r * (w * 0.5), V3::UP * (w * k * 0.5), *n, uv, WHITE);
             }
             Prop::Lamp(p) => lamp(&mut g, *p),
-            Prop::Tree { pos, size } => tree(&mut g, *pos, *size, w.map_id == STATION, &mut rng),
+            Prop::Tree { pos, size } => tree(&mut g, *pos, *size, w.map_id == STATION, [1.0; 3], &mut rng),
+            Prop::Leafy { pos, size, tone } => {
+                let tint = match tone {
+                    Tone::Lime => [1.35, 1.12, 0.62],
+                    Tone::Plum => [1.02, 0.36, 1.18],
+                    Tone::Silver => [1.65, 1.25, 3.40],
+                    Tone::Dark => [0.62, 0.74, 0.86],
+                };
+                tree(&mut g, *pos, *size, false, tint, &mut rng);
+            }
+            Prop::Conifer { pos, h, slim } => conifer(&mut g, *pos, *h, *slim, &mut rng),
             Prop::Sandbags(b) => sandbags(&mut g, b, &mut rng),
             Prop::Hay(pos) => {
                 g.set(m::HAY);
@@ -161,7 +171,7 @@ pub fn build(w: &World, skip: &[&str]) -> Vec<(Aabb, Geo)> {
             }
             Prop::Howitzer(c) => howitzer(&mut g, *c),
             Prop::Cask { c, r, along_x } => cask(&mut g, *c, *r, *along_x),
-            Prop::Vines(b) => vines(&mut g, b, &mut rng),
+            Prop::Vines(b) => vines(&mut g, b, w.map_id == LAKE, &mut rng),
             Prop::Hut(c) => {
                 g.set(m::STONE).cylinder(*c, *c + V3::UP * 3.2, 2.25, 2.1, 20, WHITE, false);
                 // Cubierta de lajas, en anillos
@@ -252,13 +262,20 @@ fn ground_mix(w: &World, x: f32, z: f32) -> (f32, f32) {
             return (0.9, 0.0);
         }
         let edge = |[x0, x1, z0, z1]: [f32; 4]| (x - x0).min(x1 - x).min(z - z0).min(z1 - z);
-        let [a, b] = lago::AVENUE;
+        let round = |(c, r): (V3, f32)| r - (x - c.x).hypot(z - c.z);
         let q = z.abs();
-        let median = if x.abs() < 58.0 { 1.1 - (q - 26.5).abs() } else { -1.0 };
-        let road = (q - a).min(b - q).max(1.8 - lago::PATHS.iter().map(|p| (x - p).abs()).fold(f32::MAX, f32::min).max(lago::shore(x, z))).max(4.2 + lago::shore(x, z)).max((q - 46.0).min(51.0 - q)).max(edge([-60.0, -37.0, -12.0, 12.0])).max(edge([42.0, 56.0, 12.0, 21.0]));
-        let hard = (road.min(-median) + 0.5 + 0.5 * n).clamp(0.0, 1.0);
-        let sand = (edge(lago::SAND) + 0.5 + n).clamp(0.0, 1.0);
-        return (hard * (1.0 - sand), (1.0 - hard) * (1.0 - sand));
+        let s = lago::shore(x, z);
+        let [a0, a1] = lago::AVENUE;
+        let [t0, t1] = lago::STREET;
+        // Asfalto y losas
+        let trail = lago::PATHS.iter().map(|p| (x - p).abs()).fold(f32::MAX, f32::min);
+        let walk = (1.6 - (q - 4.3).abs()).min(x + 33.0).min(9.0 - x);
+        let hard = (x - a0).min(a1 - x).max((q - t0).min(t1 - q)).max(walk).max(round(lago::ROUND)).max(edge([-55.0, -30.5, -6.4, 6.4])).max(edge([-43.0, -41.0, 4.0, 14.0])).max(edge(lago::SKATE)).max(edge([-54.5, -39.5, -27.0, -16.0])).max((1.4 - trail).min(q - 29.0));
+        // Caminos de tierra: el que rodea el parque, el de la orilla y la glorieta
+        let dirt = (1.7 - (q - 28.0).abs()).min(57.0 - x).max((1.0 - (s + 3.6).abs()).min(x - 14.0)).max(round(lago::CIRCLE)).max((1.0 - trail).min(q - 5.0).min(29.0 - q).min(-1.0 - s)).max((1.6 - (x - 54.6).abs()).min(28.0 - q));
+        let hard = ((hard + 0.4 + 0.4 * n).clamp(0.0, 1.0) * (1.0 - (round(lago::CIRCLE) + 0.5).clamp(0.0, 1.0))).clamp(0.0, 1.0);
+        let dirt = (dirt + 0.5 + 0.8 * n).clamp(0.0, 1.0);
+        return (hard, (1.0 - hard) * (1.0 - dirt));
     }
     if w.map_id == BURGUNDY {
         // Empedrado en el pueblo; tierra al pie de las cepas y hierba entre ellas
@@ -479,7 +496,7 @@ fn dug_ground(g: &mut Geo, w: &World, half: i32) {
     };
     sheet(-half, half, -half, half, 0.0);
     if w.map_id == LAKE {
-        lake(g);
+        lake(g, w);
         return;
     }
     for p in &w.pits {
@@ -487,39 +504,104 @@ fn dug_ground(g: &mut Geo, w: &World, half: i32) {
     }
 }
 
-/// Agua y bordillo del lago, por fuera y alrededor de la isla.
-fn lake(g: &mut Geo) {
-    g.set(m::WATER).quad_grid(v3(-29.0, lago::WATER, -19.0), V3::X * 58.0, V3::Z * 38.0, V3::UP, [0.24, 0.36, 0.34, 1.0], 58, 38);
-    // Perfil: metros hacia el agua y altura
-    let cut = [(-2.4f32, 0.02f32), (-0.1, 0.03), (0.0, -0.3), (1.0, -0.3), (1.05, lago::BED)];
-    let n = 120;
-    for (r0, r1) in [(9.0f32, 34.0f32), (9.0, 1.5)] {
-        let at = |k: usize, (s, y): (f32, f32)| {
-            let a = k as f32 / n as f32 * TAU;
-            let (mut lo, mut hi) = (r0, r1);
-            for _ in 0..24 {
-                let m = (lo + hi) * 0.5;
-                if lago::shore(a.cos() * m, a.sin() * m) > s { lo = m } else { hi = m }
-            }
-            v3(a.cos() * lo, y, a.sin() * lo)
-        };
-        for p in cut.windows(2) {
-            g.set(m::ASHLAR);
+/// Agua, orillas, mirador, estanque y losas del parque.
+fn lake(g: &mut Geo, w: &World) {
+    // Verde mostaza: así baja el agua de verdad
+    let murky = [0.40, 0.39, 0.15, 1.0];
+    g.set(m::WATER).quad_grid(v3(10.0, lago::WATER, -30.0), V3::X * 44.0, V3::Z * 58.0, V3::UP, murky, 44, 58);
+    let lip = [0.92, 0.92, 0.90, 1.0];
+    for line in lago::shores() {
+        let n = line.len();
+        // Perpendicular a la orilla, hacia el agua
+        let normals: Vec<V3> = (0..n)
+            .map(|i| {
+                let d = (line[(i + 1) % n] - line[(i + n - 1) % n]).norm();
+                let k = d.cross(V3::UP).norm();
+                if lago::shore(line[i].x + k.x * 0.3, line[i].z + k.z * 0.3) > 0.0 { k } else { -k }
+            })
+            .collect();
+        // Perfil: metros hacia el agua y altura. El césped llega hasta un bordillo fino
+        let cut = [(-2.7f32, 0.02f32), (-0.35, 0.02), (-0.35, 0.09), (0.0, 0.09), (0.0, -0.3), (1.0, -0.3), (1.05, lago::BED)];
+        for (k, p) in cut.windows(2).enumerate() {
+            g.set(if k == 0 { m::GROUND } else { m::ASHLAR });
             g.next_id();
             g.auto = false;
-            for k in 0..n {
-                let q = [at(k, p[0]), at(k + 1, p[0]), at(k + 1, p[1]), at(k, p[1])];
-                let mut nn = (q[1] - q[0]).cross(q[3] - q[0]).norm();
-                let mid = (q[0] + q[2]) * 0.5;
-                // Hacia arriba o hacia el agua
-                let wet = mid.flat().norm() * if r1 > r0 { -1.0 } else { 1.0 };
-                if nn.dot(V3::UP + wet) < 0.0 {
-                    nn = -nn;
+            if k == 0 {
+                g.id = 0.42;
+            }
+            for i in 0..n {
+                let j = (i + 1) % n;
+                let at = |i: usize, (s, y): (f32, f32)| v3(line[i].x + normals[i].x * s, y, line[i].z + normals[i].z * s);
+                let q = [at(i, p[0]), at(j, p[0]), at(j, p[1]), at(i, p[1])];
+                let level = p[0].1 == p[1].1;
+                let nn = if level { V3::UP } else { normals[i] * (p[0].1 - p[1].1).signum() };
+                if k == 0 {
+                    let (c, gr) = ground_mix(w, q[0].x, q[0].z);
+                    g.quad_n(q, nn, [c, gr, 0.98, 0.42]);
+                } else {
+                    g.quad_n(q, nn, lip);
                 }
-                g.quad_n(q, nn, [0.94, 0.95, 0.97, 1.0]);
             }
             g.auto = true;
         }
+    }
+
+    // Mirador: suelo de ladrillo, parterres y pretil de balaustres
+    let (c, r) = lago::LOOKOUT;
+    let brick = [1.0, 0.70, 0.64, 1.0];
+    let slab = |g: &mut Geo, pts: &[V3], y: f32, col: Col| {
+        g.set(m::ASHLAR);
+        g.next_id();
+        g.auto = false;
+        let mid = pts.iter().fold(V3::ZERO, |a, p| a + *p) * (1.0 / pts.len() as f32);
+        for i in 0..pts.len() {
+            let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+            g.quad_n([mid + V3::UP * y, a + V3::UP * y, b + V3::UP * y, mid + V3::UP * y], V3::UP, col);
+        }
+        g.auto = true;
+    };
+    let disc = |c: V3, r: f32| -> Vec<V3> { (0..40).map(|k| c + v3((k as f32 * TAU / 40.0).cos() * r, 0.0, (k as f32 * TAU / 40.0).sin() * r)).collect() };
+    slab(g, &disc(c, r - 0.1), 0.035, brick);
+    slab(g, &[v3(14.5, 0.0, 5.5), v3(14.0, 0.0, -4.0), v3(8.6, 0.0, -6.0), v3(8.6, 0.0, 6.0)], 0.035, brick);
+    for (p, len) in [(v3(3.0, 0.0, 2.4), 2.2f32), (v3(3.6, 0.0, -2.2), 1.7), (v3(-1.4, 0.0, 4.0), 1.5)] {
+        g.set(m::GROUND);
+        g.id = 0.42;
+        let d = disc(V3::ZERO, 1.0);
+        for i in 0..d.len() {
+            let f = |q: V3| c + p + v3(q.x * len * 0.7, 0.06, q.z * len * 0.7);
+            g.quad_n([f(V3::ZERO), f(d[i]), f(d[(i + 1) % d.len()]), f(V3::ZERO)], V3::UP, [0.0, 1.0, 1.0, 0.42]);
+        }
+    }
+    let white = [0.97, 0.97, 0.95, 1.0];
+    for k in 0..56 {
+        let a = k as f32 * TAU / 56.0;
+        if lago::lookout_gap(a) {
+            continue;
+        }
+        let (n, t) = (v3(a.cos(), 0.0, a.sin()), v3(-a.sin(), 0.0, a.cos()));
+        let p = c + n * (r + 0.05);
+        let ax = [t, V3::UP, n];
+        g.set(m::PLAIN).obox(p - V3::UP * 0.18, ax, [0.37, 0.42, 0.14], white);
+        g.obox(p + V3::UP * 0.96, ax, [0.37, 0.06, 0.15], white);
+        for q in [-0.18f32, 0.18] {
+            g.cylinder(p + t * q + V3::UP * 0.24, p + t * q + V3::UP * 0.9, 0.075, 0.055, 8, white, false);
+        }
+    }
+
+    // Glorieta, plaza roja, skate, plazoleta y parque infantil
+    let rect = |[x0, x1, z0, z1]: [f32; 4]| vec![v3(x0, 0.0, z0), v3(x1, 0.0, z0), v3(x1, 0.0, z1), v3(x0, 0.0, z1)];
+    slab(g, &rect(lago::RED_SQUARE), 0.03, brick);
+    slab(g, &rect(lago::SKATE), 0.03, [0.98, 0.98, 1.0, 1.0]);
+    slab(g, &disc(lago::ROUND.0, lago::ROUND.1), 0.03, [1.0, 0.80, 0.70, 1.0]);
+    slab(g, &disc(lago::ROUND.0, lago::ROUND.1 - 1.1), 0.05, [0.80, 0.84, 0.90, 1.0]);
+    slab(g, &rect(lago::PLAYGROUND), 0.03, [0.62, 0.86, 0.66, 1.0]);
+
+    // Estanque
+    let [x0, x1, z0, z1] = lago::POND;
+    g.set(m::WATER).quad_grid(v3(x0, -0.14, z0), V3::X * (x1 - x0), V3::Z * (z1 - z0), V3::UP, [0.34, 0.36, 0.12, 1.0], 9, 4);
+    g.set(m::ASHLAR);
+    for (a, b) in [([x0 - 0.4, x1 + 0.4], [z0 - 0.4, z0]), ([x0 - 0.4, x1 + 0.4], [z1, z1 + 0.4]), ([x0 - 0.4, x0], [z0, z1]), ([x1, x1 + 0.4], [z0, z1])] {
+        g.aabb(&Aabb::new(v3(a[0], -0.36, b[0]), v3(a[1], 0.05, b[1])), lip);
     }
 }
 
@@ -556,34 +638,36 @@ fn cask(g: &mut Geo, c: V3, r: f32, along_x: bool) {
 }
 
 /// Cepas en espaldera: postes, sarmientos y pámpanos de otoño.
-fn vines(g: &mut Geo, b: &Aabb, rng: &mut Rng) {
+fn vines(g: &mut Geo, b: &Aabb, garden: bool, rng: &mut Rng) {
     let s = b.size();
     let (along, len) = if s.x > s.z { (V3::X, s.x) } else { (V3::Z, s.z) };
     let side = V3::UP.cross(along);
     let a = v3(b.center().x, 0.0, b.center().z) - along * (len * 0.5);
     let n = (len / 2.6).round().max(1.0) as usize;
-    for k in 0..=n {
+    // En un jardín es un seto recortado: sin postes ni cepas
+    for k in 0..if garden { 0 } else { n + 1 } {
         let p = a + along * (len * k as f32 / n as f32);
         g.set(m::WOOD).obox(p + V3::UP * 0.8, IDENT, [0.045, 0.8, 0.045], [0.74, 0.66, 0.58, 1.0]);
     }
     // Relleno oscuro: por entre las hojas no se ve, igual que no se dispara
-    g.set(m::LEAVES).aabb(&Aabb::new(b.min + v3(0.16, 0.0, 0.16), b.max - v3(0.16, 0.22, 0.16)), [0.34, 0.16, 0.10, 1.0]);
+    g.set(m::LEAVES).aabb(&Aabb::new(b.min + v3(0.16, 0.0, 0.16), b.max - v3(0.16, 0.22, 0.16)), if garden { [0.10, 0.17, 0.09, 1.0] } else { [0.34, 0.16, 0.10, 1.0] });
     let id = g.id;
-    for k in 0..(len / 1.3) as usize {
+    for k in 0..if garden { 0 } else { (len / 1.3) as usize } {
         let p = a + along * ((k as f32 + 0.5) * 1.3 + rng.range(-0.15, 0.15));
         g.id = id;
         g.auto = false;
         g.set(m::WOOD).cylinder(p, p + v3(rng.range(-0.1, 0.1), 0.55, rng.range(-0.1, 0.1)), 0.06, 0.035, 6, [0.46, 0.36, 0.30, 1.0], false);
     }
     g.set(m::CARD);
-    for k in 0..(len * 3.4) as usize {
-        let q = a + along * ((k as f32 + rng.f()) / 3.4);
+    let dense = if garden { 8.0 } else { 3.4 };
+    for k in 0..(len * dense) as usize {
+        let q = a + along * ((k as f32 + rng.f()) / dense);
         g.id = (id + ((k / 5) as f32) * 0.17).fract();
         for sg in [-1.0f32, 1.0] {
             let nn = (side * sg + V3::UP * rng.range(0.1, 0.6)).norm();
             let e = V3::UP.cross(nn).norm();
             let r = rng.range(0.34, 0.5);
-            let y = rng.range(0.4, 1.2);
+            let y = if garden { rng.range(0.15, b.max.y) } else { rng.range(0.4, 1.2) };
             let l = 0.8 + 0.25 * y / 1.2;
             g.card(q + side * (sg * rng.range(0.14, 0.3)) + V3::UP * y, e * r, nn.cross(e) * r, nn, [IVY, LEAF[1], LEAF[0]][rng.index(5).min(2) % 3], [l, l, l, 1.0]);
         }
@@ -974,7 +1058,8 @@ fn house(g: &mut Geo, w: &World, h: &House, rng: &mut Rng) {
         let (mt, _) = material(h.mat);
         g.set(mt).aabb_sub(&Aabb::new(v3(h.x0, 0.0, h.z0), v3(h.x1, eaves, h.z1)), house_tint(h), 3.4, &Default::default(), &[]);
     }
-    let flat = w.map_id == LAKE;
+    let lake = w.map_id == LAKE;
+    let flat = lake && !h.terraced();
     if flat && h.kind != Kind::Ruin {
         // Azotea con pretil y casetón de la escalera
         g.set(m::ASHLAR).aabb(&Aabb::new(v3(h.x0 - 0.12, eaves, h.z0 - 0.12), v3(h.x1 + 0.12, eaves + 0.7, h.z1 + 0.12)), TRIM);
@@ -1073,7 +1158,7 @@ fn house(g: &mut Geo, w: &World, h: &House, rng: &mut Rng) {
                     let broken = rng.chance(0.3) as usize;
                     g.card(h.at(side, q, mid, 0.012), r * hw, V3::UP * hh, n, WINDOW[broken], WHITE);
                 }
-                if flat {
+                if lake {
                     if !real && f > 0 && side.along_x() {
                         balcony(g, h, side, q, y, rng);
                     }
@@ -1099,7 +1184,7 @@ fn house(g: &mut Geo, w: &World, h: &House, rng: &mut Rng) {
             }
         }
         // Hiedra
-        if !backdrop && w.map_id != STATION && !flat && !h.basque() && rng.chance(0.28) {
+        if !backdrop && w.map_id != STATION && !lake && !h.basque() && rng.chance(0.28) {
             let q0 = if rng.chance(0.5) { lo + 0.9 } else { hi - 0.9 };
             let top = rng.range(2.5, eaves * 0.8);
             g.set(m::CARD);
@@ -1365,7 +1450,7 @@ fn roof(g: &mut Geo, h: &House, rng: &mut Rng) {
             g.quad_n([e + down, e, t, t + down], dir(sg, 0.0), [0.62, 0.56, 0.5, 1.0]);
         }
         // Buhardillas
-        if nave || h.basque() {
+        if nave || h.basque() || h.terraced() {
             continue;
         }
         let k = (((l1 - l0) / 3.6) as usize).max(1);
@@ -1603,7 +1688,36 @@ fn lamp(g: &mut Geo, p: V3) {
     g.set(m::METAL).cylinder(p + V3::UP * 3.9, p + V3::UP * 4.2, 0.25, 0.04, 6, iron, false);
 }
 
-fn tree(g: &mut Geo, pos: V3, size: f32, bare: bool, rng: &mut Rng) {
+/// Conífera: pisos de ramas caídas, más estrechos hacia la punta.
+fn conifer(g: &mut Geo, pos: V3, h: f32, slim: bool, rng: &mut Rng) {
+    g.set(m::WOOD).cylinder(pos, pos + V3::UP * (h * 0.85), 0.2, 0.05, 8, [0.52, 0.44, 0.40, 1.0], false);
+    g.set(m::CARD);
+    let base = g.id;
+    let tiers = if slim { 9 } else { 7 };
+    let tint = if slim { [0.62, 0.78, 0.74] } else { [0.60, 0.74, 0.92] };
+    g.auto = false;
+    for k in 0..tiers {
+        let t = k as f32 / tiers as f32;
+        let y = 0.55 + (h - 0.9) * t;
+        let r = if slim { 0.95 * (1.0 - t * t) + 0.12 } else { 0.27 * h * (1.0 - t).powf(0.85) + 0.15 };
+        // Un tono por piso: la tinta los separa
+        g.id = (base + k as f32 * 0.17).fract();
+        let n = (14.0 + 16.0 * r) as usize;
+        for i in 0..n {
+            let a = (i as f32 + rng.f()) / n as f32 * TAU;
+            let out = v3(a.cos(), 0.0, a.sin());
+            let along = (out * 0.86 - V3::UP * 0.51).norm();
+            let side = out.cross(V3::UP).norm();
+            let nn = (out * 0.6 + V3::UP * 0.8).norm();
+            let s = (0.42 + 0.30 * r) * rng.range(0.85, 1.15);
+            let l = 0.62 + 0.42 * t + rng.range(-0.05, 0.05);
+            g.card(pos + V3::UP * (y + s * 0.4) + out * (r * rng.range(0.45, 0.62)), side * s * 0.8, along * s, nn, LEAF[rng.index(2)], [tint[0] * l, tint[1] * l, tint[2] * l, 1.0]);
+        }
+    }
+    g.auto = true;
+}
+
+fn tree(g: &mut Geo, pos: V3, size: f32, bare: bool, tint: [f32; 3], rng: &mut Rng) {
     let bark = [0.62, 0.56, 0.52, 1.0];
     g.set(m::WOOD);
     let id = g.id;
@@ -1655,7 +1769,7 @@ fn tree(g: &mut Geo, pos: V3, size: f32, bare: bool, rng: &mut Rng) {
             // Un tono por bola: el contorno de tinta separa los volúmenes
             g.id = (id + bi as f32 * 0.13).fract();
             g.auto = false;
-            g.card(q, e * s, f * s, nn, LEAF[rng.index(2)], [light, light, light, 1.0]);
+            g.card(q, e * s, f * s, nn, LEAF[rng.index(2)], [light * tint[0], light * tint[1], light * tint[2], 1.0]);
             g.auto = true;
         }
     }
@@ -1805,7 +1919,7 @@ fn distance(g: &mut Geo, w: &World, rng: &mut Rng) {
         let a = rng.range(0.0, TAU);
         let d = rng.range(if farm { 72.0 } else { 84.0 }, 230.0);
         let s = rng.range(1.2, 2.0);
-        tree(g, v3(a.cos() * d, -0.2, a.sin() * d), s, w.map_id == STATION, rng);
+        tree(g, v3(a.cos() * d, -0.2, a.sin() * d), s, w.map_id == STATION, [1.0; 3], rng);
     }
 }
 

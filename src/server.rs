@@ -144,6 +144,8 @@ pub struct Slot {
     pub event_ack: u32,
     pub budget: f32,
     pub team_req: u8,
+    /// Ejército que ha pedido (255 = el que toque)
+    pub army: u8,
     pub kills: u16,
     pub deaths: u16,
     pub score: i16,
@@ -390,6 +392,13 @@ impl Server {
         }
     }
 
+    /// Nación de un jugador: la que haya elegido, si es de su bando y cabe en este
+    /// mapa; si no, la que toque.
+    fn nation_for(&self, id: usize, side: u8) -> u8 {
+        let army = self.slots[id].as_ref().map_or(255, |s| s.army);
+        if side == ALLIES && army < nation::DE && self.world.map_id != STATION { army } else { self.nation_of(side) }
+    }
+
     fn team_count(&self, t: u8) -> usize {
         self.slots.iter().flatten().filter(|s| s.team == t).count()
     }
@@ -420,7 +429,12 @@ impl Server {
         if self.mode.teams() || self.mode == Mode::Zombies {
             team
         } else {
-            (id % 2) as u8
+            // Sin equipos, el bando solo decide el uniforme
+            match self.slots.get(id).and_then(|s| s.as_ref()).map_or(255, |s| s.army) {
+                nation::DE => AXIS,
+                a if a < nation::DE => ALLIES,
+                _ => (id % 2) as u8,
+            }
         }
     }
 
@@ -612,6 +626,7 @@ impl Server {
             event_ack: self.next_event - 1,
             budget: 4.0,
             team_req: 0,
+            army: 255,
             kills: 0,
             deaths: 0,
             score: 0,
@@ -673,20 +688,23 @@ impl Server {
     }
 
     fn on_cmds(&mut self, id: usize, r: &mut R) {
-        let (Some(snap_tick), Some(ev_ack), Some(team_req), Some(class), Some(primary), Some(perk_id), Some(secondary), Some(level), Some(ready), Some(chat_id)) =
-            (r.u32(), r.u32(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.bool(), r.u16())
+        let (Some(snap_tick), Some(ev_ack), Some(team_req), Some(army), Some(class), Some(primary), Some(perk_id), Some(secondary), Some(level), Some(ready), Some(chat_id)) =
+            (r.u32(), r.u32(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.bool(), r.u16())
         else {
             return;
         };
         {
-            let nat = self.slots[id].as_ref().map(|s| s.ps.nation).unwrap_or(0);
+            let s = self.slots[id].as_mut().unwrap();
+            let changed = std::mem::replace(&mut s.army, army) != army;
+            let side = s.ps.side;
+            let nat = self.nation_for(id, side);
             let s = self.slots[id].as_mut().unwrap();
             let new = Loadout { class: class.min(CLASSES.len() as u8 - 1), primary, perk: perk_id.min(perk::COUNT - 1), secondary };
             let training = self.cfg.training;
-            if new != s.loadout && s.alive && (s.fresh > 0.0 || training) && !s.ps.is_mounted() {
+            if (new != s.loadout || changed) && s.alive && (s.fresh > 0.0 || training) && !s.ps.is_mounted() {
                 // Aún no ha entrado en combate: cambiar de armas ya
                 let (pos, yaw, pitch) = (s.ps.pos, s.ps.yaw, s.ps.pitch);
-                s.ps = PState::equip(pos, yaw, s.ps.side, nat, &new);
+                s.ps = PState::equip(pos, yaw, side, nat, &new);
                 s.ps.pitch = pitch;
                 if training {
                     s.ps.any_guns(&new);
@@ -772,6 +790,8 @@ impl Server {
         let humans = |t: u8| self.slots.iter().flatten().filter(|s| s.team == t && !s.is_bot()).count();
         let (mine, other) = (humans(want), humans(1 - want));
         if mine > other {
+            let name = self.slots[id].as_ref().map(|s| s.name.clone()).unwrap_or_default();
+            self.announce(format!("{name} no cabe en ese bando: los equipos quedarían desiguales"), tone::NEUTRAL);
             return;
         }
         self.drop_flag(id);
@@ -1232,7 +1252,7 @@ impl Server {
         let team = self.slots[id].as_ref().unwrap().team;
         let side = self.side_of(id, team);
         let (pos, yaw) = self.pick_spawn(id, team);
-        let nat = self.nation_of(side);
+        let nat = self.nation_for(id, side);
         let zhealth = 60.0 + 12.0 * self.wave as f32;
         let s = self.slots[id].as_mut().unwrap();
         s.ps = PState::equip(pos, yaw, side, if s.zombie { nation::ZOMBIE } else { nat }, &s.loadout);
@@ -2115,6 +2135,7 @@ impl Server {
             event_ack: self.next_event - 1,
             budget: 4.0,
             team_req: 0,
+            army: 255,
             kills: 0,
             deaths: 0,
             score: 0,
@@ -2608,7 +2629,7 @@ mod tests {
             let mut c = W::new(c2s::CMDS);
             c.u32(u32::MAX);
             c.u32(u32::MAX);
-            for _ in 0..6 {
+            for _ in 0..7 {
                 c.u8(255);
             }
             c.u8(1);

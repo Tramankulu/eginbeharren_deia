@@ -156,6 +156,9 @@ fn palm(g: &mut Geo, nat: u8, grip: V3, ax: [V3; 3]) -> V3 {
     grip - ax[0] * 0.034 - ax[1] * 0.066 - ax[2] * 0.102
 }
 
+/// Sin nada en las manos (al elegir ejército)
+pub const NO_GUN: u8 = 253;
+
 pub struct SoldierLook {
     /// Nación (uniforme y casco); ver `sim::nation`
     pub nation: u8,
@@ -176,6 +179,8 @@ pub struct SoldierLook {
     pub flinch: f32,
     /// Por dónde va la recarga (0..1)
     pub reload: Option<f32>,
+    /// La otra arma, a la espalda o en la cadera (solo se sabe la de uno mismo)
+    pub spare: Option<u8>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -279,10 +284,21 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
         g.obox(on(-0.1, 1.3, -0.6), [r, u, f], [0.015, 0.22, 0.26], fc);
     }
 
+    if let Some(idx) = look.spare {
+        let (base, f, u) = if gun(idx).kind == K::Pistol {
+            // En la cadera, boca abajo
+            (on(0.205, 0.03, 0.02), (tr * 0.12 - tu).norm(), tf)
+        } else {
+            // Cruzada por fuera de la mochila, con la boca sobre el hombro izquierdo
+            (on(0.17, 0.10, -0.36), (tu * 0.86 - tr * 0.50).norm(), -tf)
+        };
+        gun_model(g, idx, base, [f.cross(u).norm(), u, f], &Motion::default(), false);
+    }
+
     // Arma en la línea de tiro y brazos hacia sus empuñaduras
     let pf = (af * pitch.cos() + au * pitch.sin()).norm();
     let pu = (au * pitch.cos() - af * pitch.sin()).norm();
-    let armed = !zombie && death_t.map_or(true, |t| t < 0.25);
+    let armed = !zombie && look.gun != NO_GUN && death_t.map_or(true, |t| t < 0.25);
     let (sh_r, sh_l) = (on(0.185, 0.44, 0.0), on(-0.185, 0.44, 0.0));
     let (hand_r, hand_l);
     if armed {
@@ -316,7 +332,7 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
         hand_l = if held.cradle { palm(g, nat, held.left, gax) } else { hand(g, nat, held.left, held.left_axis, sh_l - au * 0.27 - tr * 0.14 - held.left, true) };
     } else {
         let sw = (walk * 0.5).sin() * 0.07;
-        let (a, b) = if zombie && !dead { (at(0.17, 1.40 + sw, 0.52), at(-0.21, 1.34 - sw, 0.46)) } else { (on(0.42, 0.1, 0.12), on(-0.45, 0.28, 0.05)) };
+        let (a, b) = if zombie && !dead { (at(0.17, 1.40 + sw, 0.52), at(-0.21, 1.34 - sw, 0.46)) } else if !dead && look.gun == NO_GUN { (on(0.27, -0.03, 0.09), on(-0.27, -0.03, 0.09)) } else { (on(0.42, 0.1, 0.12), on(-0.45, 0.28, 0.05)) };
         hand_r = hand(g, nat, a, r, sh_r - a, false);
         hand_l = hand(g, nat, b, r, sh_l - b, true);
     }
@@ -503,7 +519,7 @@ mod tests {
         for idx in 0..crate::sim::GUNS.len() as u8 {
             for nation in [na::US, na::UK, na::RU, na::DE, na::ZOMBIE] {
                 g.clear();
-                let look = SoldierLook { nation, gun: idx, crouch: 0.5, pitch: 0.3, has_flag: None, aim: 0.5, variant: idx, shout: idx % 2 == 0, melee: idx as f32 / 50.0, flinch: 0.5, reload: Some(nation as f32 * 0.24) };
+                let look = SoldierLook { nation, gun: idx, crouch: 0.5, pitch: 0.3, has_flag: None, aim: 0.5, variant: idx, shout: idx % 2 == 0, melee: idx as f32 / 50.0, flinch: 0.5, reload: Some(nation as f32 * 0.24), spare: None };
                 soldier(&mut g, V3::ZERO, 0.4, None, 1.0, 1.0, &look);
                 for v in &g.v {
                     assert!(v.p.len().is_finite() && v.p.len() < 3.0, "arma {idx}: vértice en {:?}", v.p);
@@ -520,7 +536,7 @@ mod tests {
         for _ in 0..50 {
             g.clear();
             for k in 0..20u8 {
-                let look = SoldierLook { nation: k % 4, gun: k % 8, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 0.0, variant: k, shout: false, melee: 0.0, flinch: 0.0, reload: None };
+                let look = SoldierLook { nation: k % 4, gun: k % 8, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 0.0, variant: k, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: None };
                 soldier(&mut g, V3::ZERO, 0.4, None, 1.0, 1.0, &look);
             }
         }
