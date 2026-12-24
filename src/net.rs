@@ -3,11 +3,13 @@
 use crate::math::*;
 use crate::sim::{Ammo, Cmd, PState};
 
-pub const PROTOCOL: u16 = 20;
+pub const PROTOCOL: u16 = 21;
 pub const DEFAULT_PORT: u16 = 28960;
 pub const MAGIC: [u8; 2] = *b"ED";
-/// Una instantánea cada 3 ticks = 20 por segundo.
-pub const SNAP_EVERY: u32 = 3;
+/// Una instantánea cada 2 ticks = 30 por segundo.
+pub const SNAP_EVERY: u32 = 2;
+/// Instantáneas que se guardan para mandar solo lo que cambia (segundo y pico)
+pub const KEPT: usize = 40;
 pub const MAX_PACKET: usize = 1400;
 pub const MAX_PLAYERS: usize = 20;
 pub const TIMEOUT_SECS: f32 = 10.0;
@@ -57,6 +59,19 @@ impl W {
         self.f32(v.x);
         self.f32(v.y);
         self.f32(v.z);
+    }
+    /// Sitio de otro jugador, redondeado a 4 mm: los bits que sobran quedan a cero y no viajan.
+    fn spot(&mut self, v: V3) {
+        for x in [v.x, v.y, v.z] {
+            self.f32((x * 256.0).round() / 256.0);
+        }
+    }
+    /// Sitio de un aviso, a 4 mm y en 9 bytes (hasta 32 km).
+    fn near(&mut self, v: V3) {
+        for x in [v.x, v.y, v.z] {
+            let k = (x * 256.0).round().clamp(-8_388_607.0, 8_388_607.0) as i32;
+            self.0.extend_from_slice(&k.to_le_bytes()[..3]);
+        }
     }
     /// Ángulo en [-PI, PI] cuantizado a 16 bits.
     pub fn angle(&mut self, a: f32) {
@@ -122,6 +137,10 @@ impl<'a> R<'a> {
     }
     pub fn v3(&mut self) -> Option<V3> {
         Some(v3(self.f32()?, self.f32()?, self.f32()?))
+    }
+    fn near(&mut self) -> Option<V3> {
+        let mut x = || self.take(3).map(|b| (i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8) as f32 / 256.0);
+        Some(v3(x()?, x()?, x()?))
     }
     pub fn angle(&mut self) -> Option<f32> {
         self.i16().map(|v| v as f32 / 32767.0 * std::f32::consts::PI)
@@ -337,8 +356,8 @@ impl Ev {
             Ev::Shot { shooter, from, to, gun } => {
                 w.u8(0);
                 w.u8(*shooter);
-                w.v3(*from);
-                w.v3(*to);
+                w.near(*from);
+                w.near(*to);
                 w.u8(*gun);
             }
             Ev::Hit { shooter } => {
@@ -348,7 +367,7 @@ impl Ev {
             Ev::Hurt { victim, from } => {
                 w.u8(2);
                 w.u8(*victim);
-                w.v3(*from);
+                w.near(*from);
             }
             Ev::Kill { killer, victim, weapon, head, killer_name, victim_name } => {
                 w.u8(3);
@@ -361,27 +380,27 @@ impl Ev {
             }
             Ev::Explosion { pos, big } => {
                 w.u8(4);
-                w.v3(*pos);
+                w.near(*pos);
                 w.bool(*big);
             }
             Ev::Bounce { pos } => {
                 w.u8(5);
-                w.v3(*pos);
+                w.near(*pos);
             }
             Ev::Throw { who, pos } => {
                 w.u8(6);
                 w.u8(*who);
-                w.v3(*pos);
+                w.near(*pos);
             }
             Ev::Reload { who, pos } => {
                 w.u8(7);
                 w.u8(*who);
-                w.v3(*pos);
+                w.near(*pos);
             }
             Ev::Ping { who, pos } => {
                 w.u8(8);
                 w.u8(*who);
-                w.v3(*pos);
+                w.near(*pos);
             }
             Ev::Chat { from, team_only, name, text } => {
                 w.u8(9);
@@ -405,23 +424,23 @@ impl Ev {
             Ev::Growl { who, pos, attack } => {
                 w.u8(13);
                 w.u8(*who);
-                w.v3(*pos);
+                w.near(*pos);
                 w.bool(*attack);
             }
             Ev::Melee { who, pos, hit } => {
                 w.u8(14);
                 w.u8(*who);
-                w.v3(*pos);
+                w.near(*pos);
                 w.bool(*hit);
             }
             Ev::Smoke { pos } => {
                 w.u8(15);
-                w.v3(*pos);
+                w.near(*pos);
             }
             Ev::Pickup { who, pos, gun, weapon } => {
                 w.u8(16);
                 w.u8(*who);
-                w.v3(*pos);
+                w.near(*pos);
                 w.u8(*gun);
                 w.bool(*weapon);
             }
@@ -429,9 +448,9 @@ impl Ev {
     }
     pub fn read(r: &mut R) -> Option<Ev> {
         Some(match r.u8()? {
-            0 => Ev::Shot { shooter: r.u8()?, from: r.v3()?, to: r.v3()?, gun: r.u8()? },
+            0 => Ev::Shot { shooter: r.u8()?, from: r.near()?, to: r.near()?, gun: r.u8()? },
             1 => Ev::Hit { shooter: r.u8()? },
-            2 => Ev::Hurt { victim: r.u8()?, from: r.v3()? },
+            2 => Ev::Hurt { victim: r.u8()?, from: r.near()? },
             3 => Ev::Kill {
                 killer: r.u8()?,
                 victim: r.u8()?,
@@ -440,25 +459,63 @@ impl Ev {
                 killer_name: r.str()?,
                 victim_name: r.str()?,
             },
-            4 => Ev::Explosion { pos: r.v3()?, big: r.bool()? },
-            5 => Ev::Bounce { pos: r.v3()? },
-            6 => Ev::Throw { who: r.u8()?, pos: r.v3()? },
-            7 => Ev::Reload { who: r.u8()?, pos: r.v3()? },
-            8 => Ev::Ping { who: r.u8()?, pos: r.v3()? },
+            4 => Ev::Explosion { pos: r.near()?, big: r.bool()? },
+            5 => Ev::Bounce { pos: r.near()? },
+            6 => Ev::Throw { who: r.u8()?, pos: r.near()? },
+            7 => Ev::Reload { who: r.u8()?, pos: r.near()? },
+            8 => Ev::Ping { who: r.u8()?, pos: r.near()? },
             9 => Ev::Chat { from: r.u8()?, team_only: r.bool()?, name: r.str()?, text: r.str()? },
             10 => Ev::Announce { text: r.str()?, tone: r.u8()? },
             11 => Ev::Whistle,
             12 => Ev::Xp { who: r.u8()?, amount: r.u16()?, reason: r.u8()? },
-            13 => Ev::Growl { who: r.u8()?, pos: r.v3()?, attack: r.bool()? },
-            14 => Ev::Melee { who: r.u8()?, pos: r.v3()?, hit: r.bool()? },
-            15 => Ev::Smoke { pos: r.v3()? },
-            16 => Ev::Pickup { who: r.u8()?, pos: r.v3()?, gun: r.u8()?, weapon: r.bool()? },
+            13 => Ev::Growl { who: r.u8()?, pos: r.near()?, attack: r.bool()? },
+            14 => Ev::Melee { who: r.u8()?, pos: r.near()?, hit: r.bool()? },
+            15 => Ev::Smoke { pos: r.near()? },
+            16 => Ev::Pickup { who: r.u8()?, pos: r.near()?, gun: r.u8()?, weapon: r.bool()? },
             _ => return None,
         })
     }
 }
 
-pub fn write_cmd(w: &mut W, c: &Cmd) {
+// ----------------------------------------------------------------------
+// Compresión por diferencias
+// ----------------------------------------------------------------------
+
+/// Lo más que puede ocupar una instantánea sin comprimir.
+const MAX_BODY: usize = 8192;
+
+/// Quita los ceros: por cada ocho bytes, uno que dice cuáles vienen, y luego esos.
+fn squeeze(bytes: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let masks = bytes.chunks(8).map(|c| c.iter().enumerate().fold(0, |m, (k, &b)| m | ((b != 0) as u8) << k)).collect();
+    (masks, bytes.iter().copied().filter(|&b| b != 0).collect())
+}
+
+fn stretch(masks: &[u8], len: usize, r: &mut R) -> Option<Vec<u8>> {
+    (0..len).map(|k| if masks[k / 8] >> (k % 8) & 1 == 1 { r.u8() } else { Some(0) }).collect()
+}
+
+/// Escribe `body` como diferencia con `base`, que ya tiene quien lo recibe (vacía: entero).
+/// Lo que no ha cambiado son ceros y casi no ocupa; las marcas se comprimen igual.
+pub fn write_delta(w: &mut W, base: &[u8], body: &[u8]) {
+    let diff: Vec<u8> = body.iter().enumerate().map(|(k, b)| b ^ base.get(k).unwrap_or(&0)).collect();
+    let (masks, data) = squeeze(&diff);
+    let (top, masks) = squeeze(&masks);
+    for part in [top, masks, data] {
+        w.0.extend_from_slice(&part);
+    }
+}
+
+/// Lo contrario de `write_delta`; `len` es lo que mide `body`.
+pub fn read_delta(r: &mut R, base: &[u8], len: usize) -> Option<Vec<u8>> {
+    let count = len.div_ceil(8);
+    let top = r.take(count.div_ceil(8))?.to_vec();
+    let masks = stretch(&top, count, r)?;
+    let mut body = stretch(&masks, len, r)?;
+    body.iter_mut().zip(base).for_each(|(b, o)| *b ^= o);
+    Some(body)
+}
+
+fn write_cmd(w: &mut W, c: &Cmd) {
     w.u32(c.seq);
     w.u32(c.view_tick);
     w.f32(c.yaw);
@@ -469,7 +526,7 @@ pub fn write_cmd(w: &mut W, c: &Cmd) {
     w.u8(c.slot);
 }
 
-pub fn read_cmd(r: &mut R) -> Option<Cmd> {
+fn read_cmd(r: &mut R) -> Option<Cmd> {
     Some(Cmd {
         seq: r.u32()?,
         view_tick: r.u32()?,
@@ -480,6 +537,42 @@ pub fn read_cmd(r: &mut R) -> Option<Cmd> {
         buttons: r.u16()?,
         slot: r.u8()?,
     })
+}
+
+/// Lo que mide un comando sin comprimir.
+const CMD_LEN: usize = 21;
+
+fn cmd_bytes(c: &Cmd) -> Vec<u8> {
+    let mut w = W::default();
+    write_cmd(&mut w, c);
+    w.0
+}
+
+/// Cómo sería el comando siguiente si el jugador no tocara nada.
+fn next_cmd(c: &Cmd) -> Vec<u8> {
+    cmd_bytes(&Cmd { seq: c.seq.wrapping_add(1), view_tick: c.view_tick.wrapping_add(1), ..*c })
+}
+
+/// Los últimos comandos (repetidos por si se pierde un paquete): el primero entero y de
+/// los demás, solo lo que cambia.
+pub fn write_cmds(w: &mut W, cmds: &[Cmd]) {
+    w.u8(cmds.len() as u8);
+    let mut base = Vec::new();
+    for c in cmds {
+        write_delta(w, &base, &cmd_bytes(c));
+        base = next_cmd(c);
+    }
+}
+
+pub fn read_cmds(r: &mut R) -> Option<Vec<Cmd>> {
+    let mut base = Vec::new();
+    (0..r.u8()?.min(8))
+        .map(|_| {
+            let c = read_cmd(&mut R { b: &read_delta(r, &base, CMD_LEN)?, p: 0 })?;
+            base = next_cmd(&c);
+            Some(c)
+        })
+        .collect()
 }
 
 /// Estado completo del propio jugador (para reconciliar la predicción).
@@ -625,7 +718,7 @@ impl PlayerInfo {
         w.u8(self.level);
         w.u8(self.mounted);
         w.bool(self.melee);
-        w.v3(self.pos);
+        w.spot(self.pos);
         w.angle(self.yaw);
         w.angle(self.pitch);
         w.u8((self.moving.clamp(0.0, 1.0) * 255.0) as u8);
@@ -762,19 +855,24 @@ pub struct ServerInfo {
     pub port: u16,
 }
 
-/// Escribe los eventos que quepan en el paquete, con su número delante.
+/// Escribe los eventos que quepan en el paquete: el número del primero y, de cada uno,
+/// cuánto va por delante del anterior.
 fn write_events(w: &mut W, events: &[(u32, Ev)]) -> usize {
     let count_at = w.len();
     w.u8(0);
+    let mut last = events.first().map_or(0, |e| e.0);
+    w.u32(last);
     let mut n = 0u8;
     for (id, e) in events {
         let mut tmp = W(Vec::with_capacity(64));
-        tmp.u32(*id);
+        let Ok(gap) = u8::try_from(id - last) else { break };
+        tmp.u8(gap);
         e.write(&mut tmp);
         if w.len() + tmp.len() > MAX_PACKET || n == 255 {
             break;
         }
         w.0.extend_from_slice(&tmp.0);
+        last = *id;
         n += 1;
     }
     w.0[count_at] = n;
@@ -782,7 +880,14 @@ fn write_events(w: &mut W, events: &[(u32, Ev)]) -> usize {
 }
 
 pub fn read_events(r: &mut R) -> Option<Vec<(u32, Ev)>> {
-    (0..r.u8()?).map(|_| Some((r.u32()?, Ev::read(r)?))).collect()
+    let n = r.u8()?;
+    let mut id = r.u32()?;
+    (0..n)
+        .map(|_| {
+            id = id.checked_add(r.u8()? as u32)?;
+            Some((id, Ev::read(r)?))
+        })
+        .collect()
 }
 
 /// Paquetes con los eventos que no cupieron en la instantánea (los primeros
@@ -804,9 +909,34 @@ pub fn event_packets(events: &[(u32, Ev)], mut sent: usize) -> Vec<Vec<u8>> {
 }
 
 impl Snapshot {
-    /// Escribe la instantánea. Los eventos se añaden mientras quepan en el
-    /// paquete; devuelve cuántos: los demás van aparte (`event_packets`).
-    pub fn write(&self, w: &mut W) -> usize {
+    /// Escribe la instantánea como diferencia con `base`: el tick y los bytes (`body`) de
+    /// otra que el cliente ya tiene, o tick 0 y nada. Los eventos se añaden mientras quepan
+    /// en el paquete; devuelve cuántos: los demás van aparte (`event_packets`).
+    pub fn write(&self, w: &mut W, (tick, base): (u32, &[u8]), body: &[u8]) -> usize {
+        w.u32(tick);
+        w.u16(body.len() as u16);
+        write_delta(w, base, body);
+        write_events(w, &self.events)
+    }
+
+    /// Lee la instantánea y devuelve también sus bytes, para la diferencia siguiente.
+    /// `base` da los de la instantánea de ese tick, si se tiene.
+    pub fn read<'a>(r: &mut R, base: impl Fn(u32) -> Option<&'a [u8]>) -> Option<(Snapshot, Vec<u8>)> {
+        let tick = r.u32()?;
+        let len = r.u16()? as usize;
+        if len > MAX_BODY {
+            return None;
+        }
+        let body = read_delta(r, if tick == 0 { &[] } else { base(tick)? }, len)?;
+        let mut snap = Snapshot::parse(&mut R { b: &body, p: 0 })?;
+        snap.events = read_events(r)?;
+        Some((snap, body))
+    }
+
+    /// Todo menos los eventos, sin comprimir. Lo que tiene siempre el mismo tamaño va
+    /// delante, para que lo demás no se descoloque de una vez a otra.
+    pub fn body(&self) -> Vec<u8> {
+        let w = &mut W(Vec::with_capacity(1400));
         w.u32(self.tick);
         w.u32(self.ack);
         w.u8(self.mode.id());
@@ -838,6 +968,10 @@ impl Snapshot {
         w.bool(self.my_alive);
         w.f32(self.respawn_in);
         w.f32(self.health);
+        w.u8(self.players.len() as u8);
+        for p in &self.players {
+            p.write(w);
+        }
         match &self.me {
             Some(p) => {
                 w.u8(1);
@@ -845,14 +979,10 @@ impl Snapshot {
             }
             None => w.u8(0),
         }
-        w.u8(self.players.len() as u8);
-        for p in &self.players {
-            p.write(w);
-        }
         w.u8(self.grenades.len() as u8);
         for g in &self.grenades {
             w.u16(g.id);
-            w.v3(g.pos);
+            w.spot(g.pos);
             w.u8(g.side);
             w.u8(g.nation);
             w.bool(g.smoke);
@@ -870,10 +1000,10 @@ impl Snapshot {
             w.angle(d.yaw);
             w.u8(d.gun);
         }
-        write_events(w, &self.events)
+        std::mem::take(&mut w.0)
     }
 
-    pub fn read(r: &mut R) -> Option<Snapshot> {
+    fn parse(r: &mut R) -> Option<Snapshot> {
         let tick = r.u32()?;
         let ack = r.u32()?;
         let mode = Mode::from_id(r.u8()?);
@@ -905,12 +1035,12 @@ impl Snapshot {
         let my_alive = r.bool()?;
         let respawn_in = r.f32()?;
         let health = r.f32()?;
-        let me = if r.u8()? == 1 { Some(read_pstate(r)?) } else { None };
         let np = r.u8()? as usize;
         let mut players = Vec::with_capacity(np);
         for _ in 0..np {
             players.push(PlayerInfo::read(r)?);
         }
+        let me = if r.u8()? == 1 { Some(read_pstate(r)?) } else { None };
         let ng = r.u8()? as usize;
         let mut grenades = Vec::with_capacity(ng);
         for _ in 0..ng {
@@ -926,7 +1056,6 @@ impl Snapshot {
         for _ in 0..nd {
             drops.push(DropInfo { id: r.u16()?, pos: r.v3()?, yaw: r.angle()?, gun: r.u8()? });
         }
-        let events = read_events(r)?;
         Some(Snapshot {
             tick,
             ack,
@@ -959,7 +1088,7 @@ impl Snapshot {
             grenades,
             smokes,
             drops,
-            events,
+            events: Vec::new(),
         })
     }
 }

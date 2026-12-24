@@ -422,7 +422,8 @@ const MESH_MAX_V: usize = 3000;
 const MESH_MAX_I: usize = 4500;
 
 fn vertex(v: &Vtx) -> Vertex {
-    let c = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
+    // La conversión ya recorta a 0..255
+    let c = |x: f32| (x * 255.0 + 0.5) as u8;
     Vertex {
         position: vec3(v.p.x, v.p.y, v.p.z),
         uv: vec2(v.ao, v.m),
@@ -431,40 +432,43 @@ fn vertex(v: &Vtx) -> Vertex {
     }
 }
 
-/// Convierte la geometría en mallas de macroquad respetando el límite de
-/// vértices e índices de cada lote.
-fn to_meshes(g: &Geo) -> Vec<Mesh> {
-    let mut out = Vec::new();
-    let mut remap = vec![0u32; g.v.len()];
-    let mut stamp = vec![0u32; g.v.len()];
-    let mut chunk = 1u32;
-    let mut verts: Vec<Vertex> = Vec::new();
-    let mut idx: Vec<u16> = Vec::new();
-    for t in g.i.chunks(3) {
-        if verts.len() + 3 > MESH_MAX_V || idx.len() + 3 > MESH_MAX_I {
-            out.push(Mesh { vertices: std::mem::take(&mut verts), indices: std::mem::take(&mut idx), texture: None });
-            chunk += 1;
+/// Reparte la geometría en mallas que quepan en un lote de macroquad y las entrega a
+/// `draw` una a una, siempre en la misma memoria: pedirla en cada cuadro costaba más.
+fn each_mesh(g: &Geo, mut draw: impl FnMut(&Mesh)) {
+    /// Malla, sello y sitio de cada vértice, y último sello usado
+    type Scratch = (Mesh, Vec<(u32, u16)>, u32);
+    thread_local!(static SCRATCH: std::cell::RefCell<Scratch> = const { std::cell::RefCell::new((Mesh { vertices: Vec::new(), indices: Vec::new(), texture: None }, Vec::new(), 0)) });
+    SCRATCH.with_borrow_mut(|(mesh, seen, stamp)| {
+        if seen.len() < g.v.len() {
+            seen.resize(g.v.len(), (0, 0));
         }
-        for &i in t {
-            let i = i as usize;
-            if stamp[i] != chunk {
-                stamp[i] = chunk;
-                remap[i] = verts.len() as u32;
-                verts.push(vertex(&g.v[i]));
+        *stamp += 1;
+        for t in g.i.chunks(3) {
+            if mesh.vertices.len() + 3 > MESH_MAX_V || mesh.indices.len() + 3 > MESH_MAX_I {
+                draw(mesh);
+                mesh.vertices.clear();
+                mesh.indices.clear();
+                *stamp += 1;
             }
-            idx.push(remap[i] as u16);
+            for &i in t {
+                let s = &mut seen[i as usize];
+                if s.0 != *stamp {
+                    *s = (*stamp, mesh.vertices.len() as u16);
+                    mesh.vertices.push(vertex(&g.v[i as usize]));
+                }
+                mesh.indices.push(s.1);
+            }
         }
-    }
-    if !idx.is_empty() {
-        out.push(Mesh { vertices: verts, indices: idx, texture: None });
-    }
-    out
+        if !mesh.indices.is_empty() {
+            draw(mesh);
+        }
+        mesh.vertices.clear();
+        mesh.indices.clear();
+    });
 }
 
 fn draw_geo(g: &Geo) {
-    for m in to_meshes(g) {
-        draw_mesh(&m);
-    }
+    each_mesh(g, draw_mesh);
 }
 
 /// Material de lo que cambia en cada cuadro. Lo opaco deja su número de pieza
@@ -530,7 +534,6 @@ fn visible(cam: &Cam, b: &Aabb, max_dist: f32) -> bool {
 struct Renderer {
     opaque: Material,
     trans: Material,
-    sky: Material,
     town: render::Town,
     scratch: Geo,
     /// La escena se dibuja en esta imagen; al pasarla a pantalla se traza la tinta
@@ -567,7 +570,6 @@ impl Renderer {
             art,
             opaque: load_world_material(&town, true, true),
             trans: load_world_material(&town, true, false),
-            sky: load_world_material(&town, false, true),
             town,
             scratch: Geo::new(),
             scene: None,
@@ -659,17 +661,18 @@ impl Renderer {
         set_camera(&camera);
         clear_background(Color::new(0.80, 0.89, 0.95, 0.5));
         let sun = geo::sun_dir();
-        for m in [&self.opaque, &self.trans, &self.sky] {
+        for m in [&self.opaque, &self.trans] {
             m.set_uniform("SunDir", vec3(sun.x, sun.y, sun.z));
             m.set_uniform("CamPos", tv(cam.eye));
             m.set_uniform("Time", time);
             m.set_uniform("Mood", vec3(self.town.mood.x, self.town.mood.y, 0.0));
         }
-        gl_use_material(&self.sky);
+        self.town.draw(rt.render_pass.raw_miniquad_id(), camera.matrix(), cam.eye, time, |b| visible(cam, b, 2000.0));
+        // El cielo va después, y solo donde no lo tapa nada
+        gl_use_material(&self.opaque);
         self.scratch.clear();
         geo::sky_dome(&mut self.scratch, cam.eye);
         draw_geo(&self.scratch);
-        self.town.draw(rt.render_pass.raw_miniquad_id(), camera.matrix(), cam.eye, time, |b| visible(cam, b, 2000.0));
         gl_use_material(&self.opaque);
         self.art.mats.set_camera(cam.eye);
         for s in &self.art.statics {
@@ -682,6 +685,12 @@ impl Renderer {
                 s.draw_blend(&self.art.mats);
             }
         }
+    }
+
+    /// Detalle con el que dibujar un soldado o un arma en `p`: el que no se distingue del entero.
+    fn lod(&self, cam: &Cam, p: V3) -> usize {
+        let h = self.scene.as_ref().map_or(720.0, |s| s.2 as f32);
+        figura::lod_for((p.dist(cam.eye) - 1.0).max(0.0) * 2.0 * (cam.fov.to_radians() * 0.5).tan() / h)
     }
 
     fn opaque(&self, g: &Geo) {
@@ -2836,6 +2845,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             };
             let art_ok = p.nation != nation::ZOMBIE && self.r.art.draw_soldier(p.side, gun(p.gun).kind == GunKind::Smg, &pose);
             if !art_ok {
+                dg.lod = self.r.lod(cam, p.pos);
                 figura::soldier(&mut dg, p.pos, p.yaw, None, walk, p.moving, &look);
             }
             pg.blob_shadow(p.pos, 0.55, 0.35);
@@ -2845,11 +2855,12 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 muzzle_flash(&mut pg, m, right, up, 0.3, self.clock);
             }
         }
-        for k in &self.corpses {
+        for k in self.corpses.iter().filter(|k| visible(cam, &Aabb::cs(k.pos, v3(4.4, 2.4, 4.4)), 400.0)) {
             let look = SoldierLook { nation: k.nation, gun: k.gun, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k.id, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: None, salute: 0.0 };
             let sun = sun_vis(&self.world, k.pos + V3::UP * 0.4);
             let pose = arte::SoldierPose { pos: k.pos, yaw: k.yaw, pitch: 0.0, moving: 0.0, sprint: false, crouch: 0.0, time: 0.0, dead: Some(k.t), sun };
             if k.nation == nation::ZOMBIE || !self.r.art.draw_soldier(k.side, false, &pose) {
+                dg.lod = self.r.lod(cam, k.pos);
                 figura::soldier(&mut dg, k.pos, k.yaw, Some(k.t), 0.0, 0.0, &look);
             }
         }
@@ -2900,6 +2911,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 let user = c.remotes().into_iter().find(|p| p.alive && p.mounted as usize == k);
                 let (yaw, pitch) = user.map(|p| (p.yaw, p.pitch)).unwrap_or((t.yaw, -0.05));
                 let nat = if t.side == 1 { nation::DE } else { s.allied_nation };
+                dg.lod = self.r.lod(cam, t.pos);
                 figura::turret(&mut dg, t.pos, yaw, pitch, mounted_gun(nat));
             }
             // Humo: bolas grises que crecen y se deshacen
@@ -2921,7 +2933,8 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             }
         }
         if let Some(s) = snap {
-            for d in &s.drops {
+            for d in s.drops.iter().filter(|d| visible(cam, &Aabb::cs(d.pos, v3(2.4, 1.0, 2.4)), 400.0)) {
+                dg.lod = self.r.lod(cam, d.pos);
                 if d.gun == deia::sim::AMMO_BOX {
                     geo::ammo_box(&mut dg, d.pos, d.yaw);
                 } else {
@@ -2929,6 +2942,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 }
             }
         }
+        dg.lod = 0;
         for g in c.grenades() {
             if g.rocket {
                 // Cohete con su llama y su estela
@@ -4646,6 +4660,52 @@ async fn main() {
     let mut app = App::new(settings, sounds);
     if demo.is_some() {
         println!("escenario preparado en {:.2} s", get_time() - t0);
+    }
+    // Banco de pruebas: el mismo escenario quieto, para comparar tiempos e imágenes entre versiones
+    if let (Some(d), Ok(n)) = (demo.as_ref(), std::env::var("DEIA_BANCO")) {
+        let n = n.parse().unwrap_or(10);
+        for step in [2, 3, 6, 7, 9, 10, 12] {
+            let Some(cam) = app.demo_camera(step) else { continue };
+            // El mejor cuadro: lo demás es ruido de la máquina
+            let mut ms = f64::MAX;
+            for _ in 0..n {
+                let t0 = get_time();
+                app.r.begin(&cam, 5.0);
+                app.r.finish();
+                next_frame().await;
+                ms = ms.min((get_time() - t0) * 1000.0);
+            }
+            app.r.begin(&cam, 5.0);
+            app.r.finish();
+            get_screen_data().export_png(&format!("{}/banco_{step}.png", d.dir));
+            println!("vista {step}: {ms:.0} ms");
+            next_frame().await;
+        }
+        // Lo que cuesta al procesador preparar veinte soldados, y cómo se ven a varias distancias
+        let look = |k: u8| SoldierLook { nation: k % 4, gun: deia::sim::nation_gun(k % 4, GunKind::Rifle), crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: None, salute: 0.0 };
+        let cam = Cam { eye: v3(0.0, 1.7, -60.0), fwd: V3::Z, up: V3::UP, fov: 70.0 };
+        for far in [6.0f32, 14.0, 24.0, 40.0, 70.0] {
+            let (mut g, mut best) = (Geo::new(), [f64::MAX; 2]);
+            for _ in 0..40 {
+                let t0 = get_time();
+                g.clear();
+                for k in 0..20u8 {
+                    let p = v3((k as f32 - 9.5) * far * 0.06, 0.0, far - 60.0);
+                    g.lod = if std::env::var_os("DEIA_ENTERO").is_some() { 0 } else { app.r.lod(&cam, p) };
+                    figura::soldier(&mut g, p, 0.3 * k as f32, None, 0.9, 1.0, &look(k));
+                }
+                let t1 = get_time();
+                each_mesh(&g, |m| assert!(!m.indices.is_empty()));
+                best = [best[0].min(t1 - t0), best[1].min(get_time() - t1)];
+            }
+            println!("vista soldados a {far} m: {} vértices, crear {:.2} ms, empaquetar {:.2} ms", g.v.len(), best[0] * 1000.0, best[1] * 1000.0);
+            app.r.begin(&cam, 5.0);
+            app.r.opaque(&g);
+            app.r.finish();
+            get_screen_data().export_png(&format!("{}/soldados_{far}.png", d.dir));
+            next_frame().await;
+        }
+        return;
     }
     prevent_quit();
     loop {

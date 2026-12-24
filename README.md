@@ -303,16 +303,20 @@ cargo test --release                      # todas las pruebas
 
 Para revisar los gráficos sin jugar: `DEIA_CAPTURA=capturas cargo run --release` abre una
 partida local con bots, coloca la cámara en varios sitios y guarda imágenes en esa carpeta.
+Con `DEIA_BANCO=5` además, mide cuánto tarda cada vista (la mejor de cinco) y sale.
 Hay más herramientas en `tools/revisa/` (ver [AGENTS.md](AGENTS.md)).
 
 En Ubuntu hacen falta antes: `sudo apt install pkg-config libx11-dev libxi-dev libgl1-mesa-dev libasound2-dev`.
 
 ## Cómo funciona la red
 
-- **Servidor autoritativo** a 60 ticks/s sobre UDP; envía 20 instantáneas por segundo.
+- **Servidor autoritativo** a 60 ticks/s sobre UDP; envía 30 instantáneas por segundo.
+- **Solo viaja lo que cambia**: cada instantánea va como diferencia con la última que el jugador
+  confirmó, y los comandos igual. Con 16 en la partida son unos 5 kB/s de bajada y 2,5 de subida por
+  jugador (`tests/ancho.rs`). Los mapas propios se mandan comprimidos.
 - **Predicción en el cliente**: tu movimiento se simula al instante con el mismo código que usa
   el servidor y se reconcilia en cuanto llega su respuesta, así que no notas el ping al moverte.
-- **Interpolación** de los demás jugadores 100 ms en el pasado, para que se muevan suaves.
+- **Interpolación** de los demás jugadores 67 ms en el pasado, para que se muevan suaves.
 - **Compensación de lag**: al disparar, el servidor rebobina a los demás hasta el instante que tú
   veías. Acertar donde ves es acertar.
 - Eventos fiables (bajas, chat, avisos) sobre UDP con confirmación; comandos redundantes contra

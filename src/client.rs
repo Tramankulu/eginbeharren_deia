@@ -13,7 +13,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket};
 use std::time::Instant;
 
 /// Retraso de interpolación (ticks): 6 = 100 ms, dos instantáneas.
-pub const INTERP_TICKS: f64 = 6.0;
+pub const INTERP_TICKS: f64 = 4.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Status {
@@ -111,7 +111,10 @@ pub struct NetClient {
     pub ready: bool,
     chat_id: u16,
     chat_pending: Option<(bool, String, u8)>,
+    /// Últimas instantáneas en bruto: el servidor manda solo lo que cambia desde una de ellas
+    bases: VecDeque<(u32, Vec<u8>)>,
     pub bytes_in: usize,
+    pub bytes_out: usize,
     /// Huella del escenario local (se envía al conectar)
     map_id: u32,
     /// El anfitrión juega en un mapa suyo: se está bajando…
@@ -171,13 +174,16 @@ impl NetClient {
             ready: true,
             chat_id: 0,
             chat_pending: None,
+            bases: VecDeque::new(),
             bytes_in: 0,
+            bytes_out: 0,
         };
         c.send_connect();
         Ok(c)
     }
 
-    fn send(&self, w: &W) {
+    fn send(&mut self, w: &W) {
+        self.bytes_out += w.len();
         let _ = self.sock.send_to(&w.0, self.server);
     }
 
@@ -302,7 +308,12 @@ impl NetClient {
                 if self.status != Status::Connected {
                     return;
                 }
-                if let Some(s) = Snapshot::read(&mut r) {
+                let read = Snapshot::read(&mut r, |t| self.bases.iter().find(|b| b.0 == t).map(|b| &b.1[..]));
+                if let Some((s, body)) = read {
+                    self.bases.push_back((s.tick, body));
+                    if self.bases.len() > KEPT {
+                        self.bases.pop_front();
+                    }
                     self.on_snapshot(s, world);
                 }
             }
@@ -560,10 +571,8 @@ impl NetClient {
             None => w.u16(0),
         }
         let k = self.pending.len().min(4);
-        w.u8(k as u8);
-        for c in self.pending.iter().skip(self.pending.len() - k) {
-            write_cmd(&mut w, c);
-        }
+        let last: Vec<Cmd> = self.pending.iter().skip(self.pending.len() - k).copied().collect();
+        write_cmds(&mut w, &last);
         self.send(&w);
     }
 
@@ -725,9 +734,18 @@ mod tests {
             assert!(good.len() >= 60 && c.snap.is_some(), "{mode:?}: {} paquetes", good.len());
             stop.store(true, std::sync::atomic::Ordering::Relaxed);
             thread.join().unwrap();
+            let bases = c.bases.clone();
+            // Sin tocar se entienden todas las que aún tienen la suya guardada
+            let whole = good.iter().rev().filter(|p| p[2] == s2c::SNAPSHOT).take(KEPT / 2);
+            assert!(whole.clone().count() > 10 && whole.clone().all(|p| {
+                let mut r = R::open(p).unwrap().1;
+                Snapshot::read(&mut r, |t| bases.iter().find(|b| b.0 == t).map(|b| &b.1[..])).is_some()
+            }));
             let mut read = 0;
-            for _ in 0..4000 {
-                let mut p = good[rng.index(good.len())].clone();
+            for k in 0..4000 {
+                // La mitad se estropea ya comprimida; la otra mitad, por dentro
+                let inside = k % 2 == 0;
+                let mut p = if inside { bases[rng.index(bases.len())].1.clone() } else { good[rng.index(good.len())].clone() };
                 for _ in 0..1 + rng.index(6) {
                     let k = 3 + rng.index(p.len().max(4) - 3);
                     if k < p.len() {
@@ -737,10 +755,20 @@ mod tests {
                 if rng.index(4) == 0 {
                     p.truncate(rng.index(p.len()));
                 }
+                if inside {
+                    let mut w = W::new(s2c::SNAPSHOT);
+                    w.u32(0);
+                    w.u16(p.len() as u16);
+                    write_delta(&mut w, &[], &p);
+                    w.u8(0);
+                    w.u32(0);
+                    p = w.0;
+                }
                 // Sin memoria de los anteriores: un número de orden falso haría
                 // que se descartaran todos los siguientes
                 c.snap = None;
                 c.buf.clear();
+                c.bases = bases.clone();
                 c.handle(&p, &world);
                 read += c.snap.is_some() as u32;
                 c.last_recv = Instant::now();

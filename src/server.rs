@@ -142,6 +142,9 @@ pub struct Slot {
     pub last_seq: u32,
     pub last_recv: Instant,
     pub event_ack: u32,
+    /// Última instantánea que ha confirmado y las que se le han mandado desde ella
+    snap_ack: u32,
+    sent: VecDeque<(u32, Vec<u8>)>,
     pub budget: f32,
     pub team_req: u8,
     /// Ejército que ha pedido (255 = el que toque)
@@ -228,10 +231,11 @@ pub struct Server {
     pub live: Arc<Live>,
 }
 
-/// El mapa propio, para mandarlo: solo si va entero en un archivo.
+/// El mapa propio, comprimido para mandarlo: solo si va entero en un archivo.
 fn map_file(w: &World) -> Option<Vec<u8>> {
     let bytes = std::fs::read(&w.scene.as_ref()?.0).ok()?;
-    (bytes.len() <= mapas::MAX_SIZE && crate::model::Model::from_bytes(&bytes, None).is_ok()).then_some(bytes)
+    let fits = bytes.len() <= mapas::MAX_SIZE && crate::model::Model::from_bytes(&bytes, None).is_ok();
+    fits.then(|| mapas::squeeze(&bytes).ok())?
 }
 
 impl Server {
@@ -624,6 +628,8 @@ impl Server {
             last_seq: 0,
             last_recv: Instant::now(),
             event_ack: self.next_event - 1,
+            snap_ack: 0,
+            sent: VecDeque::new(),
             budget: 4.0,
             team_req: 0,
             army: 255,
@@ -720,14 +726,7 @@ impl Server {
         } else {
             None
         };
-        let Some(n) = r.u8() else { return };
-        let mut cmds = Vec::with_capacity(n as usize);
-        for _ in 0..n.min(8) {
-            match read_cmd(r) {
-                Some(c) => cmds.push(c),
-                None => return,
-            }
-        }
+        let Some(mut cmds) = read_cmds(r) else { return };
         let tick = self.tick;
         {
             let s = self.slots[id].as_mut().unwrap();
@@ -736,6 +735,7 @@ impl Server {
                 s.event_ack = ev_ack;
             }
             if snap_tick <= tick && snap_tick > 0 {
+                s.snap_ack = s.snap_ack.max(snap_tick);
                 let p = (tick - snap_tick) as f32 * 1000.0 / TICK_HZ as f32;
                 s.ping = if s.ping == 0.0 { p } else { s.ping * 0.9 + p * 0.1 };
             }
@@ -1999,6 +1999,7 @@ impl Server {
     fn send_snapshots(&mut self) {
         let players = self.player_infos();
         let grenades: Vec<GrenadeInfo> = self.grenades.iter().map(|g| GrenadeInfo { id: g.id, pos: g.pos, side: g.side, nation: g.nation, smoke: g.smoke, rocket: g.rocket }).collect();
+        let mut out: Vec<(usize, Vec<u8>)> = Vec::new();
         for (at, s) in self.slots.iter().enumerate().filter_map(|(k, s)| Some((k, s.as_ref()?))).filter(|(_, s)| !s.is_bot()) {
             let events: Vec<(u32, Ev)> = self
                 .events
@@ -2045,10 +2046,21 @@ impl Server {
                 events,
             };
             let mut w = W::new(s2c::SNAPSHOT);
-            let sent = snap.write(&mut w);
+            let body = snap.body();
+            let base = s.sent.iter().find(|b| b.0 == s.snap_ack).map_or((0, &[][..]), |b| (b.0, &b.1[..]));
+            let sent = snap.write(&mut w, base, &body);
             let _ = self.sock.send_to(&w.0, s.addr);
             for p in event_packets(&snap.events, sent) {
                 let _ = self.sock.send_to(&p, s.addr);
+            }
+            out.push((at, body));
+        }
+        for (at, body) in out {
+            let Some(s) = self.slots[at].as_mut() else { continue };
+            s.sent.push_back((self.tick, body));
+            // Lo anterior a lo confirmado ya no sirve, y sin noticias se vuelve a mandar entero
+            while s.sent.len() > KEPT || s.sent.front().is_some_and(|b| b.0 < s.snap_ack) {
+                s.sent.pop_front();
             }
         }
     }
@@ -2133,6 +2145,8 @@ impl Server {
             last_seq: 0,
             last_recv: Instant::now(),
             event_ack: self.next_event - 1,
+            snap_ack: 0,
+            sent: VecDeque::new(),
             budget: 4.0,
             team_req: 0,
             army: 255,
@@ -2634,8 +2648,7 @@ mod tests {
             }
             c.u8(1);
             c.u16(0);
-            c.u8(1);
-            write_cmd(&mut c, &cmd);
+            write_cmds(&mut c, &[cmd]);
             s.handle(&c.0, addr);
             if let Some(id) = s.slot_of(addr) {
                 let ps = &s.slots[id].as_ref().unwrap().ps;

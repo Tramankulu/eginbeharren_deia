@@ -2190,7 +2190,7 @@ fn tank(g: &mut Geo, c: V3) {
 }
 
 fn sandbags(g: &mut Geo, b: &Aabb, rng: &mut Rng) {
-    g.set(m::CLOTH);
+    let mut sacks: Vec<(V3, V3, Col)> = Vec::new();
     let along_x = b.size().x >= b.size().z;
     let (len, thick) = if along_x { (b.size().x, b.size().z) } else { (b.size().z, b.size().x) };
     let layers = (b.size().y / 0.21).round().max(1.0) as usize;
@@ -2208,9 +2208,29 @@ fn sandbags(g: &mut Geo, b: &Aabb, rng: &mut Rng) {
                     let c = if along_x { v3(b.min.x + tc, y, b.center().z + off) } else { v3(b.center().x + off, y, b.min.z + tc) };
                     let half = (t1 - t0) * 0.5 + 0.03;
                     let deep = thick * 0.27;
-                    g.sphere_hi(c, v3(if along_x { half } else { deep }, lh * 0.64, if along_x { deep } else { half }), shade([0.74, 0.64, 0.48, 1.0], rng.range(0.86, 1.06)));
+                    sacks.push((c, v3(if along_x { half } else { deep }, lh * 0.64, if along_x { deep } else { half }), shade([0.74, 0.64, 0.48, 1.0], rng.range(0.86, 1.06))));
                 }
                 t += bag;
+            }
+        }
+    }
+    // De lejos, bolas con la cuarta parte de caras: a esa distancia no cambia ni un píxel
+    let first = g.id;
+    for (mat, level) in [(m::SACK, 2), (m::SACK_FAR, 1)] {
+        // Los dos juegos llevan los mismos números de pieza: misma tinta
+        g.id = first;
+        for &(c, r, col) in &sacks {
+            let from = g.i.len();
+            let base = g.v.len();
+            g.set(m::CLOTH).sphere_ex(c, r, col, level, None);
+            g.v[base..].iter_mut().for_each(|v| v.m = mat);
+            // Lo que queda dentro de otro saco no se ve nunca
+            let within = |p: V3, (o, q, _): &(V3, V3, Col)| v3((p.x - o.x) / q.x, (p.y - o.y) / q.y, (p.z - o.z) / q.z).len() < 0.99;
+            let faces = g.i.split_off(from);
+            for f in faces.chunks(3) {
+                if !sacks.iter().any(|s| s.0 != c && f.iter().all(|&k| within(g.v[k as usize].p, s))) {
+                    g.i.extend_from_slice(f);
+                }
             }
         }
     }

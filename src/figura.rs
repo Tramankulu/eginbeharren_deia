@@ -33,10 +33,63 @@ pub(crate) fn read_piece(d: &[u8], o: &mut usize) -> Piece {
     }
 }
 
+/// Metros de detalle que pierde cada versión simplificada de una pieza.
+pub const LODS: [f32; 4] = [0.0, 0.016, 0.04, 0.08];
+
+/// La versión más ligera cuya pérdida no llega a un píxel, si uno mide `px` metros a esa distancia.
+pub fn lod_for(px: f32) -> usize {
+    LODS.iter().rposition(|&l| l <= px).unwrap_or(0)
+}
+
+/// Junta los puntos que caen en el mismo dado de `cell` metros. Los que caen en otro
+/// trozo de la textura siguen aparte, pero en el mismo sitio: no se abren rendijas.
+/// Devuelve también de qué punto sale cada uno.
+pub(crate) fn thin(p: &Piece, cell: f32) -> (Piece, Vec<usize>) {
+    use std::collections::HashMap;
+    let dice = |q: V3| [q.x, q.y, q.z].map(|x| (x / cell).floor() as i32);
+    let mut place: HashMap<[i32; 3], (V3, f32)> = HashMap::new();
+    for v in &p.v {
+        let e = place.entry(dice(v.0)).or_insert((V3::ZERO, 0.0));
+        *e = (e.0 + v.0, e.1 + 1.0);
+    }
+    let mut known: HashMap<([i32; 3], [i32; 2]), u16> = HashMap::new();
+    let (mut v, mut from) = (Vec::<(V3, V3, [f32; 2])>::new(), Vec::new());
+    let to: Vec<u16> = p.v.iter().enumerate().map(|(k, &(q, n, uv))| {
+        let key = (dice(q), uv.map(|t| (t * 24.0) as i32));
+        let at = *known.entry(key).or_insert_with(|| {
+            let (sum, count) = place[&key.0];
+            v.push((sum / count, V3::ZERO, uv));
+            from.push(k);
+            (v.len() - 1) as u16
+        });
+        v[at as usize].1 += n;
+        at
+    }).collect();
+    v.iter_mut().for_each(|p| p.1 = p.1.norm());
+    let i = p.i.chunks(3).filter(|t| {
+        let [a, b, c] = [t[0], t[1], t[2]].map(|k| dice(p.v[k as usize].0));
+        a != b && b != c && a != c
+    }).flatten().map(|&k| to[k as usize]).collect();
+    (Piece { v, i }, from)
+}
+
 /// Piezas de cada ejército, en el orden de `sim::nation`.
 fn pieces() -> &'static [Vec<Piece>] {
-    static P: OnceLock<Vec<Vec<Piece>>> = OnceLock::new();
+    &lods()[0]
+}
+
+fn lods() -> &'static [Vec<Vec<Piece>>] {
+    static P: OnceLock<Vec<Vec<Vec<Piece>>>> = OnceLock::new();
     P.get_or_init(|| {
+        let full = read_all();
+        let mut all: Vec<Vec<Vec<Piece>>> = LODS[1..].iter().map(|&c| full.iter().map(|n| n.iter().map(|p| thin(p, c).0).collect()).collect()).collect();
+        all.insert(0, full);
+        all
+    })
+}
+
+fn read_all() -> Vec<Vec<Piece>> {
+    {
         let d: &[u8] = include_bytes!("../assets/figuras/soldado.bin");
         let mut o = 0;
         (0..4)
@@ -46,7 +99,7 @@ fn pieces() -> &'static [Vec<Piece>] {
                 (0..count).map(|_| read_piece(d, &mut o)).collect()
             })
             .collect()
-    })
+    }
 }
 
 // Orden de las piezas en el archivo
@@ -94,7 +147,7 @@ const ELBOW: f32 = 0.29;
 /// Añade una pieza; `f` lleva cada punto y su normal a su sitio.
 fn put(g: &mut Geo, nat: u8, piece: usize, left: bool, f: impl Fn(V3, V3) -> (V3, V3)) {
     let zombie = nat == na::ZOMBIE;
-    let Some(p) = pieces()[if zombie { na::DE } else { nat.min(3) } as usize].get(piece) else { return };
+    let Some(p) = lods()[g.lod][if zombie { na::DE } else { nat.min(3) } as usize].get(piece) else { return };
     let base = g.v.len() as u32;
     // Donde cambia el número hay contorno de tinta; la manga nace del hombro sin él
     const ID: [f32; 13] = [0.15, 0.45, 0.70, 0.95, 0.60, 0.85, 0.38, 0.68, 0.70, 0.68, 0.95, 0.95, 0.15];
@@ -529,6 +582,19 @@ pub fn turret(g: &mut Geo, pos: V3, yaw: f32, pitch: f32, idx: u8) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// De lejos se dibuja con menos puntos, pero la silueta no puede cambiar.
+    #[test]
+    fn de_lejos_ocupa_lo_mismo_con_menos() {
+        for (k, cell) in LODS.iter().enumerate().skip(1) {
+            let count = |l: usize| super::lods()[l].iter().flatten().map(|p| p.i.len()).sum::<usize>();
+            assert!(count(k) < count(k - 1));
+            for (a, b) in super::lods()[0].iter().flatten().zip(super::lods()[k].iter().flatten()).filter(|(_, b)| !b.i.is_empty()) {
+                let top = |p: &Piece| p.v.iter().map(|v| v.0.y).fold(f32::MIN, f32::max);
+                assert!((top(a) - top(b)).abs() <= *cell && b.i.iter().all(|&i| (i as usize) < b.v.len()));
+            }
+        }
+    }
 
     #[test]
     fn todas_las_armas_y_naciones() {

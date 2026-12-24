@@ -6,6 +6,7 @@
 
 use crate::net::{c2s, R, W};
 use crate::world::World;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -22,6 +23,20 @@ const IN_FLIGHT: usize = 288;
 
 pub const FOLDER: &str = "mapas-recibidos";
 
+/// Comprime un mapa para mandarlo.
+pub fn squeeze(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
+    let mut z = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
+    z.write_all(bytes)?;
+    z.finish()
+}
+
+/// Lo descomprime sin pasar de `MAX_SIZE`: unos pocos bytes no pueden llenar la memoria.
+fn stretch(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    flate2::read::DeflateDecoder::new(bytes).take(MAX_SIZE as u64).read_to_end(&mut out)?;
+    Ok(out)
+}
+
 fn file(id: u32) -> Option<PathBuf> {
     // shortcut: no se borran los antiguos, poner un tope si la carpeta llega a molestar
     crate::config::config_dir().map(|d| d.join(FOLDER).join(format!("{id:08x}.glb")))
@@ -32,6 +47,7 @@ fn file(id: u32) -> Option<PathBuf> {
 pub struct Info {
     pub id: u32,
     pub scale: f32,
+    /// Bytes que se mandan (comprimido)
     pub size: u32,
     /// Prueba de que quien pide es quien dice ser su dirección
     pub cookie: u32,
@@ -131,13 +147,30 @@ impl Download {
 
     /// Comprueba lo recibido y lo guarda para otras veces.
     pub fn save(&self) -> Result<PathBuf, String> {
-        if !self.info.matches(&self.data) {
+        let data = stretch(&self.data).map_err(|e| e.to_string())?;
+        if !self.info.matches(&data) {
             return Err("no coincide con el del servidor".into());
         }
         let path = file(self.info.id).ok_or("no hay carpeta de usuario")?;
         let e = |e: std::io::Error| e.to_string();
         std::fs::create_dir_all(path.parent().unwrap_or(&path)).map_err(e)?;
-        std::fs::write(&path, &self.data).map_err(e)?;
+        std::fs::write(&path, &data).map_err(e)?;
         Ok(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn el_mapa_se_comprime_y_no_puede_estallar() {
+        let map: Vec<u8> = (0..200_000u32).flat_map(|k| (k / 7).to_le_bytes()).collect();
+        let small = squeeze(&map).unwrap();
+        assert!(small.len() * 3 < map.len());
+        assert_eq!(stretch(&small).unwrap(), map);
+        let bomb = squeeze(&vec![0; MAX_SIZE + 5_000_000]).unwrap();
+        assert_eq!(stretch(&bomb).unwrap().len(), MAX_SIZE);
+        assert!(stretch(&[7; 40]).is_err());
     }
 }

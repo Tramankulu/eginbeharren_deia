@@ -48,6 +48,9 @@ pub mod m {
     pub const BLOB: f32 = 23.0;
     pub const SOFT: f32 = 24.0;
     pub const FLAME: f32 = 25.0;
+    /// Sacos terreros de cerca y de lejos: `render` sube los dos como `CLOTH` y dibuja uno
+    pub const SACK: f32 = 30.0;
+    pub const SACK_FAR: f32 = 31.0;
 }
 
 /// Dirección hacia el sol: tarde de verano, luz baja y cálida.
@@ -80,6 +83,8 @@ pub struct Geo {
     pub id: f32,
     /// Cada primitiva estrena número
     pub auto: bool,
+    /// Detalle de soldados y armas: 0 entero, y cada vez menos (`figura::LODS`)
+    pub lod: usize,
 }
 
 impl Default for Geo {
@@ -215,7 +220,7 @@ fn ear_clip(p: &[(f32, f32)]) -> Vec<[usize; 3]> {
 
 impl Geo {
     pub fn new() -> Geo {
-        Geo { v: Vec::with_capacity(4096), i: Vec::with_capacity(8192), mat: m::PLAIN, sun: 1.0, id: 0.1, auto: true }
+        Geo { v: Vec::with_capacity(4096), i: Vec::with_capacity(8192), mat: m::PLAIN, sun: 1.0, id: 0.1, auto: true, lod: 0 }
     }
     pub fn clear(&mut self) {
         self.v.clear();
@@ -224,6 +229,7 @@ impl Geo {
         self.sun = 1.0;
         self.id = 0.1;
         self.auto = true;
+        self.lod = 0;
     }
     pub fn tris(&self) -> usize {
         self.i.len() / 3
@@ -817,7 +823,7 @@ pub fn split_tiles(g: &Geo, tile: f32) -> Vec<(Aabb, Geo)> {
 /// Cúpula del cielo centrada en la cámara (el color lo pinta el sombreador).
 pub fn sky_dome(g: &mut Geo, eye: V3) {
     g.set(m::SKY);
-    g.sphere(eye, v3(900.0, 900.0, 900.0), [1.0, 1.0, 1.0, 1.0]);
+    g.sphere_hi(eye, v3(1490.0, 1490.0, 1490.0), [1.0, 1.0, 1.0, 1.0]);
 }
 
 // ----------------------------------------------------------------------

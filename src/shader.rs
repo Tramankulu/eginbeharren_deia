@@ -31,10 +31,16 @@ void main() {
 }
 "#;
 
+/// Variante de `FRAGMENT` para el escenario: `SOLID` (macizo, sin `discard`, para que la
+/// tarjeta descarte lo tapado sin colorearlo) o `LEAF` (recortes con transparencia).
+pub fn variant(kind: &str) -> String {
+    FRAGMENT.replacen("#version 100", &format!("#version 100\n#define {kind}\n#define STATIC"), 1)
+}
+
 pub const STATIC_VERTEX: &str = r#"#version 100
 attribute vec3 position;
 attribute vec4 normal;
-attribute vec3 texcoord;
+attribute vec4 texcoord;
 attribute vec4 color0;
 varying lowp vec4 color;
 varying highp vec3 wpos;
@@ -45,7 +51,9 @@ uniform mat4 ViewProj;
 uniform highp float Time;
 void main() {
     vec3 p = position;
-    if (normal.w > 13.5 && normal.w < 14.5 && texcoord.y < 0.5 && texcoord.x < 0.75) {
+    // Normales, atlas y oclusión vienen en 16 bits sin signo
+    vec3 t = texcoord.xyz / 65535.0;
+    if (normal.w > 13.5 && normal.w < 14.5 && t.y < 0.5 && t.x < 0.75) {
         // Las hojas tiemblan con el viento
         float ph = Time * 1.4 + p.x * 0.6 + p.y * 0.4;
         p += vec3(sin(ph), sin(ph * 1.3) * 0.5, cos(ph * 0.9)) * 0.022;
@@ -53,9 +61,9 @@ void main() {
     gl_Position = ViewProj * vec4(p, 1.0);
     wpos = p;
     color = color0 / 255.0;
-    nrm = vec4(normal.xyz, 1.0);
-    info = vec2(texcoord.z, normal.w);
-    uv = texcoord.xy;
+    nrm = vec4(normal.xyz / 65535.0 * 2.0 - 1.0, 1.0);
+    info = vec2(t.z, normal.w);
+    uv = t.xy;
 }
 "#;
 
@@ -141,11 +149,19 @@ float shadow(vec3 p, vec3 n) {
 }
 
 void main() {
+#ifdef LEAF
+    // Lo transparente se tira antes de calcular nada
+    vec4 leaf = texture2D(Atlas, uv);
+    if (leaf.a < 0.5) discard;
+    const float mat = 14.0;
+#else
     float mat = info.y;
+#endif
     vec3 base = color.rgb;
     vec3 p = wpos;
     vec3 v = p - CamPos;
 
+#ifndef STATIC
     // ---- Sin iluminación ----
     if (mat > 19.5) {
         vec2 q = nrm.xy;
@@ -188,6 +204,7 @@ void main() {
         gl_FragColor = vec4(c, color.a);
         return;
     }
+#endif
 
     vec3 n = normalize(nrm.xyz);
     float id = color.a;
@@ -196,11 +213,16 @@ void main() {
     vec2 wall = vec2(an.x > an.z ? p.z : p.x, -p.y);
     vec2 q = an.y > 0.7 ? p.xz : wall;
     float ao = info.x;
+#ifdef LEAF
+    base *= leaf.rgb;
+#else
     if (mat < 0.5) {
     } else if (mat < 1.5) {
         // Suelo: tierra, adoquín y hierba con bordes irregulares
         vec3 t = texture2D(Dirt, p.xz / 4.0).rgb;
-        float e = noise(p * 1.7) * 0.6 + noise(p * 5.0) * 0.4 - 0.5;
+        // El borde irregular solo se calcula donde lo hay: fuera de estos márgenes no cambia nada
+        float e = 0.0;
+        if (abs(base.r - 0.5) < 0.40 || abs(base.g - 0.5) < 0.45) e = noise(p * 1.7) * 0.6 + noise(p * 5.0) * 0.4 - 0.5;
         vec3 cob = texture2D(Cobble, p.xz / 2.7).rgb;
         t = mix(t, cob, smoothstep(0.46, 0.54, base.r + e * 0.7));
         t = mix(t, texture2D(Grass, p.xz / 5.0).rgb, smoothstep(0.46, 0.54, base.g + e * 0.8));
@@ -210,7 +232,7 @@ void main() {
         id = 0.42;
     } else if (mat < 2.5) {
         base *= texture2D(Plaster, q / 4.6 + floor(p.y / 9.2) * 0.37).rgb;
-        base *= mix(vec3(0.74, 0.70, 0.68), vec3(1.0), smoothstep(0.0, 1.0, p.y + noise(p * 1.8) * 0.8 - 0.3));
+        if (p.y < 1.3) base *= mix(vec3(0.74, 0.70, 0.68), vec3(1.0), smoothstep(0.0, 1.0, p.y + noise(p * 1.8) * 0.8 - 0.3));
     } else if (mat < 3.5) {
         base *= texture2D(Ashlar, q / 4.0).rgb;
         if (p.y < 1.2) base *= mix(vec3(0.72, 0.72, 0.66), vec3(1.0), smoothstep(-0.2, 0.9, p.y + noise(p * 1.8) * 0.7 - 0.2));
@@ -234,6 +256,7 @@ void main() {
         base *= 0.82 + 0.3 * smoothstep(0.35, 0.65, noise(vec3(p.x * 4.0, p.y * 24.0, p.z * 4.0)));
     } else if (mat < 13.5) {
         base *= 0.92 + 0.16 * step(0.5, noise(p * 9.0));
+#ifndef STATIC
     } else if (mat < 14.5) {
         vec4 t = texture2D(Atlas, uv);
         if (t.a < 0.5) discard;
@@ -251,6 +274,7 @@ void main() {
     } else if (mat > 16.5) {
         base *= texture2D(Wood, vec2(nrm.w, info.x)).rgb * 1.25;
         ao = 0.9;
+#endif
     } else if (mat < 15.5) {
         // Agua: reflejo del cielo y de las fachadas en franjas pintadas
         vec3 d = normalize(v);
@@ -263,6 +287,7 @@ void main() {
         gl_FragColor = vec4(c, 0.2);
         return;
     }
+#endif
 
     // Nieve en lo que mira hacia arriba, menos bajo techo
     if (Mood.z > 0.5 && mat > 1.5 && mat < 14.5) {
@@ -315,8 +340,9 @@ void main() {
 
     // ---- Perspectiva aérea: polvo y calima ----
     float fog = 1.0 - exp(-pow(d * 0.0046, 1.25));
-    vec3 haze = mix(vec3(0.74, 0.80, 0.88), vec3(0.95, 0.86, 0.72), pow(max(dot(vd, SunDir), 0.0), 3.0) * 0.6);
-    haze = mix(haze, mix(vec3(0.72, 0.64, 0.76), vec3(1.0, 0.76, 0.58), pow(max(dot(vd, SunDir), 0.0), 2.0)), Mood.x);
+    float glare = max(dot(vd, SunDir), 0.0);
+    vec3 haze = mix(vec3(0.74, 0.80, 0.88), vec3(0.95, 0.86, 0.72), glare * glare * glare * 0.6);
+    if (Mood.x > 0.0) haze = mix(haze, mix(vec3(0.72, 0.64, 0.76), vec3(1.0, 0.76, 0.58), glare * glare), Mood.x);
     haze = mix(haze, vec3(0.74, 0.79, 0.85), Mood.y);
     fog *= 1.0 + 0.7 * Mood.y;
     c = mix(c, haze, clamp(fog, 0.0, 0.82));
@@ -329,7 +355,7 @@ void main() {
 pub const SHADOW_VERTEX: &str = r#"#version 100
 attribute vec3 position;
 attribute vec4 normal;
-attribute vec3 texcoord;
+attribute vec4 texcoord;
 attribute vec4 color0;
 varying highp float z;
 varying highp vec2 uv;
@@ -338,7 +364,7 @@ uniform mat4 ViewProj;
 void main() {
     gl_Position = ViewProj * vec4(position, 1.0);
     z = gl_Position.z * 0.5 + 0.5;
-    uv = texcoord.xy;
+    uv = texcoord.xy / 65535.0;
     mat = normal.w;
 }
 "#;

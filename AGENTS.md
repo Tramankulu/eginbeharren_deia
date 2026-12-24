@@ -40,6 +40,9 @@ Usa siempre `--release`: sin optimizar, las pruebas con bots no llegan a tiempo.
   `assets/idiomas/textos.txt`, una fila con todos los idiomas. `tests/idiomas.rs` lo comprueba.
 - **Red:** si cambias lo que se escribe o se lee en `src/net.rs`, sube `PROTOCOL`. Todo lo que llega
   de la red puede venir mal: se lee con `?` y nunca con `unwrap`.
+- **Lo que no cambia no ocupa:** la instantánea viaja como diferencia con otra anterior (`write_delta`).
+  En `Snapshot::body` pon delante lo de tamaño fijo y redondea lo que no necesite todos los bits;
+  `tests/ancho.rs` falla si engorda.
 - **Mapas del anfitrión** (`src/mapas.rs`): llegan de un desconocido. Lo que lea un `.glb` tiene límites
   y no puede abrir otros archivos; `tests/modelos.rs` lo ataca con archivos rotos.
 - **El servidor manda:** daño, munición y aciertos se deciden en `src/server.rs`. El cliente solo

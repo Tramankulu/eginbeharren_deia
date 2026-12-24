@@ -1,7 +1,7 @@
 //! Las armas: el perfil dibujado de `tools/arsenal.py` con sus piezas móviles, y
 //! cómo se mueven al disparar y al recargar.
 
-use crate::figura::{bare_hands, read_piece, rocket, Held, Piece};
+use crate::figura::{bare_hands, read_piece, rocket, thin, Held, Piece, LODS};
 use crate::geo::*;
 use crate::math::*;
 use crate::grabado::Pieza;
@@ -25,8 +25,8 @@ const BOLT: usize = 4;
 /// Puntos (adelante, arriba) del arma; None si no lo tiene.
 type P2 = Option<(f32, f32)>;
 
-/// Malla y número de tinta de cada punto.
-struct Solid(Piece, Vec<f32>);
+/// Malla, número de tinta de cada punto y sus versiones simplificadas (`figura::LODS`).
+struct Solid(Piece, Vec<f32>, Vec<Solid>);
 
 struct Art {
     grip: P2,
@@ -83,9 +83,13 @@ fn kit() -> &'static Kit {
         }
         fn solid(d: &[u8], o: &mut usize) -> Solid {
             let p = read_piece(d, o);
-            let ids = d[*o..*o + p.v.len()].iter().map(|&b| b as f32 / 255.0).collect();
+            let ids: Vec<f32> = d[*o..*o + p.v.len()].iter().map(|&b| b as f32 / 255.0).collect();
             *o += p.v.len();
-            Solid(p, ids)
+            let less = LODS[1..].iter().map(|&c| {
+                let (q, from) = thin(&p, c);
+                Solid(q, from.iter().map(|&k| ids[k]).collect(), Vec::new())
+            }).collect();
+            Solid(p, ids, less)
         }
         let mut o = 2;
         let guns = (0..u16::from_le_bytes([d[0], d[1]]))
@@ -424,6 +428,7 @@ pub fn dumps_brass(idx: u8) -> Option<f32> {
 
 /// Añade una malla; `f` la lleva a su sitio.
 fn put(g: &mut Geo, s: &Solid, f: impl Fn(V3, V3) -> (V3, V3)) {
+    let s = if g.lod > 0 { &s.2[g.lod - 1] } else { s };
     let base = g.v.len() as u32;
     for (&(q, n, uv), &id) in s.0.v.iter().zip(&s.1) {
         let (p, n) = f(q, n);

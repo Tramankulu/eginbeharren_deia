@@ -151,10 +151,12 @@ fn serializacion_ida_y_vuelta() {
         ],
     };
     let mut w = W::new(s2c::SNAPSHOT);
-    snap.write(&mut w);
+    let body = snap.body();
+    snap.write(&mut w, (0, &[]), &body);
     let (k, mut r) = R::open(&w.0).unwrap();
     assert_eq!(k, s2c::SNAPSHOT);
-    let back = Snapshot::read(&mut r).unwrap();
+    let (back, raw) = Snapshot::read(&mut r, |_| None).unwrap();
+    assert_eq!(raw, body);
     assert_eq!(back.me.unwrap(), ps);
     assert_eq!(back.players[0].name, "Ñandú áéí");
     assert!((back.players[0].yaw - 1.0).abs() < 1e-3);
@@ -166,7 +168,7 @@ fn serializacion_ida_y_vuelta() {
     full.drops = vec![snap.drops[0]; 32];
     full.events = (1..=120).map(|k| (k, if k % 9 == 0 { Ev::Hurt { victim: 3, from: V3::ZERO } } else { Ev::Shot { shooter: 1, from: V3::ZERO, to: V3::UP, gun: 2 } })).collect();
     let mut w2 = W::new(s2c::SNAPSHOT);
-    let sent = full.write(&mut w2);
+    let sent = full.write(&mut w2, (0, &[]), &full.body());
     let packets = event_packets(&full.events, sent);
     assert!(sent < 10 && packets.len() > 1, "{sent} {}", packets.len());
     let mut got = full.events[..sent].to_vec();
@@ -180,8 +182,30 @@ fn serializacion_ida_y_vuelta() {
     // Paquetes basura no deben romper nada
     for n in 0..w.0.len() {
         let (_, mut r) = R::open(&w.0[..n.max(3)]).unwrap_or((0, R::open(b"ED\x00").unwrap().1));
-        let _ = Snapshot::read(&mut r);
+        let _ = Snapshot::read(&mut r, |_| None);
     }
+}
+
+#[test]
+fn las_diferencias_se_deshacen() {
+    let mut rng = Rng::new(5);
+    for (a, b) in [(0usize, 0usize), (0, 9), (700, 700), (700, 640), (640, 700), (3, 1)] {
+        let base: Vec<u8> = (0..a).map(|_| rng.index(256) as u8).collect();
+        let body: Vec<u8> = (0..b).map(|k| if k < a && rng.chance(0.95) { base[k] } else { rng.index(256) as u8 }).collect();
+        let mut w = W::new(s2c::SNAPSHOT);
+        write_delta(&mut w, &base, &body);
+        let (_, mut r) = R::open(&w.0).unwrap();
+        assert_eq!(read_delta(&mut r, &base, b).unwrap(), body);
+        // Cortada por cualquier sitio no rompe nada
+        for n in 3..w.len() {
+            assert!(read_delta(&mut R::open(&w.0[..n]).unwrap().1, &base, b).is_none());
+        }
+    }
+    let cmds: Vec<Cmd> = (0..4).map(|k| Cmd { seq: 9 + k, view_tick: 70 + k, yaw: 0.1 * k as f32, fwd: 127, ..Default::default() }).collect();
+    let mut w = W::new(c2s::CMDS);
+    write_cmds(&mut w, &cmds);
+    let back = read_cmds(&mut R::open(&w.0).unwrap().1).unwrap();
+    assert!(back.iter().zip(&cmds).all(|(a, b)| (a.seq, a.view_tick, a.yaw, a.fwd) == (b.seq, b.view_tick, b.yaw, b.fwd)));
 }
 
 #[test]

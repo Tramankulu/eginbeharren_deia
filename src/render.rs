@@ -1,7 +1,7 @@
 //! El escenario en la tarjeta gráfica: texturas, geometría fija en búferes
 //! propios y el mapa de sombras del sol.
 
-use deia::geo::{sun_dir, Geo};
+use deia::geo::{m, sun_dir, Geo};
 use deia::math::*;
 use deia::shader;
 use deia::world::{Aabb, BRECOURT, BURGUNDY, LAKE, MERE, PAMPLONA, STATION, TUNIS};
@@ -45,8 +45,8 @@ const FILES: [&[u8]; 23] = [
 #[repr(C)]
 struct SVertex {
     pos: [f32; 3],
-    nrm: [f32; 4],
-    uv: [f32; 3],
+    nrm: [u16; 4],
+    uv: [u16; 4],
     color: [u8; 4],
 }
 
@@ -63,11 +63,30 @@ struct Uniforms {
 struct Tile {
     bounds: Aabb,
     bind: Bindings,
-    count: i32,
+    /// Cuántos índices hay, en este orden: sacos de cerca, lo macizo, sacos de lejos y
+    /// recortes (hojas, hierba, rótulos)
+    parts: [i32; 4],
+}
+
+/// Metros a partir de los que los sacos se dibujan con menos caras (menos de un píxel de diferencia)
+const SACK_LOD: f32 = 18.0;
+
+impl Tile {
+    /// Primer índice y cantidad de lo macizo, con los sacos de cerca o los de lejos.
+    fn solid(&self, close: bool) -> (i32, i32) {
+        let [near, common, far, _] = self.parts;
+        if close { (0, near + common) } else { (near, common + far) }
+    }
+
+    fn leaf(&self) -> (i32, i32) {
+        (self.parts[..3].iter().sum(), self.parts[3])
+    }
 }
 
 pub struct Town {
-    pipeline: Pipeline,
+    /// Lo macizo y los recortes
+    solid: Pipeline,
+    leaf: Pipeline,
     depth: Pipeline,
     shadow_pass: RenderPass,
     tiles: Vec<Tile>,
@@ -123,7 +142,7 @@ fn load_textures(ctx: &mut dyn RenderingBackend) -> Vec<Texture2D> {
 
 /// Calidad de la imagen, de más a menos: muestras por píxel y escala. El
 /// juego baja un escalón si el equipo no da más de sí.
-pub const QUALITY: [(i32, f32); 4] = [(4, 1.0), (1, 1.0), (1, 0.75), (1, 0.55)];
+pub const QUALITY: [(i32, f32); 5] = [(4, 1.0), (2, 1.0), (1, 1.0), (1, 0.75), (1, 0.55)];
 
 /// Cambia el búfer de profundidad de `pass` (16 bits de serie, que de lejos
 /// hace parpadear las fachadas) por uno de 24.
@@ -162,8 +181,8 @@ impl Town {
         let desert: [Texture2D; 2] = textures.split_off(textures.len() - 2).try_into().expect("faltan las texturas del desierto");
         let attrs = [
             VertexAttribute::new("position", VertexFormat::Float3),
-            VertexAttribute::new("normal", VertexFormat::Float4),
-            VertexAttribute::new("texcoord", VertexFormat::Float3),
+            VertexAttribute::new("normal", VertexFormat::Short4),
+            VertexAttribute::new("texcoord", VertexFormat::Short4),
             VertexAttribute::new("color0", VertexFormat::Byte4),
         ];
         let params = PipelineParams { depth_write: true, depth_test: Comparison::LessOrEqual, ..Default::default() };
@@ -176,19 +195,17 @@ impl Town {
                 .unwrap_or_else(|e| panic!("No se pudo compilar el sombreador del escenario: {e}"));
             ctx.new_pipeline(&[BufferLayout::default()], &attrs, sh, params)
         };
-        let main = pipeline(
-            shader::STATIC_VERTEX,
-            shader::FRAGMENT,
-            &TEXTURES,
-            vec![
+        let [solid, leaf] = ["SOLID", "LEAF"].map(|kind| {
+            let uniforms = vec![
                 UniformDesc::new("ViewProj", UniformType::Mat4),
                 UniformDesc::new("SunProj", UniformType::Mat4),
                 UniformDesc::new("SunDir", UniformType::Float3),
                 UniformDesc::new("CamPos", UniformType::Float3),
                 UniformDesc::new("Time", UniformType::Float1),
                 UniformDesc::new("Mood", UniformType::Float3),
-            ],
-        );
+            ];
+            pipeline(shader::STATIC_VERTEX, &shader::variant(kind), &TEXTURES, uniforms)
+        });
         let depth = pipeline(shader::SHADOW_VERTEX, shader::SHADOW_FRAGMENT, &["Atlas"], vec![UniformDesc::new("ViewProj", UniformType::Mat4)]);
 
         let sun_proj = sun_matrix();
@@ -197,7 +214,7 @@ impl Town {
         let zbuf = ctx.new_render_texture(tp(TextureFormat::Depth));
         let shadow_pass = ctx.new_render_pass(color, Some(zbuf));
         textures.push(Texture2D::from_miniquad_texture(color));
-        let mut town = Town { pipeline: main, depth, shadow_pass, tiles: Vec::new(), textures, desert, snow, brick, roof: tiles_tex, autumn, flats, park: [paving, leaves], clay, basque, mood: Vec3::ZERO, soldier, weapon, sun_proj };
+        let mut town = Town { solid, leaf, depth, shadow_pass, tiles: Vec::new(), textures, desert, snow, brick, roof: tiles_tex, autumn, flats, park: [paving, leaves], clay, basque, mood: Vec3::ZERO, soldier, weapon, sun_proj };
         town.rebuild(geos, map_id);
         town
     }
@@ -215,14 +232,28 @@ impl Town {
         }
         for (bounds, g) in geos {
             let c = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
+            let q = |x: f32| (x.clamp(0.0, 1.0) * 65535.0).round() as u16;
+            let n = |x: f32| q(x * 0.5 + 0.5);
             let verts: Vec<SVertex> = g
                 .v
                 .iter()
-                .map(|v| SVertex { pos: [v.p.x, v.p.y, v.p.z], nrm: [v.n.x, v.n.y, v.n.z, v.m], uv: [v.uv[0], v.uv[1], v.ao], color: v.c.map(c) })
+                .map(|v| SVertex { pos: [v.p.x, v.p.y, v.p.z], nrm: [n(v.n.x), n(v.n.y), n(v.n.z), if v.m >= m::SACK { m::CLOTH } else { v.m } as u16], uv: [q(v.uv[0]), q(v.uv[1]), q(v.ao), 0], color: v.c.map(c) })
                 .collect();
             let vb = ctx.new_buffer(BufferType::VertexBuffer, BufferUsage::Immutable, BufferSource::slice(&verts));
-            let ib = ctx.new_buffer(BufferType::IndexBuffer, BufferUsage::Immutable, BufferSource::slice(&g.i));
-            self.tiles.push(Tile { bounds: *bounds, bind: Bindings { vertex_buffers: vec![vb], index_buffer: ib, images: vec![self.textures[8].raw_miniquad_id()] }, count: g.i.len() as i32 });
+            let part = |t: &[u32]| match g.v[t[0] as usize].m {
+                m::SACK => 0,
+                m::SACK_FAR => 2,
+                m::CARD => 3,
+                _ => 1,
+            };
+            let mut index: Vec<u32> = Vec::with_capacity(g.i.len());
+            let parts = [0, 1, 2, 3].map(|k| {
+                let from = index.len();
+                index.extend(g.i.chunks(3).filter(|t| part(t) == k).flatten());
+                (index.len() - from) as i32
+            });
+            let ib = ctx.new_buffer(BufferType::IndexBuffer, BufferUsage::Immutable, BufferSource::slice(&index));
+            self.tiles.push(Tile { bounds: *bounds, bind: Bindings { vertex_buffers: vec![vb], index_buffer: ib, images: vec![self.textures[8].raw_miniquad_id()] }, parts });
         }
 
         // Mapa de sombras: una sola vez, porque el sol y el escenario no se mueven
@@ -231,7 +262,9 @@ impl Town {
         for t in &self.tiles {
             ctx.apply_bindings(&t.bind);
             ctx.apply_uniforms(UniformsSource::table(&self.sun_proj));
-            ctx.draw(0, t.count, 1);
+            for (from, count) in [t.solid(true), t.leaf()] {
+                ctx.draw(from, count, 1);
+            }
         }
         ctx.end_render_pass();
         let mut images: Vec<TextureId> = self.textures.iter().map(|t| t.raw_miniquad_id()).collect();
@@ -273,14 +306,21 @@ impl Town {
         let s = sun_dir();
         let u = Uniforms { view_proj, sun_proj: self.sun_proj, sun: Vec3::new(s.x, s.y, s.z), cam: Vec3::new(eye.x, eye.y, eye.z), time, mood: self.mood };
         ctx.begin_pass(Some(pass), PassAction::Nothing);
-        ctx.apply_pipeline(&self.pipeline);
         // De cerca a lejos: lo tapado no se pinta dos veces
         let mut order: Vec<&Tile> = self.tiles.iter().filter(|t| seen(&t.bounds)).collect();
-        order.sort_by(|a, b| a.bounds.center().dist(eye).total_cmp(&b.bounds.center().dist(eye)));
-        for t in order {
-            ctx.apply_bindings(&t.bind);
-            ctx.apply_uniforms(UniformsSource::table(&u));
-            ctx.draw(0, t.count, 1);
+        // A la caja, no a su centro: el trozo que se pisa va siempre el primero
+        let near = |b: &Aabb| v3(eye.x.clamp(b.min.x, b.max.x), eye.y.clamp(b.min.y, b.max.y), eye.z.clamp(b.min.z, b.max.z)).dist(eye);
+        order.sort_by(|a, b| near(&a.bounds).total_cmp(&near(&b.bounds)));
+        for (pipe, leaf) in [(&self.solid, false), (&self.leaf, true)] {
+            ctx.apply_pipeline(pipe);
+            for t in &order {
+                let (from, count) = if leaf { t.leaf() } else { t.solid(near(&t.bounds) < SACK_LOD) };
+                if count > 0 {
+                    ctx.apply_bindings(&t.bind);
+                    ctx.apply_uniforms(UniformsSource::table(&u));
+                    ctx.draw(from, count, 1);
+                }
+            }
         }
         ctx.end_render_pass();
     }
