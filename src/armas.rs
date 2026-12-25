@@ -5,7 +5,7 @@ use crate::figura::{bare_hands, read_piece, rocket, thin, Held, Piece, LODS};
 use crate::geo::*;
 use crate::math::*;
 use crate::grabado::Pieza;
-use crate::sim::{gun, GunKind as K};
+use crate::sim::{gun, one_by_one, reload_secs, GunKind as K, LOAD_IN, LOAD_OUT};
 use std::collections::HashMap;
 use std::f32::consts::PI;
 use std::sync::OnceLock;
@@ -291,8 +291,9 @@ pub fn casing_of(idx: u8) -> (f32, f32, bool) {
 }
 
 /// Dónde están las piezas `shot` segundos después del último disparo y con la
-/// recarga por `reload` (0..1). `dry`: el arma está vacía.
-pub fn motion(idx: u8, shot: f32, dry: bool, reload: Option<f32>) -> Motion {
+/// recarga por `reload` (0..1). `dry`: el arma está vacía; `rounds`: cuántos cartuchos se
+/// meten, si van de uno en uno.
+pub fn motion(idx: u8, shot: f32, dry: bool, reload: Option<f32>, rounds: u32) -> Motion {
     use Hold::*;
     let d = gun(idx);
     let how = load_of(idx);
@@ -355,13 +356,18 @@ pub fn motion(idx: u8, shot: f32, dry: bool, reload: Option<f32>) -> Motion {
             m.jolt = 0.6 * knock(t, 0.64) + knock(t, 0.79);
         }
         Load::Shells | Load::Gate => {
-            const N: f32 = 4.0;
-            let c = (t - 0.12) / 0.70 * N;
-            m.round = (0.0..N).contains(&c).then(|| trip(c.fract(), 0.05, 0.62, 0.70, 1.0));
-            m.left = Reach::at(t, 0.08, &[(0.04, Pouch), (0.12, Round), (0.82, Rest)]);
-            m.jolt = if m.round.is_some() { 0.4 * knock(c.fract() / N * 0.7, 0.62 / N * 0.7) } else { 0.0 };
+            // En segundos: lo que dura depende de los que falten
+            let (n, each) = (rounds.max(1) as f32, one_by_one(d).unwrap_or(0.5));
+            let total = reload_secs(d, rounds.max(1), dry);
+            let s = t * total;
+            let c = (s - LOAD_IN) / each;
+            m.tilt = trip(s, 0.0, 0.30, total - 0.30, total);
+            m.round = (0.0..n).contains(&c).then(|| trip(c.fract(), 0.05, 0.62, 0.70, 1.0));
+            m.left = Reach::at(s, 0.16, &[(0.02, Pouch), (LOAD_IN - 0.12, Round), (total - LOAD_OUT, Rest)]);
+            m.jolt = if m.round.is_some() { 0.4 * knock(c.fract(), 0.62) } else { 0.0 };
             if how == Load::Shells {
-                m.bolt = trip(t, 0.89, 0.93, 0.94, 0.98);
+                m.bolt = trip(s, total - 0.30, total - 0.20, total - 0.16, total - 0.05);
+                m.jolt += 0.8 * knock(s, total - 0.05);
             }
         }
         Load::Break => {
@@ -381,9 +387,20 @@ pub fn motion(idx: u8, shot: f32, dry: bool, reload: Option<f32>) -> Motion {
 }
 
 /// Ruidos de la recarga: a qué altura (0..1) y qué pieza.
-pub fn reload_noises(idx: u8, dry: bool) -> Vec<(f32, Pieza)> {
+pub fn reload_noises(idx: u8, dry: bool, rounds: u32) -> Vec<(f32, Pieza)> {
     use Pieza::*;
     let d = gun(idx);
+    if let Some(each) = one_by_one(d) {
+        let total = reload_secs(d, rounds.max(1), dry);
+        let shell = d.kind == K::Shotgun;
+        let mut v = vec![if shell { (total - 0.30, CorrederaEscopeta) } else { (total - 0.25, RevolverCierra) }];
+        v.extend((0..rounds.max(1)).map(|k| (LOAD_IN + each * (k as f32 + 0.62), if shell { Cartucho } else { Bala })));
+        if !shell {
+            v.push((0.12, RevolverAbre));
+        }
+        v.sort_by(|a, b| a.0.total_cmp(&b.0));
+        return v.into_iter().map(|(t, p)| (t / total, p)).collect();
+    }
     let mut v = match load_of(idx) {
         Load::Mag => {
             let (out, into, cock) = match d.kind {
@@ -396,8 +413,7 @@ pub fn reload_noises(idx: u8, dry: bool) -> Vec<(f32, Pieza)> {
         }
         Load::Clip => return vec![(0.10, CerrojoAbre), (0.50, Peine), (0.80, CerrojoCierra)],
         Load::EnBloc => return vec![(0.10, CerrojoAbre), (0.58, PeineGarand), (0.78, SueltaCerrojo)][dry as usize..].to_vec(),
-        Load::Shells => return vec![(0.22, Cartucho), (0.40, Cartucho), (0.57, Cartucho), (0.75, Cartucho), (0.89, CorrederaEscopeta)],
-        Load::Gate => return vec![(0.12, RevolverAbre), (0.24, Bala), (0.42, Bala), (0.60, Bala), (0.78, Bala), (0.90, RevolverCierra)],
+        Load::Shells | Load::Gate => Vec::new(), // de uno en uno: arriba
         Load::Break => return vec![(0.10, RevolverAbre), (0.24, Casquillo), (0.58, Peine), (0.80, RevolverCierra)],
         Load::Rocket => return vec![(0.18, Cartucho), (0.66, CargadorDentro)],
     };
@@ -764,23 +780,23 @@ mod tests {
     fn el_movimiento_empieza_y_acaba_en_reposo() {
         for (k, d) in GUNS.iter().enumerate().filter(|(_, d)| !matches!(d.kind, K::Mounted | K::Melee)) {
             let k = k as u8;
-            let end = motion(k, d.interval.max(0.1), false, None);
+            let end = motion(k, d.interval.max(0.1), false, None, 0);
             assert!(end.bolt < 0.02 && end.turn < 0.02 && end.right.resting(), "{}: {end:?}", d.name);
             for dry in [false, true] {
-                let (a, b) = (motion(k, 9.0, dry, Some(0.0)), motion(k, 9.0, dry, Some(1.0)));
+                let (a, b) = (motion(k, 9.0, dry, Some(0.0), 4), motion(k, 9.0, dry, Some(1.0), 4));
                 assert!(a.tilt < 0.01 && b.tilt < 0.01, "{}", d.name);
                 assert!(b.bolt < 0.02 && b.mag < 0.02 && b.open < 0.02 && b.round.is_none() && b.left.resting() && b.right.resting(), "{}: {b:?}", d.name);
-                assert!((motion(k, 9.0, dry, None).bolt - a.bolt).abs() < 0.02, "{}: salto al empezar", d.name);
+                assert!((motion(k, 9.0, dry, None, 0).bolt - a.bolt).abs() < 0.02, "{}: salto al empezar", d.name);
                 let mut last = a;
                 for n in 1..=200 {
-                    let q = motion(k, 9.0, dry, Some(n as f32 / 200.0));
+                    let q = motion(k, 9.0, dry, Some(n as f32 / 200.0), 4);
                     assert!((q.bolt - last.bolt).abs() < 0.35 && (q.mag - last.mag).abs() < 0.35, "{}", d.name);
                     last = q;
                 }
             }
             // Todo casquillo salta con el arma abierta
             if let Some(t) = eject_delay(k) {
-                assert!(motion(k, t, false, None).bolt > 0.3, "{}", d.name);
+                assert!(motion(k, t, false, None, 0).bolt > 0.3, "{}", d.name);
             }
         }
     }

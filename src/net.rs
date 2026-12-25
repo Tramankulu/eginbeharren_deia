@@ -3,7 +3,7 @@
 use crate::math::*;
 use crate::sim::{Ammo, Cmd, PState};
 
-pub const PROTOCOL: u16 = 22;
+pub const PROTOCOL: u16 = 23;
 pub const DEFAULT_PORT: u16 = 28960;
 pub const MAGIC: [u8; 2] = *b"ED";
 /// Una instantánea cada 2 ticks = 30 por segundo.

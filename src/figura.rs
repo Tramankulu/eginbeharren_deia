@@ -277,13 +277,19 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
         place(g, nat, BOOT, ankle, [bu.cross(bf).norm(), bu, bf], 1.0);
     }
 
+    // La recarga la hace todo el cuerpo: sube el arma, baja la vista a las manos, se vence hacia
+    // la cartuchera y acusa cada golpe
+    let mut mo = look.reload.filter(|_| !zombie && !dead && look.gun != NO_GUN).map_or_else(Motion::default, |t| motion(look.gun, 9.0, look.fine, Some(t), 4));
+    let busy = mo.tilt * (1.0 - lie);
+    let pouch = [mo.left, mo.right].iter().map(|h| (h.to == Hold::Pouch) as u8 as f32 * h.k + (h.from == Hold::Pouch) as u8 as f32 * (1.0 - h.k)).fold(mo.mag, f32::max) * busy;
+
     // Tronco inclinado hacia delante al correr y al agacharse
-    let lean = if dead { 0.0 } else if lie > 0.0 { lerp(0.32, -0.30, lie) } else { 0.10 + 0.20 * mv + 0.22 * crouch + if zombie { 0.18 } else { 0.0 } - 0.50 * look.flinch };
+    let lean = if dead { 0.0 } else if lie > 0.0 { lerp(0.32, -0.30, lie) } else { 0.10 + 0.20 * mv + 0.22 * crouch + if zombie { 0.18 } else { 0.0 } - 0.50 * look.flinch } + 0.05 * busy + 0.07 * pouch - 0.05 * mo.jolt * busy;
     let tu = (u * lean.cos() + f * lean.sin()).norm();
     let tf = (f * lean.cos() - u * lean.sin()).norm();
     // Al apuntar se perfila: el hombro del arma larga atrás; el de la pistola, delante
     let side_on = look.aim * if look.gun == NO_GUN || look.reload.is_some() { 0.0 } else if gun(look.gun).kind == K::Pistol { -0.75 } else { 0.25 };
-    let twist: f32 = side_on * (1.0 - lie) + if dead || zombie { 0.0 } else { if look.gun == NO_GUN { 0.0 } else { 0.35 - 0.25 * lie } } + 0.45 * look.flinch;
+    let twist: f32 = side_on * (1.0 - lie) + if dead || zombie { 0.0 } else { if look.gun == NO_GUN { 0.0 } else { 0.35 - 0.25 * lie } } + 0.45 * look.flinch + 0.14 * pouch;
     let (tr, tf) = ((r * twist.cos() - tf * twist.sin()).norm(), (tf * twist.cos() + r * twist.sin()).norm());
     let tax = [tr, tu, tf];
     let on = |x: f32, y: f32, z: f32| hips + tr * x + tu * y + tf * z;
@@ -311,7 +317,8 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
     }
     // Cabeza: mira al frente aunque el tronco se incline
     let pitch = if dead { 0.0 } else { look.pitch.clamp(-1.0, 1.0) };
-    let hf = (af * (pitch * 0.7).cos() + au * (pitch * 0.7).sin() + (au * 0.35 - r * 0.25) * look.flinch + if zombie { r * 0.25 } else { V3::ZERO }).norm();
+    let nod = pitch * 0.7 - 0.38 * busy - 0.16 * pouch;
+    let hf = (af * nod.cos() + au * nod.sin() - r * (0.16 * pouch) + (au * 0.35 - r * 0.25) * look.flinch + if zombie { r * 0.25 } else { V3::ZERO }).norm();
     let hr = hf.cross(au).norm();
     let hax = [hr, hr.cross(hf).norm(), hf];
     let neck = on(0.0, 0.55, 0.01);
@@ -362,13 +369,18 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
         let k = if kind == K::Rocket { 1.0 } else if look.reload.is_some() { lie } else { look.aim.clamp(lie, 1.0) };
         let k = k * k * (3.0 - 2.0 * k);
         let (low, low_f) = if pistol { (on(0.10, 0.27, 0.33), tf * 0.80 + tu * 0.42 - tr * 0.30) } else { (on(0.035, 0.225, 0.25), tu * 0.60 - tr * 0.70 + tf * 0.30) };
-        let base = low.lerp(up_base, k);
+        // Para recargar la levanta y la acuesta ante el pecho, donde se ve lo que hacen las manos
+        let (low, low_f) = if pistol {
+            (low.lerp(on(0.07, 0.33, 0.33), busy), low_f.norm().lerp(tf * 0.62 + tu * 0.40 - tr * 0.55, busy))
+        } else {
+            (low.lerp(on(0.045, 0.30, 0.29), busy), low_f.norm().lerp(tu * 0.36 - tr * 0.80 + tf * 0.42, busy))
+        };
+        let base = low.lerp(up_base, k) - tu * (0.014 * mo.jolt * busy);
         // Culatazo: el arma gira y la culata sale por delante
         let mk = (look.melee * PI).sin();
         let base = base.lerp(on(0.10, 0.50, 0.30), mk);
         let pf = low_f.norm().lerp(pf, k).norm().lerp((u * 0.75 - r * 0.75 - f * 0.55).norm(), mk).norm();
         let gr = pf.cross(au).norm();
-        let mut mo = look.reload.map_or_else(Motion::default, |t| motion(look.gun, 9.0, false, Some(t)));
         if kind == K::Rocket && gun(look.gun).name != "Panzerfaust" {
             // Estos se cargan por una punta del tubo, adonde no llega el brazo: solo va a por el cohete
             mo.round = None;
@@ -474,6 +486,7 @@ pub(crate) fn bare_hands(base: V3, ax: [V3; 3]) -> Held {
     Held { tip: base, port: base, right: a, right_axis: u, left: b, left_axis: u, cradle: false, hands }
 }
 
+#[derive(Default)]
 pub struct ViewParams {
     /// Índice en sim::GUNS
     pub gun: u8,
@@ -549,12 +562,12 @@ pub fn viewmodel(g: &mut Geo, eye: V3, fwd: V3, right: V3, up: V3, v: &ViewParam
     // Si la mano izquierda sube a un cargador de arriba, el codo se abre y no tapa el arma
     let open = ((held.hands[1].at - eye).dot(up) + 0.16).clamp(0.0, 0.12) * 4.0;
     let to_l = eye - right * (0.36 + open) - up * (0.42 + low) + fwd * (0.05 + low);
-    // Con el alza en el ojo, el arma tapa las manos
+    // Con el alza en el ojo, la derecha queda detrás de la vista; la izquierda sigue sosteniendo
     if ads < 0.5 || pistol || two {
         draw_hand(g, nat, &held.hands[0], to_r);
-        if !pistol || !mo.left.resting() {
-            draw_hand(g, nat, &held.hands[1], to_l);
-        }
+    }
+    if !pistol || !mo.left.resting() {
+        draw_hand(g, nat, &held.hands[1], to_l);
     }
     held
 }
@@ -655,6 +668,18 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{bad:#?}");
+    }
+
+    #[test]
+    fn al_apuntar_se_ve_la_mano_izquierda() {
+        for (idx, d) in crate::sim::GUNS.iter().enumerate().filter(|(_, d)| !matches!(d.kind, K::Mounted | K::Melee | K::Pistol)) {
+            let (mut all, mut alone) = (Geo::new(), Geo::new());
+            let v = ViewParams { gun: idx as u8, ads: 1.0, ..Default::default() };
+            let ax = [V3::Z.cross(V3::UP).norm(), V3::UP, V3::Z];
+            viewmodel(&mut all, V3::ZERO, V3::Z, ax[0], V3::UP, &v);
+            gun_model(&mut alone, idx as u8, V3::ZERO, ax, &Motion::default(), true);
+            assert!(all.v.len() > alone.v.len(), "{}: sin mano al apuntar", d.name);
+        }
     }
 
     #[test]

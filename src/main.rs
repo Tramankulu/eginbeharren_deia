@@ -1134,6 +1134,8 @@ struct App {
     /// Lo que hace el soldado al elegir: 0 saluda, 1 prueba la corta, 2 la larga; y desde cuándo
     kit_act: u8,
     kit_turn: f32,
+    /// Cámara: 0, el soldado entero; 1, de cerca para ver las manos
+    kit_zoom: f32,
     screen: Screen,
     world: World,
     r: Renderer,
@@ -1261,6 +1263,7 @@ impl App {
             kit_step: 0,
             kit_act: 0,
             kit_turn: 0.0,
+            kit_zoom: 0.0,
             settings,
             screen: Screen::Main,
             roofs: roofs(&world),
@@ -2294,7 +2297,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
         self.reload_seen.0 = now;
         let crossed = |t: f32| now > 0.0 && last < t && now >= t;
-        for (t, part) in armas::reload_noises(g, self.reload_seen.1) {
+        for (t, part) in armas::reload_noises(g, self.reload_seen.1, p.rounds()) {
             if crossed(t) {
                 self.sounds.part(part, 0.6);
             }
@@ -2479,7 +2482,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                     // De los demás se oye meter la munición
                     if let Some(p) = c.remotes().iter().find(|p| p.id == *who) {
                         self.reloading.insert(*who, (p.gun, 0.0));
-                        if let Some(&(_, part)) = armas::reload_noises(p.gun, false).get(1) {
+                        if let Some(&(_, part)) = armas::reload_noises(p.gun, false, 4).get(1) {
                             self.sounds.part(part, 0.35 * near(*pos, 20.0));
                         }
                     }
@@ -2710,7 +2713,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             *t += dt;
         }
         for (g, t) in self.reloading.values_mut() {
-            *t += dt / gun(*g).reload;
+            *t += dt / deia::sim::reload_secs(gun(*g), 4, false);
         }
         for p in self.xp_pops.iter_mut() {
             p.1 -= dt;
@@ -2730,7 +2733,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
 
     fn game_camera(&self) -> Cam {
         if self.loadout_menu {
-            return kit_camera();
+            return kit_camera(self.kit_zoom);
         }
         if let Some(cam) = self.demo_camera(self.demo_step) {
             return cam;
@@ -3039,7 +3042,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 recoil: c.recoil,
                 lowered: p.lowered(),
                 sprint: p.sprinting,
-                motion: armas::motion(p.gun_id(), self.shot_age, if p.reloading().is_some() { self.reload_seen.1 } else { p.ammo[p.slot as usize].mag == 0 }, p.reloading()),
+                motion: armas::motion(p.gun_id(), self.shot_age, if p.reloading().is_some() { self.reload_seen.1 } else { p.ammo[p.slot as usize].mag == 0 }, p.reloading(), p.rounds()),
             };
             let due = !self.ejected && armas::eject_delay(p.gun_id()).is_some_and(|t| self.shot_age >= t);
             let mut port = cam.eye + cam.fwd * 0.35 + right * 0.08 - up * 0.08;
@@ -3794,18 +3797,26 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         cur
     }
 
+    /// Lo que tarda el soldado en saludar, o en recargar (algo más despacio que en la partida) y encarar.
+    fn kit_end(&self) -> f32 {
+        match self.kit_act {
+            0 => SALUTE_T,
+            k => deia::sim::reload_secs(gun(self.kit_guns()[k as usize - 1]), 4, true) * 1.2 + AIM_T,
+        }
+    }
+
     /// El soldado del equipamiento, con lo elegido hasta ahora, sobre su peana.
     fn kit_soldier(&self, dg: &mut geo::Geo) {
         let [short, long, pistol] = self.kit_guns();
         // Prueba cada arma; al pasar a la siguiente se cuelga las anteriores
         let (held, spare) = [(figura::NO_GUN, [None; 2]), (short, [None; 2]), (long, [Some(short), None]), (pistol, [Some(long), Some(short)])][self.kit_act as usize];
-        let (reload, aim, salute) = kit_pose(self.kit_act, self.kit_turn);
+        let (reload, aim, salute) = kit_pose(self.kit_act, self.kit_end(), self.kit_turn);
         let (back, up) = (-kit_side(), V3::UP);
         dg.set(geo::m::PLAIN);
         dg.obox(KIT_STAGE + back * 3.2 + up * 0.5, [back.cross(up).norm(), up, back], [18.0, 8.0, 0.05], [0.86, 0.84, 0.78, 1.0]);
         // Peana giratoria: gira ella y el soldado va encima, quieto. De frente mientras actúa,
         // algo de lado al apuntar; con las tres armas, da la vuelta despacio
-        let idle = (self.kit_turn - KIT_ACT[self.kit_act as usize]).max(0.0);
+        let idle = (self.kit_turn - self.kit_end()).max(0.0);
         let turn = 0.55 * aim + if self.kit_act == 3 { idle * 0.45 } else { (idle * 0.7).sin() * 0.35 };
         let yaw = kit_side().yaw() + turn + 0.25;
         kit_stand(dg, yaw);
@@ -3843,11 +3854,12 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 self.settings.guns[slot] = g;
                 slot as u8 + 1
             };
-            let end = KIT_ACT[act as usize];
+            self.kit_act = act;
+            let end = self.kit_end();
             for k in 0..10 {
                 (self.kit_act, self.kit_turn) = (act, match k {
                     _ if act == 0 => 0.2 * k as f32,
-                    0..=7 => (end - 1.6) * (0.03 + 0.125 * k as f32),
+                    0..=7 => (end - AIM_T) * (0.03 + 0.125 * k as f32),
                     8 => end - 0.8,
                     _ => end + 0.01,
                 });
@@ -3867,9 +3879,11 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
 
     fn draw_loadout_menu(&mut self) {
         let (sw, sh) = (screen_width(), screen_height());
-        self.kit_turn += get_frame_time().min(0.1);
+        let dt = get_frame_time().min(0.1);
+        self.kit_turn += dt;
+        self.kit_zoom += ((self.kit_act > 0) as u8 as f32 - self.kit_zoom) * (dt * 5.0).min(1.0);
         // Acaba lo que está haciendo antes de coger el arma siguiente
-        if self.kit_act < self.kit_step && self.kit_turn >= KIT_ACT[self.kit_act as usize] {
+        if self.kit_act < self.kit_step && self.kit_turn >= self.kit_end() {
             self.kit_act += 1;
             self.kit_turn = 0.0;
         }
@@ -3891,7 +3905,8 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             let on = self.kit_step == k as u8;
             let open = ready || k as u8 <= self.kit_step;
             round_rect(r, 8.0, if on { Color::new(0.62, 0.5, 0.28, 0.95) } else { Color::new(0.06, 0.10, 0.10, 0.75) });
-            let label = format!("{} · {}", k + 1, lang::tr(name));
+            // El número es la tecla con la que se saca el arma; el ejército no es un arma
+            let label = if k == 0 { lang::tr(name).to_string() } else { format!("{k} · {}", lang::tr(name)) };
             txt_c(&label, r.x + r.w / 2.0, r.y + 27.0, fit(FontKind::Ui, &label, 20.0, r.w - 12.0), if open { CREAM } else { DIM });
             if open && click && r.contains(mouse) {
                 self.kit_step = k as u8;
@@ -3949,9 +3964,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             let r = Rect::new(px, top + k as f32 * row, pw, row - 6.0);
             let hit = if step == 0 {
                 let side = if g == nation::DE { "Eje" } else { "Aliados" };
-                let show = deia::sim::nation_gun(g, GunKind::Smg);
-                pictures.push((show, Rect::new(r.x + r.w - 230.0, r.y + 8.0, 216.0, r.h - 16.0)));
-                item(r, g == cur, nation_name(g), side, 236.0)
+                item(r, g == cur, nation_name(g), side, 0.0)
             } else {
                 let d = gun(g);
                 pictures.push((g, Rect::new(r.x + r.w - 214.0, r.y + 3.0, 204.0, r.h - 6.0)));
@@ -4288,14 +4301,14 @@ fn hud_health(h: f32, sh: f32) {
 /// como en las láminas.
 const KIT_STAGE: V3 = V3 { x: 0.0, y: 60.0, z: 0.0 };
 
-/// Lo que dura el saludo y lo que duran la recarga y el encare de cada arma (segundos)
-const KIT_ACT: [f32; 4] = [1.8, 3.9, 4.2, 3.6];
+/// Lo que dura el saludo, y el encare que va detrás de la recarga de cada arma (segundos)
+const SALUTE_T: f32 = 1.8;
+const AIM_T: f32 = 1.6;
 /// Saludo: segundo y postura, según la tabla del dueño (0 firmes, 0,45 brazo ante el cinturón, 1 en la visera)
 const SALUTE: [(f32, f32); 7] = [(0.0, 0.0), (0.18, 0.45), (0.32, 0.85), (0.40, 1.0), (1.30, 1.0), (1.55, 0.45), (1.80, 0.0)];
 
 /// Recarga, encare y saludo del soldado del equipamiento, `t` segundos después de elegir.
-fn kit_pose(act: u8, t: f32) -> (Option<f32>, f32, f32) {
-    let end = KIT_ACT[act as usize];
+fn kit_pose(act: u8, end: f32, t: f32) -> (Option<f32>, f32, f32) {
     // Sube, se mantiene y baja; `slow`, lo que tarda en subir o bajar
     let hold = |from: f32, slow: f32| {
         let k = ((t - from) / slow).min((end - t) / slow).clamp(0.0, 1.0);
@@ -4305,7 +4318,7 @@ fn kit_pose(act: u8, t: f32) -> (Option<f32>, f32, f32) {
         let pose = SALUTE.windows(2).find(|w| t < w[1].0).map_or(0.0, |w| w[0].1 + (w[1].1 - w[0].1) * (t - w[0].0) / (w[1].0 - w[0].0));
         return (None, 0.0, pose);
     }
-    let load = end - 1.6;
+    let load = end - AIM_T;
     ((t < load).then_some(t / load), hold(load, 0.32), 0.0)
 }
 
@@ -4338,12 +4351,14 @@ fn kit_side() -> V3 {
 }
 
 /// Cámara del equipamiento: el soldado a la izquierda y sitio para las listas.
-fn kit_camera() -> Cam {
+fn kit_camera(zoom: f32) -> Cam {
     let side = kit_side();
     let eye = KIT_STAGE + side * 5.0 + V3::UP * 1.25;
     let right = (-side).cross(V3::UP).norm();
     let aspect = (screen_width() / screen_height()).clamp(1.2, 2.4);
-    Cam { eye, fwd: (KIT_STAGE + V3::UP * 0.62 + right * (1.08 * aspect) - eye).norm(), up: V3::UP, fov: 39.0 }
+    let (up, fov) = (0.62 + 0.12 * zoom, 39.0 - 11.0 * zoom);
+    let off = 3.05 * (fov * 0.5).to_radians().tan();
+    Cam { eye, fwd: (KIT_STAGE + V3::UP * up + right * (off * aspect) - eye).norm(), up: V3::UP, fov }
 }
 
 /// El arma de perfil en el rectángulo `b` (pegada a la derecha).
@@ -4677,9 +4692,9 @@ impl App {
                     shot(&format!("arma_{g:02}_{pose}"), &demo.dir);
                     demo.step += 1;
                 } else {
-                    let at = |t: f32| armas::motion(g, 9.0, true, Some(t));
+                    let at = |t: f32| armas::motion(g, 9.0, true, Some(t), 6);
                     // Cadera, apuntando, cerrojo atrás y tres momentos de la recarga
-                    let m = [Default::default(), Default::default(), armas::motion(g, armas::eject_delay(g).unwrap_or(9.0), false, None), at(0.27), at(0.52), at(0.80)][pose];
+                    let m = [Default::default(), Default::default(), armas::motion(g, armas::eject_delay(g).unwrap_or(9.0), false, None, 0), at(0.27), at(0.52), at(0.80)][pose];
                     // Con DEIA_RECARGA, seis momentos de la recarga
                     let m = if std::env::var_os("DEIA_RECARGA").is_some() { at(0.10 + 0.15 * pose as f32) } else { m };
                     self.demo_gun = Some((g, (pose == 1 && std::env::var_os("DEIA_RECARGA").is_none()) as u8 as f32, m));
@@ -4841,12 +4856,11 @@ mod tests {
     #[test]
     fn el_soldado_saluda_recarga_y_apunta() {
         // Empieza y acaba firmes, y a mitad tiene la mano en la visera
-        assert_eq!([0.0, 0.18, 0.40, 1.20, 1.55, 9.0].map(|t| kit_pose(0, t).2), [0.0, 0.45, 1.0, 1.0, 0.45, 0.0]);
-        for act in 1..4 {
-            let end = KIT_ACT[act as usize];
-            assert!(matches!(kit_pose(act, 0.5), (Some(_), aim, _) if aim == 0.0));
-            assert_eq!(kit_pose(act, end - 0.8), (None, 1.0, 0.0));
-            assert_eq!(kit_pose(act, end + 1.0), (None, 0.0, 0.0));
+        assert_eq!([0.0, 0.18, 0.40, 1.20, 1.55, 9.0].map(|t| kit_pose(0, SALUTE_T, t).2), [0.0, 0.45, 1.0, 1.0, 0.45, 0.0]);
+        for (act, end) in [(1, 3.9), (2, 4.2), (3, 3.6)] {
+            assert!(matches!(kit_pose(act, end, 0.5), (Some(_), aim, _) if aim == 0.0));
+            assert_eq!(kit_pose(act, end, end - 0.8), (None, 1.0, 0.0));
+            assert_eq!(kit_pose(act, end, end + 1.0), (None, 0.0, 0.0));
         }
     }
 }

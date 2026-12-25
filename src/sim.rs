@@ -238,6 +238,28 @@ pub fn gun(id: u8) -> &'static GunDef {
     &GUNS[(id as usize).min(GUNS.len() - 1)]
 }
 
+/// Recarga de una en una: lo que se tarda en empezar y en acabar.
+pub const LOAD_IN: f32 = 0.35;
+pub const LOAD_OUT: f32 = 0.50;
+
+/// Segundos por cartucho en las armas que se cargan de uno en uno.
+pub fn one_by_one(d: &GunDef) -> Option<f32> {
+    match d.kind {
+        GunKind::Shotgun => Some(0.50),
+        _ if d.name == "Nagant M1895" => Some(0.36),
+        _ => None,
+    }
+}
+
+/// Lo que se tarda en recargar `n` cartuchos (o el cargador entero, `empty` si no quedaba nada).
+pub fn reload_secs(d: &GunDef, n: u32, empty: bool) -> f32 {
+    match one_by_one(d) {
+        Some(each) => LOAD_IN + each * n as f32 + LOAD_OUT,
+        None if empty => d.reload_empty,
+        None => d.reload,
+    }
+}
+
 /// Sitio de cada tipo de arma en el equipo: 0 corta, 1 larga, 2 pistola.
 pub fn slot_of(kind: GunKind) -> usize {
     match kind {
@@ -614,6 +636,13 @@ impl PState {
         }
         s
     }
+    fn hands(&self) -> f32 {
+        if self.perk == perk::QUICK_HANDS { 0.7 } else { 1.0 }
+    }
+    /// Cartuchos que se van a meter en la recarga en curso, si es de uno en uno.
+    pub fn rounds(&self) -> u32 {
+        one_by_one(self.gun()).map_or(0, |each| ((self.reload_total / self.hands() - LOAD_IN - LOAD_OUT) / each).round().max(0.0) as u32)
+    }
     /// Avance de la recarga (0..1), si se está recargando.
     pub fn reloading(&self) -> Option<f32> {
         (self.reload_t > 0.0).then(|| 1.0 - self.reload_t / self.reload_total)
@@ -837,10 +866,24 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
 
     // Recarga en curso
     if p.reload_t > 0.0 {
+        let def = p.gun();
+        let before = p.reload_total - p.reload_t;
         p.reload_t -= dt;
-        if p.reload_t <= 0.0 {
+        if let Some(each) = one_by_one(def) {
+            // Cada cartucho cuenta en cuanto entra; con uno dentro ya se puede disparar
+            let k = p.hands();
+            let inside = |t: f32| ((t / k - LOAD_IN) / each + 0.35).floor().max(0.0) as u32;
+            let n = p.rounds();
+            let more = inside(before + dt).min(n) - inside(before).min(n);
+            let a = &mut p.ammo[p.slot as usize];
+            let more = more.min(def.mag - a.mag.min(def.mag)).min(a.reserve);
+            a.mag += more;
+            a.reserve -= more;
+            if a.mag > 0 && cmd.has(btn::FIRE_PRESSED) || p.reload_t <= 0.0 {
+                p.reload_t = 0.0;
+            }
+        } else if p.reload_t <= 0.0 {
             p.reload_t = 0.0;
-            let def = p.gun();
             let a = &mut p.ammo[p.slot as usize];
             let take = (def.mag - a.mag).min(a.reserve);
             a.mag += take;
@@ -856,7 +899,7 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
         && ammo.mag < def.mag
         && (cmd.has(btn::RELOAD) || (ammo.mag == 0 && p.cooldown <= 0.0))
     {
-        p.reload_total = if ammo.mag == 0 { def.reload_empty } else { def.reload } * if p.perk == perk::QUICK_HANDS { 0.7 } else { 1.0 };
+        p.reload_total = reload_secs(def, (def.mag - ammo.mag).min(ammo.reserve), ammo.mag == 0) * p.hands();
         p.reload_t = p.reload_total;
         out.reload = true;
         return out;
@@ -1052,6 +1095,43 @@ mod tests {
                 GunKind::Shotgun | GunKind::Rocket | GunKind::Melee => {}
             }
         }
+    }
+
+    #[test]
+    fn la_escopeta_se_carga_cartucho_a_cartucho() {
+        let w = World::village();
+        let id = |n: &str| GUNS.iter().position(|g| g.name == n).unwrap() as u8;
+        let mut rng = Rng::new(3);
+        let spawn = || PState::equip(w.allied_spawns[0], 0.0, ALLIES, nation::US, &Loadout { class: 1, perk: 0, guns: [id("Winchester M1897"), 255, 255] });
+        let press = |buttons: u16| Cmd { buttons, ..Default::default() };
+        // Tiempo hasta acabar de recargar con `mag` cartuchos dentro
+        let mut time = |mag: u32| {
+            let mut p = spawn();
+            p.ammo[0].mag = mag;
+            let total = p.ammo[0].mag + p.ammo[0].reserve;
+            let mut last = mag;
+            step(&w, &mut p, &press(btn::RELOAD), &mut rng);
+            let mut t = 0;
+            while p.reload_t > 0.0 {
+                step(&w, &mut p, &press(0), &mut rng);
+                assert!(p.ammo[0].mag <= last + 1 && p.ammo[0].mag + p.ammo[0].reserve == total);
+                last = p.ammo[0].mag;
+                t += 1;
+            }
+            assert_eq!(p.ammo[0].mag, 6);
+            t as f32 * DT
+        };
+        let (one, three, six) = (time(5), time(3), time(0));
+        assert!(one < 1.5 && (three - one - 1.0).abs() < 0.05 && six > 3.5, "{one} {three} {six}");
+        // A medio cargar, un disparo la interrumpe y sale con lo que haya
+        let mut p = spawn();
+        p.ammo[0].mag = 0;
+        for _ in 0..(1.3 / DT) as u32 {
+            step(&w, &mut p, &press(btn::RELOAD), &mut rng);
+        }
+        let had = p.ammo[0].mag;
+        let out = step(&w, &mut p, &press(btn::FIRE | btn::FIRE_PRESSED), &mut rng);
+        assert!((1..6).contains(&had) && out.shot.is_some() && p.reload_t <= 0.0 && p.ammo[0].mag == had - 1, "{had}");
     }
 
     #[test]

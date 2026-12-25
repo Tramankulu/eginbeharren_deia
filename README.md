@@ -251,7 +251,7 @@ Son las de serie; se cambian en *Ajustes → Teclas*.
 |---|---|
 | WASD | Moverse |
 | Ratón | Mirar · clic izquierdo dispara · clic derecho apunta con la mira |
-| R | Recargar |
+| R | Recargar (la escopeta y el Nagant, cartucho a cartucho: disparar la interrumpe) |
 | 1 / 2 / 3 | Arma corta / larga / pistola |
 | Q o rueda | Rotar entre las tres |
 | G | Granada |
