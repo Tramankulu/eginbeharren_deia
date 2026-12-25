@@ -59,3 +59,15 @@ fn traducciones() {
     assert_eq!(lang::tr("Salir"), "Salir");
     lang::set("eu");
 }
+
+/// Lo que se escribe en la pantalla de ajustes está en la tabla.
+#[test]
+fn los_ajustes_estan_traducidos() {
+    let keys: std::collections::HashSet<_> = lang::rows().iter().map(|r| r[0]).collect();
+    let code = include_str!("../src/ajustes.rs").split("#[cfg(test)]").next().unwrap();
+    let texts = code.lines().filter(|l| !l.trim_start().starts_with("//")).flat_map(|l| l.split('"').skip(1).step_by(2));
+    for t in texts.filter(|t| t.chars().next().is_some_and(char::is_uppercase) && !t.starts_with("F11")) {
+        let t = if t.contains("{}") { t.trim() } else { t };
+        assert!(keys.contains(t), "sin traducir: {t}");
+    }
+}

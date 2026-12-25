@@ -6,6 +6,7 @@
 
 mod arte;
 mod render;
+mod ajustes;
 mod teclas;
 
 use deia::client::{resolve, FrameInput, LanScanner, LocalFx, NetClient, Status};
@@ -35,8 +36,6 @@ use std::sync::Arc;
 const CREAM: Color = Color::new(0.95, 0.9, 0.78, 1.0);
 const DIM: Color = Color::new(0.85, 0.82, 0.72, 0.85);
 const GOLD: Color = Color::new(1.0, 0.82, 0.45, 1.0);
-const ALLIED_C: Color = Color::new(0.55, 0.78, 0.45, 1.0);
-const AXIS_C: Color = Color::new(0.95, 0.45, 0.4, 1.0);
 
 /// Lo que dura en pantalla el aspa de «le he dado»
 const HIT_TIME: f32 = 0.45;
@@ -105,6 +104,7 @@ fn window_conf() -> Conf {
         window_height: 720,
         window_resizable: true,
         sample_count: 4,
+        fullscreen: std::env::var_os("DEIA_CAPTURA").is_none() && Settings::load().fullscreen,
         ..Default::default()
     }
 }
@@ -114,11 +114,7 @@ fn tv(v: V3) -> Vec3 {
 }
 
 fn team_color(t: u8) -> Color {
-    if t == 0 {
-        ALLIED_C
-    } else {
-        AXIS_C
-    }
+    ajustes::team_colors()[(t != 0) as usize]
 }
 
 fn with_alpha(c: Color, a: f32) -> Color {
@@ -264,6 +260,11 @@ impl Sounds {
             volume,
         }
     }
+    /// Para oír cómo queda el volumen.
+    fn test(&self) {
+        self.play(&self.guns[0][0], 0.6);
+    }
+
     fn part(&self, p: Pieza, v: f32) {
         self.play(&self.parts[p as usize], v);
     }
@@ -541,6 +542,8 @@ struct Renderer {
     /// Escalón de `render::QUALITY` y media del tiempo por cuadro
     quality: usize,
     pace: f32,
+    /// Escalón elegido en los ajustes; sin él, se adapta solo
+    pub fixed: Option<usize>,
     ink: Material,
     pub ink_on: bool,
     grab: Option<(Texture2D, u32, u32)>,
@@ -575,6 +578,7 @@ impl Renderer {
             scene: None,
             quality: 0,
             pace: 0.016,
+            fixed: None,
             ink: screen_material(shader::INK_FRAGMENT, "Ink"),
             ink_on: true,
             grab: None,
@@ -631,7 +635,11 @@ impl Renderer {
     fn begin(&mut self, cam: &Cam, time: f32) {
         // Si va a menos de 40 imágenes por segundo de forma sostenida, se baja la calidad
         self.pace = lerp(self.pace, get_frame_time().min(0.2), 0.02);
-        if self.pace > 0.025 && self.quality + 1 < render::QUALITY.len() && std::env::var_os("DEIA_CAPTURA").is_none() {
+        if let Some(q) = self.fixed.filter(|q| *q != self.quality) {
+            self.quality = q;
+            self.scene = None;
+        }
+        if self.fixed.is_none() && self.pace > 0.025 && self.quality + 1 < render::QUALITY.len() && std::env::var_os("DEIA_CAPTURA").is_none() {
             self.quality += 1;
             self.pace = 0.012;
             self.scene = None;
@@ -917,13 +925,14 @@ fn with_font<R>(k: FontKind, text: &str, f: impl FnOnce(Option<&Font>) -> R) -> 
 }
 
 fn text_wk(k: FontKind, s: &str, size: f32) -> f32 {
-    let s = lang::tr(s);
+    let (s, size) = (lang::tr(s), size * if matches!(k, FontKind::Ui) { ajustes::letter() } else { 1.0 });
     with_font(k, &s, |f| measure_text(&s, f, size as u16, 1.0).width)
 }
 
 fn txt_k(k: FontKind, s: &str, x: f32, y: f32, size: f32, col: Color) {
     let s = lang::tr(s);
     let s = s.as_str();
+    let size = size * if matches!(k, FontKind::Ui) { ajustes::letter() } else { 1.0 };
     with_font(k, s, |font| {
         let params = |c: Color| TextParams { font, font_size: size as u16, color: c, ..Default::default() };
         draw_text_ex(s, x + 1.5, y + 1.5, params(Color::new(0.0, 0.0, 0.0, 0.5 * col.a)));
@@ -1085,7 +1094,6 @@ enum Screen {
     Join,
     Host,
     Options,
-    Keys,
     Training,
     /// Buscando por internet la partida de un código
     Calling,
@@ -1107,6 +1115,16 @@ struct App {
     keys: Keys,
     /// Acción que espera su nueva tecla
     binding: Option<Action>,
+    /// Qué otra acción ha cambiado de tecla al elegir una repetida
+    key_note: String,
+    /// Pestaña de los ajustes, y si están abiertos en plena partida
+    options_tab: u8,
+    options: bool,
+    /// Fotos de los mapas, de tres en tres
+    map_photos: Texture2D,
+    /// Apuntar y correr, cuando se activan con una pulsación
+    aim_on: bool,
+    sprint_on: bool,
     /// Entrenamiento: ejército cuyas armas enseña el menú
     /// Ejército que se está viendo en el equipamiento
     kit_nation: u8,
@@ -1226,12 +1244,19 @@ impl App {
     fn new(settings: Settings, sounds: Sounds) -> App {
         let world = World::load_map(demo_map());
         let r = Renderer::new(&world);
-        App {
+        let photos = image::load_from_memory(include_bytes!("../assets/mapas.jpg")).expect("fotos de los mapas dañadas").to_rgba8();
+        let mut app = App {
             updater: if std::env::var_os("DEIA_CAPTURA").is_some() { None } else { Some(deia::update::Updater::start()) },
             update_seen: false,
             update_later: false,
             keys: Keys::new(&settings.keys),
             binding: None,
+            key_note: String::new(),
+            options_tab: 0,
+            options: false,
+            map_photos: Texture2D::from_rgba8(photos.width() as u16, photos.height() as u16, &photos),
+            aim_on: false,
+            sprint_on: false,
             kit_nation: nation::US,
             kit_step: 0,
             kit_act: 0,
@@ -1305,7 +1330,10 @@ impl App {
             loading: false,
             demo_seen: 0,
             stair: (0.0, 0.0),
-        }
+        };
+        app.map_photos.set_filter(FilterMode::Linear);
+        app.apply_settings();
+        app
     }
 
     /// Mapa que se juega en la partida, si no es el que está puesto.
@@ -1352,6 +1380,7 @@ impl App {
     fn reset_game_state(&mut self) {
         self.last_mouse = None;
         self.stance = 0;
+        (self.aim_on, self.sprint_on, self.options) = (false, false, false);
         self.pause = false;
         self.team_menu = false;
         self.chat = None;
@@ -1438,6 +1467,8 @@ impl App {
 
     /// Abre una partida en este equipo; con un modo, es un entrenamiento a solas.
     fn start_host(&mut self, training: Option<Mode>) {
+        self.settings.last_play = training.map_or("partida".into(), |m| format!("entreno:{}", m.short()));
+        self.settings.save();
         if training.is_some() {
             self.close_host();
         }
@@ -1579,7 +1610,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let size = (screen_width() / 14.0).min(78.0);
         title_c("Eginbeharraren deia", cx, 112.0, size, Color::new(1.0, 0.98, 0.92, 1.0));
         // El panel de ajustes llega hasta aquí arriba
-        if !matches!(self.screen, Screen::Options | Screen::Keys) {
+        if !matches!(self.screen, Screen::Options) {
             txt_c("Multijugador · 1944", cx, 150.0, 24.0, Color::new(1.0, 0.97, 0.9, 0.95));
         }
     }
@@ -1592,10 +1623,18 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             return;
         }
         let w = 360.0;
-        let mut y = 204.0;
+        if button(Rect::new(cx - w / 2.0, 178.0, w, 54.0), "Jugar ya") {
+            return self.play_again();
+        }
+        let last = self.last_play();
+        let size = fit(FontKind::Ui, &last, 18.0, w + 120.0);
+        let wide = text_w(&last, size) + 24.0;
+        round_rect(Rect::new(cx - wide / 2.0, 238.0, wide, 25.0), 8.0, Color::new(0.04, 0.08, 0.08, 0.7));
+        txt_c(&last, cx, 256.0, size, CREAM);
+        let mut y = 272.0;
         let mut b = |label: &str| {
-            let r = Rect::new(cx - w / 2.0, y, w, 52.0);
-            y += 66.0;
+            let r = Rect::new(cx - w / 2.0, y, w, 50.0);
+            y += 60.0;
             button(r, label)
         };
         let join = b("Unirse a una partida");
@@ -1603,9 +1642,9 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let training = b("Entrenamiento");
         let opts = b("Ajustes");
         let quit = b("Salir");
-        txt_c(&format!("Jugador: {}", self.settings.name), cx, y + 30.0, 22.0, DIM);
+        txt_c(&format!("Jugador: {}", self.settings.name), cx, y + 20.0, 20.0, DIM);
         txt_r(&format!("v{}", deia::update::VERSION), screen_width() - 14.0, screen_height() - 14.0, 16.0, DIM);
-        self.update_notice(cx, y + 62.0);
+        self.update_notice(cx, y + 50.0);
         if join {
             self.scanner = Some(LanScanner::new());
             self.focus = 0;
@@ -1624,6 +1663,52 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
         if quit {
             std::process::exit(0);
+        }
+    }
+
+    /// Lo último que se jugó, para el botón «Jugar ya».
+    fn last_play(&self) -> String {
+        let map = lang::tr(deia::world::MAPS.get(self.settings.host_map as usize).copied().unwrap_or("Todos, por turnos"));
+        let modes = |m: &str| m.split(',').filter_map(Mode::parse).map(|m| lang::tr(m.name())).collect::<Vec<_>>().join(", ");
+        match self.settings.last_play.split_once(':') {
+            _ if self.host.is_some() => lang::tr("Tu partida abierta"),
+            Some(("entreno", m)) => format!("{} · {} · {map}", lang::tr("Entrenamiento"), modes(m)),
+            Some(("unir", code)) => format!("{} · {code}", lang::tr("Unirse a una partida")),
+            _ => format!("{} · {map}", modes(&self.settings.host_modes.join(","))),
+        }
+    }
+
+    fn play_again(&mut self) {
+        let last = self.settings.last_play.clone();
+        match last.split_once(':') {
+            // Con la partida abierta puede haber amigos dentro: no se cierra
+            _ if self.host.is_some() => self.start_host(None),
+            Some(("entreno", m)) => self.start_host(Some(Mode::parse(m).unwrap_or(Mode::Tdm))),
+            Some(("unir", code)) => self.join(code),
+            _ => self.start_host(None),
+        }
+    }
+
+    /// Entra en la partida de un código o de una dirección.
+    fn join(&mut self, text: &str) {
+        self.settings.name = clean_name(&self.settings.name, 20);
+        let code = deia::tunel::parse_code(text);
+        // Con puntos, una dirección; si no, un código mal copiado
+        let addr = resolve(text).filter(|_| code.is_none() && text.contains(['.', ':']));
+        if code.is_none() && addr.is_none() {
+            self.screen = Screen::Error("Ese código no es válido: son tres palabras y un número, como mendi-itsaso-haize-42.".into());
+            return;
+        }
+        self.settings.last_address = code.clone().unwrap_or(text.to_string());
+        self.settings.last_play = format!("unir:{}", self.settings.last_address);
+        self.settings.save();
+        self.scanner = None;
+        if let Some(a) = addr {
+            self.connect_to(a);
+        } else if let Some(code) = code {
+            self.close_host();
+            self.tunnel = Some(Tunnel::join(code));
+            self.screen = Screen::Calling;
         }
     }
 
@@ -1745,21 +1830,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let back = small_button(Rect::new(x + w - 120.0, 580.0, 120.0, 40.0), "Volver") || is_key_pressed(KeyCode::Escape);
         if go {
             let text = self.settings.last_address.trim().to_string();
-            if let Some(code) = deia::tunel::parse_code(&text) {
-                self.settings.name = clean_name(&self.settings.name, 20);
-                self.settings.last_address = code.clone();
-                self.settings.save();
-                self.scanner = None;
-                self.close_host();
-                self.tunnel = Some(Tunnel::join(code));
-                self.screen = Screen::Calling;
-                return;
-            }
-            // Con puntos, una dirección; si no, un código mal copiado
-            match resolve(&text).filter(|_| text.contains(['.', ':'])) {
-                Some(a) => chosen = Some(a),
-                None => self.screen = Screen::Error("Ese código no es válido: son tres palabras y un número, como mendi-itsaso-haize-42.".into()),
-            }
+            return self.join(&text);
         }
         if let Some(a) = chosen {
             self.settings.name = clean_name(&self.settings.name, 20);
@@ -1782,7 +1853,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let col = (w - 40.0) / 2.0;
         let x = cx - w / 2.0;
         let x2 = x + col + 40.0;
-        panel(Rect::new(x - 20.0, 172.0, w + 40.0, 466.0), 0.8);
+        panel(Rect::new(x - 20.0, 172.0, w + 40.0, 530.0), 0.8);
         text_field(Rect::new(x, 208.0, col, 38.0), "Nombre de la partida", &mut self.settings.host_name, 3, &mut self.focus, 32, any_char);
         // El código para los amigos, antes incluso de empezar
         txt("Código para tus amigos", x2, 202.0, 18.0, DIM);
@@ -1805,31 +1876,35 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 }
             }
         }
-        let d = stepper(x, 256.0, col, "Jugadores máximos", &self.settings.host_max.to_string());
+        let d = stepper(x, 262.0, col, "Jugadores máximos", &self.settings.host_max.to_string());
         self.settings.host_max = (self.settings.host_max as i32 + d).clamp(2, MAX_PLAYERS as i32) as u8;
         let bots = if self.settings.host_bots == 0 { "Sin bots".to_string() } else { format!("Hasta {}", self.settings.host_bots) };
-        let d = stepper(x, 296.0, col, "Bots", &bots);
+        let d = stepper(x, 302.0, col, "Bots", &bots);
         self.settings.host_bots = (self.settings.host_bots as i32 + d).clamp(0, MAX_PLAYERS as i32 - 1) as u8;
         let levels = ["Novatos", "Regulares", "Veteranos", "Élite"];
-        let d = stepper(x2, 256.0, col, "Nivel de los bots", levels[self.settings.host_bot_skill.min(3) as usize]);
+        let d = stepper(x, 342.0, col, "Nivel de los bots", levels[self.settings.host_bot_skill.min(3) as usize]);
         self.settings.host_bot_skill = (self.settings.host_bot_skill as i32 + d).clamp(0, 3) as u8;
-        self.nation_stepper(x2, 296.0, col);
-        self.map_stepper(x, 336.0, col, true);
+        self.nation_stepper(x, 382.0, col);
+        self.map_picker(Rect::new(x2, 262.0, col, 154.0), Rect::new(x, 428.0, w, 46.0), true);
 
         let line = |s: &str, y: f32, size: f32, c: Color| txt(s, x, y, fit(FontKind::Ui, s, size, w), c);
-        line("Modos (se juegan en rotación, en este orden):", 396.0, 22.0, CREAM);
+        line("Modos (se juegan en rotación, en este orden):", 500.0, 20.0, CREAM);
         let mode_w = (w - 24.0) / 3.0;
         for (k, m) in Mode::ALL.iter().enumerate() {
-            let on = self.settings.host_modes.iter().any(|s| s == m.short());
-            let r = Rect::new(x + (k % 3) as f32 * (mode_w + 12.0), 408.0 + (k / 3) as f32 * 42.0, mode_w, 36.0);
-            let label = format!("{} {}", if on { "[x]" } else { "[ ]" }, lang::tr(m.name()));
-            if small_button(r, &label) {
-                if on {
-                    if self.settings.host_modes.len() > 1 {
-                        self.settings.host_modes.retain(|s| s != m.short());
-                    }
-                } else {
+            let on = self.settings.host_modes.iter().position(|s| s == m.short());
+            let r = Rect::new(x + (k % 3) as f32 * (mode_w + 12.0), 510.0 + (k / 3) as f32 * 36.0, mode_w, 30.0);
+            let over = r.contains(mouse_position().into());
+            round_rect(r, 6.0, Color::new(0.03, 0.07, 0.07, if over { 0.9 } else { 0.55 }));
+            ajustes::tick(Rect::new(r.x + 3.0, r.y + 3.0, 24.0, 24.0), on.is_some());
+            txt(m.name(), r.x + 36.0, r.y + 21.0, fit(FontKind::Ui, m.name(), 19.0, r.w - 64.0), CREAM);
+            if let Some(n) = on.filter(|_| self.settings.host_modes.len() > 1) {
+                txt_r(&(n + 1).to_string(), r.x + r.w - 10.0, r.y + 21.0, 18.0, GOLD);
+            }
+            if over && is_mouse_button_pressed(MouseButton::Left) {
+                if on.is_none() {
                     self.settings.host_modes.push(m.short().to_string());
+                } else if self.settings.host_modes.len() > 1 {
+                    self.settings.host_modes.retain(|s| s != m.short());
                 }
             }
         }
@@ -1845,13 +1920,13 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                     TunnelState::Waiting => "Preparando el código para jugar por internet…".to_string(),
                     TunnelState::Failed => "Sin conexión a internet: solo se puede entrar desde tu red local.".to_string(),
                 };
-                line(&s, 514.0, 18.0, GOLD);
+                line(&s, 600.0, 17.0, GOLD);
             }
-            _ => line("Al generar el código se abre la partida: tus amigos ya pueden entrar y jugar, aunque tú no hayas entrado.", 514.0, 18.0, DIM),
+            _ => line("Al generar el código se abre la partida: tus amigos ya pueden entrar y jugar, aunque tú no hayas entrado.", 600.0, 17.0, DIM),
         }
-        line("En la misma red local te verán automáticamente en «Unirse a una partida».", 536.0, 18.0, DIM);
-        let go = button(Rect::new(x, 566.0, 300.0, 52.0), if self.host.is_some() { "Entrar en la partida" } else { "Crear y entrar" });
-        let back = button(Rect::new(x + w - 200.0, 566.0, 200.0, 52.0), "Volver") || is_key_pressed(KeyCode::Escape);
+        line("En la misma red local te verán automáticamente en «Unirse a una partida».", 621.0, 17.0, DIM);
+        let go = button(Rect::new(x, 636.0, 300.0, 50.0), if self.host.is_some() { "Entrar en la partida" } else { "Crear y entrar" });
+        let back = button(Rect::new(x + w - 200.0, 636.0, 200.0, 50.0), "Volver") || is_key_pressed(KeyCode::Escape);
         if go {
             self.settings.save();
             self.start_host(None);
@@ -1861,14 +1936,38 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
     }
 
-    /// Elegir mapa; con `all`, también todos por turnos.
-    fn map_stepper(&mut self, x: f32, y: f32, w: f32, all: bool) {
-        let n = deia::world::MAPS.len() as i32;
-        let cur = (self.settings.host_map as i32).min(if all { n } else { n - 1 });
-        let d = stepper(x, y, w, "Mapa", deia::world::MAPS.get(cur as usize).copied().unwrap_or("Todos, por turnos"));
-        if d != 0 {
-            self.settings.host_map = (cur + d).rem_euclid(n + all as i32) as u8;
+    /// Foto del mapa `k` (el siguiente al último, todos), recortada a `r`.
+    fn map_photo(&self, r: Rect, k: usize) {
+        let (tw, th) = (self.map_photos.width(), self.map_photos.height());
+        let cell = if k < deia::world::MAPS.len() { Rect::new((k % 3) as f32 * tw / 3.0, (k / 3) as f32 * th / 3.0, tw / 3.0, th / 3.0) } else { Rect::new(0.0, 0.0, tw, th) };
+        let h = (cell.w * r.h / r.w).min(cell.h);
+        let source = Some(Rect::new(cell.x, cell.y + (cell.h - h) / 2.0, cell.w, h));
+        draw_texture_ex(&self.map_photos, r.x, r.y, WHITE, DrawTextureParams { dest_size: Some(vec2(r.w, r.h)), source, ..Default::default() });
+    }
+
+    /// Elegir mapa: la foto grande en `big` y todas en la tira `strip`; con `all`, también todos por turnos.
+    fn map_picker(&mut self, big: Rect, strip: Rect, all: bool) {
+        let n = deia::world::MAPS.len() + all as usize;
+        let cur = (self.settings.host_map as usize).min(n - 1);
+        let mouse: Vec2 = mouse_position().into();
+        let mut shown = cur;
+        let w = (strip.w + 6.0) / n as f32 - 6.0;
+        for k in 0..n {
+            let r = Rect::new(strip.x + k as f32 * (w + 6.0), strip.y, w, strip.h);
+            let hover = r.contains(mouse);
+            draw_rectangle(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0, if k == cur { GOLD } else { with_alpha(CREAM, if hover { 0.7 } else { 0.0 }) });
+            self.map_photo(r, k);
+            if hover {
+                shown = k;
+                if is_mouse_button_pressed(MouseButton::Left) {
+                    self.settings.host_map = k as u8;
+                }
+            }
         }
+        self.map_photo(big, shown);
+        draw_rectangle(big.x, big.y + big.h - 34.0, big.w, 34.0, Color::new(0.04, 0.08, 0.08, 0.78));
+        let name = deia::world::MAPS.get(shown).copied().unwrap_or("Todos, por turnos");
+        txt_c(name, big.x + big.w / 2.0, big.y + big.h - 10.0, fit(FontKind::Ui, name, 22.0, big.w - 20.0), CREAM);
     }
 
     fn nation_stepper(&mut self, x: f32, y: f32, w: f32) {
@@ -1882,111 +1981,32 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         self.menu_background();
         self.title();
         let cx = screen_width() / 2.0;
-        let x = cx - 330.0;
-        panel(Rect::new(x - 20.0, 180.0, 700.0, 440.0), 0.8);
-        title_c("Entrenamiento", cx, 224.0, 32.0, CREAM);
-        for (k, l) in ["No puedes morir y la munición no se acaba. Los bots son novatos.", "Puedes llevar cualquier arma de cualquier ejército."].iter().enumerate() {
-            txt_c(l, cx, 258.0 + k as f32 * 24.0, fit(FontKind::Ui, l, 19.0, 660.0), DIM);
+        let x = cx - 440.0;
+        panel(Rect::new(x - 20.0, 172.0, 920.0, 500.0), 0.8);
+        title_c("Entrenamiento", cx, 212.0, 32.0, CREAM);
+        let help = ["No puedes morir y la munición no se acaba. Los bots son novatos.", "Puedes llevar cualquier arma de cualquier ejército."];
+        let size = help.iter().map(|l| fit(FontKind::Ui, l, 18.0, 440.0)).fold(18.0, f32::min);
+        for (k, l) in help.iter().enumerate() {
+            txt(l, x, 256.0 + k as f32 * 26.0, size, DIM);
         }
-        self.nation_stepper(x, 296.0, 660.0);
-        self.map_stepper(x, 336.0, 660.0, false);
-        txt_c("Elige un modo para empezar:", cx, 398.0, 22.0, CREAM);
+        self.nation_stepper(x, 320.0, 420.0);
+        self.map_picker(Rect::new(x + 460.0, 236.0, 420.0, 154.0), Rect::new(x, 406.0, 880.0, 50.0), false);
+        txt_c("Elige un modo para empezar:", cx, 490.0, 22.0, CREAM);
         for (k, m) in Mode::ALL.iter().enumerate() {
-            if button(Rect::new(x + (k % 2) as f32 * 335.0, 410.0 + (k / 2) as f32 * 50.0, 325.0, 42.0), m.name()) {
+            if button(Rect::new(x + (k % 3) as f32 * 297.0, 504.0 + (k / 3) as f32 * 52.0, 286.0, 44.0), m.name()) {
                 self.settings.save();
                 self.start_host(Some(*m));
             }
         }
-        if small_button(Rect::new(cx - 80.0, 570.0, 160.0, 38.0), "Volver") || is_key_pressed(KeyCode::Escape) {
+        if small_button(Rect::new(cx - 80.0, 616.0, 160.0, 40.0), "Volver") || is_key_pressed(KeyCode::Escape) {
             self.screen = Screen::Main;
-        }
-    }
-
-    fn screen_keys(&mut self) {
-        self.menu_background();
-        self.title();
-        let cx = screen_width() / 2.0;
-        let x = cx - 470.0;
-        panel(Rect::new(x - 20.0, 130.0, 980.0, 570.0), 0.8);
-        let help = "Pulsa una acción y después la tecla o el botón del ratón que quieras. Esc: cancelar";
-        txt_c(help, cx, 162.0, fit(FontKind::Ui, help, 18.0, 930.0), CREAM);
-        // La pulsación que asigna la tecla no cuenta además como clic en un botón
-        let waiting = self.binding;
-        let escape = is_key_pressed(KeyCode::Escape);
-        if let Some(a) = waiting {
-            if escape {
-                self.binding = None;
-            } else if let Some(i) = teclas::just_pressed() {
-                self.keys.set(a, i);
-                self.binding = None;
-            }
-        }
-        for (k, a) in ACTIONS.iter().enumerate() {
-            let (px, py) = (x + (k / 12) as f32 * 490.0, 178.0 + (k % 12) as f32 * 37.0);
-            txt(a.2, px, py + 22.0, fit(FontKind::Ui, a.2, 20.0, 260.0), DIM);
-            let label = if self.binding == Some(a.0) { "Pulsa una tecla…" } else { self.keys.label(a.0) };
-            if small_button(Rect::new(px + 270.0, py, 180.0, 32.0), label) && waiting.is_none() {
-                self.binding = Some(a.0);
-            }
-        }
-        let reset = small_button(Rect::new(x + 290.0, 640.0, 260.0, 42.0), "Teclas de serie") && waiting.is_none();
-        if reset {
-            self.keys = Keys::new(&[]);
-        }
-        if (small_button(Rect::new(x, 640.0, 260.0, 42.0), "Guardar y volver") || escape) && waiting.is_none() {
-            self.settings.keys = self.keys.save();
-            self.settings.save();
-            self.screen = Screen::Options;
         }
     }
 
     fn screen_options(&mut self) {
         self.menu_background();
         self.title();
-        let cx = screen_width() / 2.0;
-        let x = cx - 260.0;
-        panel(Rect::new(x - 20.0, 130.0, 560.0, 550.0), 0.8);
-        let lang_label = if lang::current() == "en" { lang::tr("Idioma") } else { format!("{} · Language", lang::tr("Idioma")) };
-        txt(&lang_label, x, 174.0, fit(FontKind::Ui, &lang_label, 22.0, 284.0), DIM);
-        let lr = Rect::new(x + 294.0, 150.0, 226.0, 34.0);
-        let step = if small_button(lr, lang::display_name(&self.settings.lang)) {
-            1
-        } else if lr.contains(mouse_position().into()) && is_mouse_button_pressed(MouseButton::Right) {
-            -1
-        } else {
-            0
-        };
-        if step != 0 {
-            self.settings.lang = lang::cycle(&self.settings.lang, step).to_string();
-            lang::set(&self.settings.lang);
-        }
-        text_field(Rect::new(x, 220.0, 300.0, 40.0), "Tu nombre", &mut self.settings.name, 5, &mut self.focus, 20, any_char);
-        let s = &mut self.settings;
-        let d = stepper(x, 280.0, 520.0, "Sensibilidad del ratón", &format!("{:.1}", s.sensitivity));
-        s.sensitivity = (s.sensitivity + d as f32 * 0.2).clamp(0.2, 10.0);
-        let d = stepper(x, 330.0, 520.0, "Campo de visión", &format!("{:.0}°", s.fov));
-        s.fov = (s.fov + d as f32 * 5.0).clamp(60.0, 90.0);
-        let d = stepper(x, 380.0, 520.0, "Volumen de efectos", &format!("{:.0} %", s.volume * 100.0));
-        s.volume = (s.volume + d as f32 * 0.1).clamp(0.0, 1.0);
-        let d = stepper(x, 550.0, 520.0, "Música y ambiente", &format!("{:.0} %", s.music * 100.0));
-        s.music = (s.music + d as f32 * 0.1).clamp(0.0, 1.0);
-        txt("Invertir eje vertical", x, 454.0, fit(FontKind::Ui, "Invertir eje vertical", 22.0, 284.0), DIM);
-        if small_button(Rect::new(x + 294.0, 430.0, 226.0, 34.0), if s.invert { "Sí" } else { "No" }) {
-            s.invert = !s.invert;
-        }
-        txt("Contorno de tinta", x, 504.0, fit(FontKind::Ui, "Contorno de tinta", 22.0, 284.0), DIM);
-        if small_button(Rect::new(x + 294.0, 480.0, 226.0, 34.0), if s.paint { "Sí" } else { "No" }) {
-            s.paint = !s.paint;
-        }
-        self.r.ink_on = s.paint;
-        self.sounds.volume = self.settings.volume;
-        if button(Rect::new(x + 294.0, 600.0, 226.0, 52.0), "Teclas") {
-            self.settings.save();
-            self.screen = Screen::Keys;
-        }
-        if button(Rect::new(x, 600.0, 260.0, 52.0), "Guardar y volver") || is_key_pressed(KeyCode::Escape) {
-            self.settings.name = clean_name(&self.settings.name, 20);
-            self.settings.save();
+        if self.options_panel() {
             self.screen = Screen::Main;
         }
     }
@@ -2037,15 +2057,20 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let fov_k = snap
             .and_then(|_| self.client.as_ref()?.pred.as_ref().map(|p| p.gun().ads_fov / self.settings.fov))
             .unwrap_or(1.0);
-        let s = self.settings.sensitivity * 0.001 * lerp(1.0, fov_k, ads);
+        let alive = snap.is_some_and(|s| s.my_alive);
+        let s = self.settings.sensitivity * 0.001 * lerp(1.0, fov_k * self.settings.aim_sensitivity, ads);
         i.look_yaw = md.x * s;
         i.look_pitch = -md.y * s * if self.settings.invert { -1.0 } else { 1.0 };
         use Action::*;
         let k = &self.keys;
         i.fwd = k.down(Forward) as i32 as f32 - k.down(Back) as i32 as f32;
         i.strafe = k.down(Right) as i32 as f32 - k.down(Left) as i32 as f32;
-        if k.pressed(Crouch) {
-            self.stance = (self.stance != 1) as u8;
+        if self.settings.crouch_press {
+            if k.pressed(Crouch) {
+                self.stance = (self.stance != 1) as u8;
+            }
+        } else if self.stance != 2 || k.pressed(Crouch) {
+            self.stance = k.down(Crouch) as u8;
         }
         if k.pressed(Prone) {
             self.stance = if self.stance == 2 { 0 } else { 2 };
@@ -2054,14 +2079,19 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         if i.jump {
             self.stance = 0;
         }
-        i.sprint = k.down(Sprint);
+        // También vale tenerla ya pulsada al echar a andar
+        let start = k.pressed(Sprint) || k.pressed(Forward) && k.down(Sprint);
+        self.sprint_on = i.fwd > 0.5 && if self.sprint_on { !k.pressed(Sprint) } else { start };
+        i.sprint = if self.settings.sprint_press { self.sprint_on } else { k.down(Sprint) };
         if i.sprint && i.fwd > 0.5 {
             self.stance = 0;
         }
         (i.crouch, i.prone) = (self.stance == 1, self.stance == 2);
         i.fire = k.down(Fire);
         i.fire_pressed = k.pressed(Fire);
-        i.ads = k.down(Aim);
+        // Correr baja el arma; quieto, esa tecla aguanta el pulso
+        self.aim_on = alive && !(i.sprint && i.fwd > 0.5) && (self.aim_on != k.pressed(Aim));
+        i.ads = if self.settings.aim_press { self.aim_on } else { k.down(Aim) };
         i.reload = k.pressed(Reload);
         i.grenade = k.pressed(Grenade);
         i.smoke = k.pressed(Smoke);
@@ -2117,7 +2147,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 self.pause = true;
                 self.grab(false);
             }
-        } else if is_key_pressed(KeyCode::Escape) {
+        } else if !self.options && is_key_pressed(KeyCode::Escape) {
             self.pause = false;
             self.team_menu = false;
             if self.loadout_menu {
@@ -2221,7 +2251,9 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         if self.loadout_menu {
             self.draw_loadout_menu();
         }
-        if self.pause {
+        if self.options {
+            self.options = !self.options_panel();
+        } else if self.pause {
             self.draw_pause();
         }
     }
@@ -3164,9 +3196,9 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             let Some(sp) = project(cam, head) else { continue };
             let dist = head.dist(cam.eye);
             if mate && dist < 80.0 {
-                txt_c(&p.name, sp.x, sp.y, 18.0, with_alpha(ALLIED_C, 0.9));
+                txt_c(&p.name, sp.x, sp.y, 18.0, with_alpha(team_color(0), 0.9));
             } else if !mate && (sp - vec2(cx, cy)).length() < 40.0 && self.world.los(cam.eye, head - V3::UP * 0.3) {
-                txt_c(&p.name, sp.x, sp.y, 18.0, AXIS_C);
+                txt_c(&p.name, sp.x, sp.y, 18.0, team_color(1));
             }
         }
         // Objetivos en pantalla: rombo con la distancia, como en la brújula
@@ -3207,12 +3239,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             // Retícula
             if p.ads < 0.4 && !p.sprinting && !p.busy {
                 let gap = 5.0 + p.spread() / (cam.fov.to_radians() * 0.5).tan() * sh * 0.5;
-                let len = 9.0;
-                let col = Color::new(1.0, 1.0, 1.0, 0.85 * (1.0 - p.ads * 2.0).max(0.0));
-                draw_line(cx - gap - len, cy, cx - gap, cy, 2.0, col);
-                draw_line(cx + gap, cy, cx + gap + len, cy, 2.0, col);
-                draw_line(cx, cy - gap - len, cx, cy - gap, 2.0, col);
-                draw_line(cx, cy + gap, cx, cy + gap + len, 2.0, col);
+                ajustes::draw_sight(vec2(cx, cy), gap, &self.settings, (1.0 - p.ads * 2.0).max(0.0));
             }
             let f = V3::from_yaw(c.view_yaw);
             let r = V3::right_of_yaw(c.view_yaw);
@@ -3334,7 +3361,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             };
             txt_c(&line, cx, sh * 0.72, 26.0, CREAM);
             if let Some(k) = &self.killed_by {
-                txt_c(&format!("Te ha abatido {k}"), cx, sh * 0.72 + 32.0, 22.0, AXIS_C);
+                txt_c(&format!("Te ha abatido {k}"), cx, sh * 0.72 + 32.0, 22.0, team_color(1));
             }
         }
 
@@ -3398,8 +3425,8 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         for (k, (text, tone_id, ttl)) in self.announces.iter().enumerate() {
             let a = (ttl / 0.6).min(1.0);
             let col = match *tone_id {
-                tone::ALLIES => ALLIED_C,
-                tone::AXIS => AXIS_C,
+                tone::ALLIES => team_color(0),
+                tone::AXIS => team_color(1),
                 tone::ALERT => GOLD,
                 99 => CREAM,
                 _ => DIM,
@@ -3479,8 +3506,8 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         if s.mode.teams() {
             let left = format!("Aliados {}", s.team_scores[0]);
             let right = format!("{} Eje", s.team_scores[1]);
-            txt_r(&left, cx - 50.0, 38.0, 30.0, ALLIED_C);
-            txt(&right, cx + 50.0, 38.0, 30.0, AXIS_C);
+            txt_r(&left, cx - 50.0, 38.0, 30.0, team_color(0));
+            txt(&right, cx + 50.0, 38.0, 30.0, team_color(1));
             let mid = if s.mode == Mode::Sd && s.bomb_state == bomb_state::PLANTED {
                 format!("{:.0}", s.bomb_timer.ceil())
             } else {
@@ -4027,10 +4054,8 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             self.pause = false;
             self.open_kit();
         }
-        let d = stepper(cx - 180.0, sh * 0.25 + 170.0, 360.0, "Sensibilidad", &format!("{:.1}", self.settings.sensitivity));
-        if d != 0 {
-            self.settings.sensitivity = (self.settings.sensitivity + d as f32 * 0.2).clamp(0.2, 10.0);
-            self.settings.save();
+        if button(Rect::new(cx - 180.0, sh * 0.25 + 160.0, 360.0, 48.0), "Ajustes") {
+            self.options = true;
         }
         let label = if hosting { "Cerrar la partida" } else { "Desconectar" };
         let quit = button(Rect::new(cx - 180.0, sh * 0.25 + 240.0, 360.0, 48.0), label);
@@ -4051,6 +4076,12 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
     fn frame(&mut self) {
         let dt = get_frame_time().min(0.1);
         self.clock += dt;
+        let f11 = teclas::Input::Key(KeyCode::F11);
+        if self.binding.is_none() && is_key_pressed(KeyCode::F11) && ACTIONS.iter().all(|a| self.keys.get(a.0) != f11) {
+            self.settings.fullscreen = !self.settings.fullscreen;
+            set_fullscreen(self.settings.fullscreen);
+            self.settings.save();
+        }
         // Música en los menús y ambiente de batalla en partida
         let which = if self.screen == Screen::Game { 2 } else { 1 };
         let vol = self.settings.music * if which == 1 { 0.6 } else { 0.5 };
@@ -4074,7 +4105,6 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             Screen::Join => self.screen_join(),
             Screen::Host => self.screen_host(),
             Screen::Options => self.screen_options(),
-            Screen::Keys => self.screen_keys(),
             Screen::Training => self.screen_training(),
             Screen::Calling => {
                 let (code, state) = self.tunnel.as_ref().map(|t| (t.code.clone(), t.state())).unwrap_or((String::new(), TunnelState::Failed));
@@ -4502,13 +4532,15 @@ impl App {
         if std::env::var_os("DEIA_PANTALLAS").is_some() {
             let k = demo.step;
             if k % 2 == 1 {
-                shot(&format!("{}_{}", lang::current(), ["crear", "ajustes", "unirse", "teclas", "entreno"][k / 2 % 5]), &demo.dir);
+                shot(&format!("{}_{}", lang::current(), ["crear", "unirse", "entreno", "juego", "imagen", "sonido", "teclas", "menu"][k / 2 % 8]), &demo.dir);
             } else {
-                let Some(l) = lang::LANGS.get(k / 10) else { return false };
+                let Some(l) = lang::LANGS.get(k / 16) else { return false };
                 lang::set(l.0);
                 self.settings.lang = l.0.into();
                 self.settings.host_bots = 12;
-                self.screen = [Screen::Host, Screen::Options, Screen::Join, Screen::Keys, Screen::Training][k / 2 % 5].clone();
+                let at = k / 2 % 8;
+                self.options_tab = (at as u8).saturating_sub(3);
+                self.screen = [Screen::Host, Screen::Join, Screen::Training, Screen::Options, Screen::Main][if at == 7 { 4 } else { at.min(3) }].clone();
             }
             demo.step += 1;
             return true;

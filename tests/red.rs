@@ -214,6 +214,9 @@ fn ajustes_ida_y_vuelta() {
     s.name = "Iñaki".into();
     s.invert = true;
     s.host_modes = vec!["sd".into(), "ctf".into()];
+    (s.quality, s.fullscreen, s.aim_press, s.crouch_press, s.sprint_press) = (2, true, true, false, true);
+    (s.aim_sensitivity, s.safe_colors, s.big_letters, s.sight, s.sight_size) = (0.75, true, true, 3, 1.5);
+    s.last_play = "unir:mendi-itsaso-haize-42".into();
     assert_eq!(Settings::parse(&s.to_text()), s);
 }
 

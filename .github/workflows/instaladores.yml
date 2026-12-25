@@ -1,4 +1,4 @@
-# Genera los instaladores de Windows y Ubuntu.
+# Genera los instaladores de Windows, Mac y Ubuntu.
 # Se lanza al publicar una etiqueta de versión o a mano desde la pestaña «Actions»
 # (Instaladores › Run workflow). Las descargas se publican en la release
 # de la versión indicada en Cargo.toml.
@@ -70,8 +70,21 @@ jobs:
             dist/*.exe
             dist/*.zip
 
+  mac:
+    # Las máquinas Intel compilan igual para los dos procesadores y hay menos cola
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Aplicación y .dmg
+        run: bash packaging/mac/make-dmg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: dist/*.dmg
+
   publicar:
-    needs: [linux, windows]
+    needs: [linux, windows, mac]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -90,6 +103,7 @@ jobs:
           body: |
             **Descarga el instalador de tu sistema:**
             - **Windows:** `EginbeharrarenDeia-…-Windows-Instalador.exe` (o el `.zip` portable, sin instalar)
+            - **Mac:** `EginbeharrarenDeia-…-Mac.dmg` (arrástralo a Aplicaciones). La primera vez hay que permitirlo en *Ajustes del Sistema › Privacidad y seguridad › Abrir igualmente*
             - **Ubuntu:** `eginbeharraren-deia_…_amd64.deb` (doble clic para instalar)
 
             **¿Ya lo tienes instalado?** El juego avisa en el menú principal y se actualiza con el botón *Eguneratu*.

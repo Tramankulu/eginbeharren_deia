@@ -108,12 +108,15 @@ impl Keys {
 
     /// Cambia una tecla. Si ya la usaba otra acción, se las intercambian: así
     /// ninguna acción se queda sin tecla ni una tecla hace dos cosas.
-    pub fn set(&mut self, a: Action, i: Input) {
+    /// Devuelve la otra acción, para poder avisar.
+    pub fn set(&mut self, a: Action, i: Input) -> Option<Action> {
         let old = self.get(a);
-        if let Some(other) = self.0.iter().position(|x| *x == i) {
-            self.0[other] = old;
+        let other = self.0.iter().position(|x| *x == i).filter(|&o| o != a as usize);
+        if let Some(o) = other {
+            self.0[o] = old;
         }
         self.0[a as usize] = i;
+        other.map(|o| ACTIONS[o].0)
     }
 
     fn any(&self, a: Action, f: impl Fn(Input) -> bool) -> bool {
@@ -156,7 +159,8 @@ mod tests {
         let mut k = Keys::new(&[]);
         assert!(k.save().is_empty());
         // Intercambio, y se conserva al guardar y volver a abrir
-        k.set(Action::Reload, Key(G));
+        assert_eq!(k.set(Action::Reload, Key(G)), Some(Action::Grenade));
+        assert_eq!(k.set(Action::Reload, Key(G)), None);
         assert_eq!((k.get(Action::Reload), k.get(Action::Grenade)), (Key(G), Key(KeyCode::R)));
         k.set(Action::Jump, Mouse(MouseButton::Middle));
         let again = Keys::new(&k.save());

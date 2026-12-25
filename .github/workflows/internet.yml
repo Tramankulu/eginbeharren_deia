@@ -1,5 +1,5 @@
-# Comprueba las partidas por internet con código: tres máquinas en redes
-# distintas, una aloja y dos entran. Se lanza a mano desde «Actions».
+# Comprueba las partidas por internet con código: cuatro máquinas en redes
+# distintas, una aloja y tres entran. Se lanza a mano desde «Actions».
 name: Partida por internet
 
 on:
@@ -8,7 +8,7 @@ on:
       anfitrion:
         description: Quién aloja
         type: choice
-        options: [windows-latest, ubuntu-latest]
+        options: [windows-latest, ubuntu-latest, macos-15-intel]
 
 jobs:
   jugar:
@@ -19,11 +19,12 @@ jobs:
           - { papel: anfitrion, os: "${{ inputs.anfitrion }}" }
           - { papel: invitado, os: windows-latest }
           - { papel: invitado, os: ubuntu-latest }
+          - { papel: invitado, os: macos-15-intel }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
       DEIA_PAPEL: ${{ matrix.papel }}
-      DEIA_INVITADOS: 2
+      DEIA_INVITADOS: 3
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

@@ -176,9 +176,8 @@ async fn accept(ep: Endpoint, port: u16) {
         tokio::spawn(async move {
             let _place = place;
             let Ok(Ok(conn)) = timeout(Duration::from_secs(10), async { incoming.await }).await else { return };
-            // Cada amigo, desde su propio puerto. 127.0.0.2 y no 127.0.0.1: el
-            // servidor reconoce por ahí a quien juega en este mismo equipo
-            let Ok(sock) = UdpSocket::bind((Ipv4Addr::new(127, 0, 0, 2), 0)).await else { return };
+            // Cada amigo, desde su propio puerto
+            let Ok(sock) = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await else { return };
             bridge(&conn, &sock, Some((Ipv4Addr::LOCALHOST, port).into())).await;
         });
     }

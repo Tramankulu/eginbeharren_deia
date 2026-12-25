@@ -1,16 +1,17 @@
 //! Avisos de versión nueva y actualización desde el propio juego.
 //!
 //! Al arrancar se pregunta a GitHub cuál es la última versión publicada (con
-//! `curl`, que traen Windows 10/11 y Ubuntu, o `wget`). Si hay una más nueva:
+//! `curl`, que traen Windows 10/11, macOS y Ubuntu, o `wget`). Si hay una más nueva:
 //! - En Ubuntu, con el juego instalado desde el .deb, se descarga el paquete y
 //!   se instala con `pkexec apt-get install`, que pide la contraseña en una
 //!   ventana y sí sustituye la versión anterior. Después el juego se reinicia.
 //! - En Windows, con el instalador, se descarga y se instala el nuevo, que al
 //!   terminar vuelve a abrir el juego.
+//! - En Mac se descarga el .dmg y se cambia la aplicación por la nueva.
 //! - En los demás casos (zip portable, compilado a mano) se abre la página de
 //!   descargas en el navegador.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
@@ -106,7 +107,7 @@ fn open_in_browser(url: &str) -> bool {
     if cfg!(windows) {
         command("cmd").args(["/C", "start", "", url]).spawn().is_ok()
     } else {
-        command("xdg-open").arg(url).spawn().is_ok()
+        command(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }).arg(url).spawn().is_ok()
     }
 }
 
@@ -115,6 +116,7 @@ fn open_in_browser(url: &str) -> bool {
 enum Install {
     Deb,
     WindowsSetup,
+    MacApp,
     Other,
 }
 
@@ -130,12 +132,39 @@ fn install_kind() -> Install {
         let setup = exe.as_ref().and_then(|p| p.parent().map(|d| d.join("unins000.exe").exists())).unwrap_or(false);
         return if setup { Install::WindowsSetup } else { Install::Other };
     }
+    if mac_app().is_some() {
+        return Install::MacApp;
+    }
     Install::Other
 }
 
-/// Abre la versión recién instalada del .deb. Espera un poco a que este
+/// En Mac, la aplicación (`….app`) desde la que se ha abierto el juego.
+fn mac_app() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok().filter(|_| cfg!(target_os = "macos"))?;
+    exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")).map(Path::to_path_buf)
+}
+
+/// Cambia la aplicación `app` por la que trae `dmg`. La vieja no se borra hasta que la nueva está en su sitio.
+fn replace_app(dmg: &Path, app: &Path) -> bool {
+    let script = r#"set -e
+m=$(mktemp -d)
+hdiutil attach -quiet -nobrowse -readonly -mountpoint "$m" "$1"
+trap 'hdiutil detach -quiet -force "$m"' EXIT
+rm -rf "$2.nueva" "$2.vieja"
+ditto "$m/Eginbeharraren deia.app" "$2.nueva"
+mv "$2" "$2.vieja"
+mv "$2.nueva" "$2" || { mv "$2.vieja" "$2"; exit 1; }
+rm -rf "$2.vieja""#;
+    command("sh").args(["-c", script, "sh"]).arg(dmg).arg(app).status().is_ok_and(|s| s.success())
+}
+
+/// Abre la versión recién instalada del .deb o del .dmg. Espera un poco a que este
 /// proceso termine, porque el juego no deja abrir dos a la vez.
 pub fn reopen() {
+    if let Some(app) = mac_app() {
+        let _ = command("sh").args(["-c", "sleep 1; exec open \"$1\"", "sh"]).arg(app).spawn();
+        return;
+    }
     let _ = command("sh").args(["-c", "sleep 1; exec /usr/bin/eginbeharraren-deia"]).spawn();
 }
 
@@ -215,6 +244,22 @@ fn do_install(ver: &str) -> State {
                 Err(e) => State::Failed(e.to_string()),
             }
         }
+        Install::MacApp => {
+            let name = format!("EginbeharrarenDeia-{ver}-Mac.dmg");
+            let file = std::env::temp_dir().join(&name);
+            if let Err(e) = fetch(&format!("{base}/{name}"), Some(&file)) {
+                return State::Failed(format!("No se pudo descargar: {e}"));
+            }
+            let ok = mac_app().is_some_and(|app| replace_app(&file, &app));
+            let _ = std::fs::remove_file(&file);
+            if ok {
+                State::Installed(std::time::Instant::now())
+            } else {
+                // Sin permiso, o abierto desde el .dmg sin copiarlo a Aplicaciones
+                let _ = open_in_browser(&releases_page());
+                State::Failed(releases_page())
+            }
+        }
         Install::Other => {
             // Versión portable o compilada a mano: se abre la página de descargas
             let _ = open_in_browser(&releases_page());
@@ -226,6 +271,26 @@ fn do_install(ver: &str) -> State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn la_aplicacion_de_mac_se_cambia_por_la_nueva() {
+        let dir = std::env::temp_dir().join(format!("deia-{}", std::process::id()));
+        let (new, app, dmg) = (dir.join("d/Eginbeharraren deia.app"), dir.join("Mi juego.app"), dir.join("n.dmg"));
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(new.join("v"), "nueva").unwrap();
+        std::fs::write(app.join("v"), "vieja").unwrap();
+        // Un .dmg que no llega entero deja la que había
+        std::fs::write(&dmg, "roto").unwrap();
+        assert!(!replace_app(&dmg, &app));
+        assert_eq!(std::fs::read_to_string(app.join("v")).unwrap(), "vieja");
+        let made = command("hdiutil").args(["create", "-quiet", "-ov", "-srcfolder"]).arg(dir.join("d")).arg(&dmg).status().unwrap();
+        assert!(made.success() && replace_app(&dmg, &app));
+        assert_eq!(std::fs::read_to_string(app.join("v")).unwrap(), "nueva");
+        assert!(!dir.join("Mi juego.app.vieja").exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn versiones() {

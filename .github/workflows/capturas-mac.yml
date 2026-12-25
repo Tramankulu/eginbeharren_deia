@@ -1,0 +1,32 @@
+# Fotos del juego en un Mac, para comprobar que sus sombreadores funcionan allí: el
+# compilador de Apple es más estricto. Se lanza a mano desde «Actions».
+name: Capturas en Mac
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fotos:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Compilar para dibujar sin ventana
+        run: |
+          cargo fetch
+          cp -R ~/.cargo/registry/src/*/miniquad-0.4.* /tmp/mq
+          chmod -R u+w /tmp/mq
+          python3 tools/revisa/mac_sin_ventana.py /tmp/mq
+          cargo build --release --bin eginbeharraren-deia --config 'patch.crates-io.miniquad.path="/tmp/mq"'
+      - name: Fotos
+        run: |
+          mkdir fotos
+          DEIA_BANCO=1 DEIA_CAPTURA=$PWD/fotos target/release/eginbeharraren-deia
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fotos
+          path: fotos

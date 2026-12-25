@@ -7,7 +7,7 @@ Si usas una IA, dile que empiece por [AGENTS.md](AGENTS.md).
 2. Haz una copia del repositorio (*fork*) y una rama por cada cambio.
 3. `cargo test --release` tiene que pasar entero.
 4. Abre una *pull request*: qué cambia, por qué y cómo lo has probado. Si se ve, **pon una captura**.
-   GitHub pasa las pruebas en Windows y Ubuntu.
+   GitHub pasa las pruebas en Windows, Mac y Ubuntu.
 
 Una *pull request* por tema, cuanto más pequeña mejor. No subas la versión: eso se hace al publicar.
 

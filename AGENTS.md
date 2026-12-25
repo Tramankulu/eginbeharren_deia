@@ -1,7 +1,7 @@
 # Guía para quien contribuye (personas o IA)
 
-Shooter multijugador de la Segunda Guerra Mundial en Rust (macroquad), solo para
-**Windows y Ubuntu**, inspirado en Call of Duty 2 y con aspecto de lámina de anime.
+Shooter multijugador de la Segunda Guerra Mundial en Rust (macroquad), para
+**Windows, Mac y Ubuntu**, inspirado en Call of Duty 2 y con aspecto de lámina de anime.
 Qué hace el juego y qué hay en cada archivo: [README.md](README.md). Lo que falta:
 [docs/pendiente.md](docs/pendiente.md). Cómo mandar cambios: [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -49,6 +49,8 @@ Usa siempre `--release`: sin optimizar, las pruebas con bots no llegan a tiempo.
   predice su movimiento, con el mismo `sim::step`.
 - **Avisos al jugador** (aciertos, impactos, chat…) son `Ev`. Con la partida llena no caben en la
   instantánea y van en paquetes aparte (`event_packets`); no los metas en otro sitio.
+- **Sombreadores:** una variable que esté en las dos mitades lleva escrita `highp`; si no, en Mac el juego no
+  arranca. Lo comprueba una prueba, y el flujo **Capturas en Mac** hace fotos allí.
 - Sin dependencias nuevas si se resuelve con unas líneas o con lo que ya hay.
 - Cada arreglo lleva una prueba que falle sin él.
 
@@ -68,6 +70,7 @@ Son **archivos generados**: no edites a mano `assets/figuras/*.bin`, `soldados.j
 | Calles, cielo y suelos | `tools/texturas.py`, `src/pueblo.rs` | `python3 tools/texturas.py` |
 | Un mapa | `village()` en `src/world.rs`, `src/granja.rs`, `src/tunez.rs`, `src/sainte_mere.rs`, `src/estacion.rs`, `src/brecourt.rs`, `src/borgona.rs`, `src/lago.rs` o `src/pamplona.rs`; uno nuevo se añade a `MAPS` | compilar; `DEIA_MAPA=1` en las capturas |
 | Sonidos grabados | `tools/sonidos.py` (hacen falta las grabaciones originales); lo fuerte que suena cada uno, en `FUERZA` | `python3 tools/sonidos.py CARPETA` |
+| Foto de un mapa en el menú | `assets/mapas.jpg`, celdas de 480 × 270 en el orden de `MAPS` | compilar |
 | Movimiento de cerrojo y recarga | `motion()` en `src/armas.rs` | compilar |
 | Dónde se ve el arma | `viewmodel()` en `src/figura.rs` | compilar |
 
