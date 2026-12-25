@@ -53,7 +53,7 @@ fn se_juega_con_mala_conexion() {
     let mut buf = [0u8; 2048];
     let begin = Instant::now();
     for t in 0..20 * TICK_HZ {
-        wait_until(begin + Duration::from_secs(t as u64) / TICK_HZ);
+        std::thread::sleep((begin + Duration::from_secs(t as u64) / TICK_HZ).saturating_duration_since(Instant::now()));
         while let Ok((n, from)) = near.recv_from(&mut buf) {
             client = Some(from);
             wire.push_back((t + 5, true, buf[..n].to_vec()));

@@ -1,7 +1,7 @@
 //! Soldados: coloca las piezas esculpidas (`tools/figuras.py`) y las armas
 //! (`armas.rs`) en primera persona, en las manos de otros y en el suelo.
 
-use crate::armas::{draw_hand, gun_model, rear_sight, Grip, motion, swaps_mag, Motion, Shape, STEEL};
+use crate::armas::{draw_hand, gun_held, gun_model, motion, rear_sight, soldier_hand, swaps_mag, wrist_of, Grip, Hold, Motion, Shape, STEEL};
 use crate::geo::*;
 use crate::math::*;
 use crate::sim::{gun, nation as na, GunKind as K};
@@ -110,11 +110,9 @@ const HELMET: usize = 3;
 const LEG: usize = 4;
 const BOOT: usize = 5;
 const ARM: usize = 6;
-const HAND: usize = 7;
 /// Cabeza gritando
 const SHOUT: usize = 8;
-/// Mano izquierda que sostiene el arma desde abajo
-const PALM: usize = 9;
+// La 7 y la 9 eran manos; ahora los soldados llevan las de primera persona (`armas.rs`)
 /// Gorro de piel (URSS) o parches del brazo (EE. UU.)
 const EXTRA: usize = 10;
 /// Gorra pilotka (URSS)
@@ -173,6 +171,9 @@ fn limb(g: &mut Geo, nat: u8, piece: usize, o: V3, a: [V3; 3], b: [V3; 3], joint
     let turn = |x: &[V3; 3], q: V3| x[0] * q.x + x[1] * q.y + x[2] * q.z;
     let mid = o - a[1] * (joint * s);
     put(g, nat, piece, left, |q, n| {
+        // La manga se estrecha hacia el puño
+        let k = if piece == ARM { 1.0 - 0.24 * ((-q.y - 0.10) / 0.42).clamp(0.0, 1.0) } else { 1.0 };
+        let q = v3(q.x * k, q.y, q.z * k);
         let w = ((-q.y - joint + 0.075) / 0.15).clamp(0.0, 1.0);
         let w = w * w * (3.0 - 2.0 * w);
         let low = (q.y + joint) * if q.y < -joint { stretch } else { 1.0 };
@@ -188,25 +189,6 @@ fn swing(from: [V3; 3], down: V3) -> [V3; 3] {
     let k = 1.0 / (1.0 + a.dot(b)).max(0.02);
     let turn = |v: V3| (v - s * (v.dot(s) * k) + b * (2.0 * v.dot(a))).norm();
     [turn(from[0]), -b, turn(from[2])]
-}
-
-/// Mano cerrada en torno a `grip` (dirección `axis`), con la muñeca hacia
-/// `wrist`. Devuelve dónde queda la muñeca.
-fn hand(g: &mut Geo, nat: u8, grip: V3, axis: V3, wrist: V3, left: bool) -> V3 {
-    let z = axis.norm();
-    let y = (wrist - z * wrist.dot(z)).norm();
-    // La pieza es una mano izquierda; la derecha es su espejo
-    let x = y.cross(z).norm() * if left { 1.0 } else { -1.0 };
-    let o = grip + x * 0.013 + y * 0.075;
-    place(g, nat, HAND, o, [x, y, z], 1.0);
-    o + y * 0.03
-}
-
-/// Mano que apoya el arma: la palma mira hacia arriba, bajo el guardamanos
-/// `grip`. Devuelve la muñeca.
-fn palm(g: &mut Geo, nat: u8, grip: V3, ax: [V3; 3]) -> V3 {
-    place(g, nat, PALM, grip, ax, 1.0);
-    grip - ax[0] * 0.034 - ax[1] * 0.066 - ax[2] * 0.102
 }
 
 /// Sin nada en las manos (al elegir ejército)
@@ -232,14 +214,18 @@ pub struct SoldierLook {
     pub flinch: f32,
     /// Por dónde va la recarga (0..1)
     pub reload: Option<f32>,
-    /// La otra arma, a la espalda o en la cadera (solo se sabe la de uno mismo)
-    pub spare: Option<u8>,
+    /// Las otras armas, a la espalda y en la cadera (solo se saben las de uno mismo)
+    pub spare: [Option<u8>; 2],
+    /// Armas con todo el detalle (en el equipamiento, donde se miran de cerca)
+    pub fine: bool,
     /// Saludo militar, sin arma: 0 firmes, 0,45 la mano pasa por el cinturón, 1 en la visera
     pub salute: f32,
 }
 
+/// Dibuja un soldado. Devuelve cuánto le ha faltado a los brazos (derecho e izquierdo)
+/// para llegar a donde tenían que ir las manos.
 #[allow(clippy::too_many_arguments)]
-pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, moving: f32, look: &SoldierLook) {
+pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, moving: f32, look: &SoldierLook) -> [f32; 2] {
     let fwd0 = V3::from_yaw(yaw);
     let r = V3::right_of_yaw(yaw);
     let dead = death_t.is_some();
@@ -295,7 +281,9 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
     let lean = if dead { 0.0 } else if lie > 0.0 { lerp(0.32, -0.30, lie) } else { 0.10 + 0.20 * mv + 0.22 * crouch + if zombie { 0.18 } else { 0.0 } - 0.50 * look.flinch };
     let tu = (u * lean.cos() + f * lean.sin()).norm();
     let tf = (f * lean.cos() - u * lean.sin()).norm();
-    let twist: f32 = if dead || zombie { 0.0 } else { if look.gun == NO_GUN { 0.0 } else { 0.35 - 0.25 * lie } } + 0.45 * look.flinch;
+    // Al apuntar se perfila: el hombro del arma larga atrás; el de la pistola, delante
+    let side_on = look.aim * if look.gun == NO_GUN || look.reload.is_some() { 0.0 } else if gun(look.gun).kind == K::Pistol { -0.75 } else { 0.25 };
+    let twist: f32 = side_on * (1.0 - lie) + if dead || zombie { 0.0 } else { if look.gun == NO_GUN { 0.0 } else { 0.35 - 0.25 * lie } } + 0.45 * look.flinch;
     let (tr, tf) = ((r * twist.cos() - tf * twist.sin()).norm(), (tf * twist.cos() + r * twist.sin()).norm());
     let tax = [tr, tu, tf];
     let on = |x: f32, y: f32, z: f32| hips + tr * x + tu * y + tf * z;
@@ -339,100 +327,127 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
         g.obox(on(-0.1, 1.3, -0.6), [r, u, f], [0.015, 0.22, 0.26], fc);
     }
 
-    if let Some(idx) = look.spare {
+    let mut backs = 0.0;
+    for idx in look.spare.into_iter().flatten() {
         let (base, f, u) = if gun(idx).kind == K::Pistol {
             // En la cadera, boca abajo
             (on(0.205, 0.03, 0.02), (tr * 0.12 - tu).norm(), tf)
         } else {
-            // Cruzada por fuera de la mochila, con la boca sobre el hombro izquierdo
-            (on(0.17, 0.10, -0.36), (tu * 0.86 - tr * 0.50).norm(), -tf)
+            // A la espalda, por fuera de la mochila; si van dos, se cruzan
+            let s = 1.0 - 2.0 * backs;
+            backs += 1.0;
+            (on(0.17 * s, 0.10, -0.30 - 0.07 * (backs - 1.0)), (tu * 0.86 - tr * (0.50 * s)).norm(), -tf)
         };
-        gun_model(g, idx, base, [f.cross(u).norm(), u, f], &Motion::default(), false);
+        gun_model(g, idx, base, [f.cross(u).norm(), u, f], &Motion::default(), look.fine);
     }
 
     // Arma en la línea de tiro y brazos hacia sus empuñaduras
     let pf = (af * pitch.cos() + au * pitch.sin()).norm();
-    let pu = (au * pitch.cos() - af * pitch.sin()).norm();
     let armed = !zombie && look.gun != NO_GUN && death_t.map_or(true, |t| t < 0.25);
-    let (sh_r, sh_l) = (on(0.185, 0.44, 0.0), on(-0.185, 0.44, 0.0));
-    let (hand_r, hand_l);
+    let shoulders = [on(0.185, 0.44, 0.0), on(-0.185, 0.44, 0.0)];
+    // Mano abierta: hacia dónde van los dedos `z` y hacia dónde mira la palma
+    let open = |at: V3, z: V3, palm: V3, s: f32| {
+        let z = z.norm();
+        let x = -(palm - z * palm.dot(z)).norm();
+        Grip { shape: Shape::Open, at, ax: [x, x.cross(z).norm() * s, z] }
+    };
+    let hang = |s: f32| open(on(0.25 * s, -0.165, 0.03), -tu + tf * 0.12, -tr * s, s);
+    let mut hands = [hang(1.0), hang(-1.0)];
     if armed {
         let kind = gun(look.gun).kind;
-        let up_base = neck + au * 0.03 + if kind == K::Pistol { r * 0.05 + pf * 0.42 } else { r * 0.09 + pf * 0.32 - pu * 0.01 };
-        // Sin apuntar, el arma cruza el pecho con la boca baja
+        let pistol = kind == K::Pistol;
+        // La pistola, a brazo tendido
+        let up_base = neck + au * 0.03 + if pistol { r * 0.10 + pf * 0.57 } else { r * 0.09 + pf * 0.30 };
+        // Sin apuntar, el arma cruza el pecho con la boca arriba, hacia la izquierda
         let k = if kind == K::Rocket { 1.0 } else if look.reload.is_some() { lie } else { look.aim.clamp(lie, 1.0) };
         let k = k * k * (3.0 - 2.0 * k);
-        let (low, low_f) = if kind == K::Pistol { (on(0.10, 0.20, 0.36), f * 0.85 - u * 0.5 - r * 0.15) } else { (on(0.07, 0.24, 0.27), f * 0.72 - u * 0.36 - r * 0.62) };
+        let (low, low_f) = if pistol { (on(0.10, 0.27, 0.33), tf * 0.80 + tu * 0.42 - tr * 0.30) } else { (on(0.035, 0.225, 0.25), tu * 0.60 - tr * 0.70 + tf * 0.30) };
         let base = low.lerp(up_base, k);
         // Culatazo: el arma gira y la culata sale por delante
         let mk = (look.melee * PI).sin();
         let base = base.lerp(on(0.10, 0.50, 0.30), mk);
         let pf = low_f.norm().lerp(pf, k).norm().lerp((u * 0.75 - r * 0.75 - f * 0.55).norm(), mk).norm();
         let gr = pf.cross(au).norm();
-        let gax = [gr, gr.cross(pf).norm(), pf];
-        let mo = look.reload.map_or_else(Motion::default, |t| motion(look.gun, 9.0, false, Some(t)));
-        let mut held = gun_model(g, look.gun, base, gax, &mo, false);
-        // La mano izquierda, hasta donde llegue el brazo
-        while (held.left - sh_l).len() > 0.47 && held.left_axis.dot(pf) > 0.9 && (held.left - held.right).dot(pf) > 0.12 {
-            held.left += -pf * 0.02;
+        let mut mo = look.reload.map_or_else(Motion::default, |t| motion(look.gun, 9.0, false, Some(t)));
+        if kind == K::Rocket && gun(look.gun).name != "Panzerfaust" {
+            // Estos se cargan por una punta del tubo, adonde no llega el brazo: solo va a por el cohete
+            mo.round = None;
+            for h in [&mut mo.left.from, &mut mo.left.to] {
+                *h = if *h == Hold::Round { Hold::Pouch } else { *h };
+            }
         }
-        // Al recargar, cada mano va a por lo que toca
-        if !mo.right.resting() {
-            (held.right, held.right_axis) = (held.hands[0].at, held.hands[0].ax[1]);
+        // El Panzerfaust se echa atrás para alcanzar la punta, donde va la cabeza
+        let base = if gun(look.gun).name == "Panzerfaust" { base - pf * (0.17 * mo.tilt) } else { base };
+        let belt = [on(0.12, 0.05, 0.19), on(-0.12, 0.05, 0.19)];
+        let held = gun_held(g, look.gun, base, [gr, gr.cross(pf).norm(), pf], &mo, look.fine, Some(belt));
+        hands = held.hands;
+        if pistol {
+            // La izquierda cuelga hasta que hace falta
+            let l = &mo.left;
+            let busy = if l.resting() { 0.0 } else if l.from == Hold::Rest { l.k } else if l.to == Hold::Rest { 1.0 - l.k } else { 1.0 };
+            hands[1] = hang(-1.0).toward(hands[1], busy, tf * 0.12);
         }
-        if !mo.left.resting() {
-            (held.left, held.left_axis, held.cradle) = (held.hands[1].at, held.hands[1].ax[1], false);
+        for (h, s) in hands.iter_mut().zip([1.0f32, -1.0]) {
+            // Lo que se agarra por un eje se agarra desde donde viene el brazo
+            if matches!(h.shape, Shape::Fist | Shape::Pinch) {
+                let y = h.ax[1];
+                let from = shoulders[(s < 0.0) as usize] - tu * 0.27 + tr * (0.13 * s);
+                let z = h.at - from;
+                let z = (z - y * z.dot(y)).norm();
+                h.ax = [z.cross(y).norm() * s, y, z];
+            }
         }
-        hand_r = hand(g, nat, held.right, held.right_axis, sh_r - au * 0.27 + tr * 0.14 - held.right, false);
-        hand_l = if held.cradle { palm(g, nat, held.left, gax) } else { hand(g, nat, held.left, held.left_axis, sh_l - au * 0.27 - tr * 0.14 - held.left, true) };
-    } else {
+    } else if zombie && !dead {
         let sw = (walk * 0.5).sin() * 0.07;
-        let (a, b) = if zombie && !dead { (at(0.17, 1.40 + sw, 0.52), at(-0.21, 1.34 - sw, 0.46)) } else { (on(0.42, 0.1, 0.12), on(-0.45, 0.28, 0.05)) };
-        if look.gun == NO_GUN && !dead {
-            // Como en las láminas del saludo: manos abiertas, con los dedos juntos
-            let open = |g: &mut Geo, at: V3, z: V3, y: V3, left: f32| {
-                let z = z.norm();
-                let y = (y - z * y.dot(z)).norm();
-                palm(g, nat, at, [y.cross(z).norm() * left, y, z])
-            };
-            // Los británicos enseñan la palma; los demás la llevan hacia abajo
-            let face = if nat == na::UK { tf * 0.9 + tu * 0.35 } else { tf * 0.35 - tu * 0.85 };
-            let keys = [
-                (on(0.235, -0.175, 0.02), -tu + tf * 0.12, -tr),
-                (on(0.055, 0.085, 0.215), -tr * 0.95 - tu * 0.25 + tf * 0.1, -tf - tu * 0.3),
-                (neck + hax[0] * 0.150 + hax[1] * 0.185 + hax[2] * 0.075, -tr * 0.76 + tu * 0.55 + tf * 0.22, face - tr * 0.3),
-            ];
-            let (a, b, k) = if look.salute < 0.45 { (keys[0], keys[1], look.salute / 0.45) } else { (keys[1], keys[2], (look.salute - 0.45) / 0.55) };
-            // Al subir, la mano sale por delante de la cara, no a través
-            let bulge = (tf * 0.10 + tr * 0.10) * (k * PI).sin();
-            hand_r = open(g, a.0.lerp(b.0, k) + bulge, a.1.lerp(b.1, k), a.2.lerp(b.2, k), -1.0);
-            hand_l = open(g, on(-0.235, -0.175, 0.02), -tu + tf * 0.12, tr, 1.0);
-        } else {
-            hand_r = hand(g, nat, a, r, sh_r - a, false);
-            hand_l = hand(g, nat, b, r, sh_l - b, true);
-        }
+        hands = [(at(0.17, 1.40 + sw, 0.52), 1.0f32), (at(-0.21, 1.34 - sw, 0.46), -1.0)].map(|(at, s)| open(at, f - u * 0.35, -u - r * (0.2 * s), s));
+    } else if dead {
+        hands = [open(on(0.42, 0.10, 0.12), tr - tu * 0.4, tf, 1.0), open(on(-0.45, 0.28, 0.05), -tr - tu * 0.2, tf, -1.0)];
+    } else {
+        // Los británicos enseñan la palma; los demás la llevan hacia abajo
+        let face = if nat == na::UK { tf * 0.9 + tu * 0.35 } else { tf * 0.35 - tu * 0.85 };
+        let keys = [
+            hands[0],
+            open(on(0.055, 0.085, 0.215), -tr * 0.95 - tu * 0.25 + tf * 0.1, -tf - tu * 0.3, 1.0),
+            open(neck + hax[0] * 0.150 + hax[1] * 0.185 + hax[2] * 0.075, -tr * 0.76 + tu * 0.55 + tf * 0.22, face - tr * 0.3, 1.0),
+        ];
+        let (a, b, k) = if look.salute < 0.45 { (keys[0], keys[1], look.salute / 0.45) } else { (keys[1], keys[2], (look.salute - 0.45) / 0.55) };
+        // Al subir, la mano sale por delante de la cara, no a través
+        hands[0] = a.toward(b, k, tf * 0.10 + tr * 0.10);
     }
-    for (sh, wrist, side) in [(sh_r, hand_r, 1.0f32), (sh_l, hand_l, -1.0)] {
-        let (la, lb) = (ELBOW, 0.25);
+    let mut short = [0.0; 2];
+    for (h, side) in hands.iter_mut().zip([1.0f32, -1.0]) {
+        let sh = shoulders[(side < 0.0) as usize];
+        let (la, lb) = (ELBOW, 0.255);
+        // Si no llega, la mano se queda donde alcanza el brazo: nunca se separa de él
+        let (wrist, _) = wrist_of(h);
         let d = wrist - sh;
-        let len = d.len().clamp(0.08, la + lb - 0.01);
+        let miss = (d.len() - (la + lb - 0.012)).max(0.0);
+        short[(side < 0.0) as usize] = miss;
+        h.at += d.norm() * -miss;
+        let (wrist, out) = wrist_of(h);
+        let d = wrist - sh;
+        let len = d.len().max(0.12);
         let dn = d.norm();
         let a = (la * la - lb * lb + len * len) / (2.0 * len);
-        let h = (la * la - a * a).max(0.0).sqrt();
-        let want = -au + r * (side * (0.55 + 0.35 * lie));
+        let bow = (la * la - a * a).max(0.0).sqrt();
+        // El codo, abajo y hacia fuera, y donde menos tuerza la muñeca
+        let want = -au * 0.75 + r * (side * (0.55 + 0.35 * lie)) + (wrist + out * lb - sh - dn * a).norm() * 0.5;
         // Firmes, los codos van atrás y pegados al cuerpo
         let want = if look.gun == NO_GUN && !dead { r * (side * 0.25) - tf } else { want };
         let want = if side > 0.0 { want.lerp(r - au * 0.30, look.salute.min(0.7) / 0.7) } else { want };
         let bend = (want - dn * want.dot(dn)).norm();
-        let elbow = sh + dn * a + bend * h;
+        let elbow = sh + dn * a + bend * bow;
+        soldier_hand(g, h, elbow);
+        let cuff = wrist + (elbow - wrist).norm() * 0.012;
         let up_arm = swing([tr * side, tu, tf], elbow - sh);
-        let fore = swing(up_arm, wrist - elbow);
-        limb(g, nat, ARM, sh, up_arm, fore, ELBOW, ((wrist - elbow).len() / lb).clamp(0.9, 1.3), 1.0, side < 0.0);
+        let fore = swing(up_arm, cuff - elbow);
+        limb(g, nat, ARM, sh, up_arm, fore, ELBOW, ((cuff - elbow).len() / 0.25).clamp(0.9, 1.1), 1.0, side < 0.0);
         if side > 0.0 && nat == na::US {
             place(g, nat, EXTRA, sh, up_arm, 1.0);
         }
     }
     g.set(m::PLAIN);
+    short
 }
 
 /// Empuñaduras y boca de un arma ya colocada.
@@ -598,7 +613,7 @@ mod tests {
 
     #[test]
     fn todas_las_armas_y_naciones() {
-        assert!(pieces().iter().all(|p| p.len() > PALM));
+        assert!(pieces().iter().all(|p| p.len() > SHOUT));
         assert!(pieces()[na::US as usize].len() > EXTRA && pieces()[na::RU as usize].len() > PILOTKA);
         // Las tres caras son piezas distintas y ninguna es un gorro ni un abrigo
         for nat in [na::US, na::UK, na::RU, na::DE] {
@@ -611,7 +626,7 @@ mod tests {
         for idx in 0..crate::sim::GUNS.len() as u8 {
             for nation in [na::US, na::UK, na::RU, na::DE, na::ZOMBIE] {
                 g.clear();
-                let look = SoldierLook { nation, gun: idx, crouch: 0.5, pitch: 0.3, has_flag: None, aim: 0.5, variant: idx, shout: idx % 2 == 0, melee: idx as f32 / 50.0, flinch: 0.5, reload: Some(nation as f32 * 0.24), spare: None, salute: 0.0 };
+                let look = SoldierLook { nation, gun: idx, crouch: 0.5, pitch: 0.3, has_flag: None, aim: 0.5, variant: idx, shout: idx % 2 == 0, melee: idx as f32 / 50.0, flinch: 0.5, reload: Some(nation as f32 * 0.24), spare: [None; 2], salute: 0.0, fine: false };
                 soldier(&mut g, V3::ZERO, 0.4, None, 1.0, 1.0, &look);
                 for v in &g.v {
                     assert!(v.p.len().is_finite() && v.p.len() < 3.0, "arma {idx}: vértice en {:?}", v.p);
@@ -621,6 +636,27 @@ mod tests {
         }
     }
 
+    /// De pie, quieto, recargando o apuntando, las manos llegan a donde agarran.
+    #[test]
+    fn las_manos_llegan_a_todas_las_armas() {
+        let mut bad = Vec::new();
+        for (idx, d) in crate::sim::GUNS.iter().enumerate().filter(|(_, d)| !matches!(d.kind, K::Mounted | K::Melee)) {
+            let mut worst = [0.0f32; 2];
+            for t in 0..=42 {
+                let (reload, aim) = if t <= 40 { (Some(t as f32 / 40.0), 0.0) } else { (None, (t - 41) as f32) };
+                let look = SoldierLook { nation: d.nation, gun: idx as u8, crouch: 0.0, pitch: 0.0, has_flag: None, aim, variant: 0, shout: false, melee: 0.0, flinch: 0.0, reload, spare: [None; 2], salute: 0.0, fine: false };
+                let mut g = Geo::new();
+                g.lod = 3;
+                let miss = soldier(&mut g, V3::ZERO, 0.0, None, 0.0, 0.0, &look);
+                worst = [0, 1].map(|k| worst[k].max(miss[k]));
+            }
+            if worst.iter().any(|w| *w > 0.03) {
+                bad.push(format!("{}: {worst:.3?}", d.name));
+            }
+        }
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
+
     #[test]
     fn veinte_soldados_se_montan_a_tiempo() {
         let mut g = Geo::new();
@@ -628,7 +664,7 @@ mod tests {
         for _ in 0..50 {
             g.clear();
             for k in 0..20u8 {
-                let look = SoldierLook { nation: k % 4, gun: k % 8, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 0.0, variant: k, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: None, salute: 0.0 };
+                let look = SoldierLook { nation: k % 4, gun: k % 8, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 0.0, variant: k, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, fine: false };
                 soldier(&mut g, V3::ZERO, 0.4, None, 1.0, 1.0, &look);
             }
         }

@@ -1,7 +1,7 @@
 # Guía para quien contribuye (personas o IA)
 
-Shooter multijugador de la Segunda Guerra Mundial en Rust (macroquad), para
-**Windows, Mac y Ubuntu**, inspirado en Call of Duty 2 y con aspecto de lámina de anime.
+Shooter multijugador de la Segunda Guerra Mundial en Rust (macroquad), solo para
+**Windows y Ubuntu**, inspirado en Call of Duty 2 y con aspecto de lámina de anime.
 Qué hace el juego y qué hay en cada archivo: [README.md](README.md). Lo que falta:
 [docs/pendiente.md](docs/pendiente.md). Cómo mandar cambios: [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -22,7 +22,8 @@ Usa siempre `--release`: sin optimizar, las pruebas con bots no llegan a tiempo.
   texturas, carteles o ejemplos, aunque salga en una lámina de referencia.
 - El idioma de serie es el **euskera**. Hay diez en total.
 - Sin barra de salud, sin rangos ni desbloqueos.
-- Antes de aparecer se eligen ejército y **dos armas**: primero la corta y luego la larga. Quien crea una partida con bots no empieza sin elegir.
+- Solo **Windows y Ubuntu**: la versión para Mac se probó y se descartó.
+- Antes de aparecer se eligen ejército y **tres armas**: corta, larga y pistola, y en la partida se rota entre las tres. Quien crea una partida con bots no empieza sin elegir.
 - Todo lo que se incluya tiene que ser **libre**: hecho aquí o de dominio público (CC0). Se apunta de
   dónde sale (`assets/sonidos/CREDITOS.md`). Nada extraído de otros juegos.
 - **Licencia:** gratis para uso no comercial; quien gane dinero con el juego paga, salvo con vídeos y
@@ -49,8 +50,6 @@ Usa siempre `--release`: sin optimizar, las pruebas con bots no llegan a tiempo.
   predice su movimiento, con el mismo `sim::step`.
 - **Avisos al jugador** (aciertos, impactos, chat…) son `Ev`. Con la partida llena no caben en la
   instantánea y van en paquetes aparte (`event_packets`); no los metas en otro sitio.
-- **Sombreadores:** una variable que esté en las dos mitades lleva escrita `highp`; si no, en Mac el juego no
-  arranca. Lo comprueba una prueba, y el flujo **Capturas en Mac** hace fotos allí.
 - Sin dependencias nuevas si se resuelve con unas líneas o con lo que ya hay.
 - Cada arreglo lleva una prueba que falle sin él.
 
@@ -62,7 +61,7 @@ Son **archivos generados**: no edites a mano `assets/figuras/*.bin`, `soldados.j
 | Para cambiar | Edita | Ejecuta |
 |---|---|---|
 | Forma de un arma | `tools/arsenal.py` (medidas en cm; y = 0 es la línea de mira) | `python3 tools/exporta.py` |
-| Manos y mangas | `tools/manos.py` | `python3 tools/exporta.py` |
+| Manos (también las de los soldados) y mangas | `tools/manos.py` | `python3 tools/exporta.py` |
 | Materiales de las armas | `MAT` en `tools/volumen.py` | `python3 tools/exporta.py` |
 | Cabezas, cascos, botas | `tools/figuras.py`; las tres caras de cada ejército, en `CARAS` | `python3 tools/figuras.py` |
 | Una lámina | `tools/laminas/` | `python3 tools/amplia.py PESOS.pth LÁMINA` y después `tools/figuras.py` |
@@ -82,6 +81,7 @@ Un cambio visual que no se ha mirado no está hecho. Sin pantalla también se pu
 python3 tools/revisa/previo.py armas "M1 Garand"     # segundos, sin compilar
 python3 tools/revisa/previo.py manos "M1 Garand"
 python3 tools/revisa/previo.py cabezas grito
+DEIA_MUNECO="Thompson,Kar98k,0" DEIA_CAPTURA=fotos …   # el soldado del equipamiento de cerca (0: su saludo); DEIA_ZOOM=2.3
 tools/revisa/capturas.sh fotos 3                      # el juego de verdad, desde el arma 3
 DEIA_RECARGA=1 tools/revisa/capturas.sh fotos 3 200   # la recarga paso a paso
 python3 tools/revisa/juega.py fotos …                 # con ratón y teclado simulados

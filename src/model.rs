@@ -1165,7 +1165,7 @@ impl Entry {
 
 /// Carpetas donde se buscan los modelos, por orden de preferencia:
 /// la variable `DEIA_MODELOS`, la carpeta del usuario, junto al ejecutable,
-/// la carpeta actual y la instalación del sistema (dentro de la aplicación en Mac).
+/// la carpeta actual y la instalación del sistema (Linux).
 pub fn search_dirs() -> Vec<PathBuf> {
     let mut v = Vec::new();
     if let Some(p) = std::env::var_os("DEIA_MODELOS") {
@@ -1178,7 +1178,6 @@ pub fn search_dirs() -> Vec<PathBuf> {
         if let Some(d) = exe.parent() {
             v.push(d.join("assets").join("modelos"));
             v.push(d.join("modelos"));
-            v.push(d.join("../Resources/modelos"));
             v.push(d.join("../share/eginbeharraren-deia/modelos"));
         }
     }

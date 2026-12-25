@@ -3,7 +3,7 @@
 Shooter **multijugador en línea** de la Segunda Guerra Mundial, escrito en Rust e inspirado en
 los clásicos de 2005. Aliados contra Eje en Normandía, Túnez y Stalingrado.
 
-- **Windows, Mac y Ubuntu**, con instaladores de doble clic.
+- **Windows y Ubuntu**, con instaladores de doble clic.
 - **Siete mapas**: Carentan, de calles y casas; la granja, de campos abiertos entre setos; Túnez, de
   callejones y azoteas; Sainte-Mère-Église, con la plaza y su iglesia al amanecer; la estación de
   Stalingrado, nevada y llena de vagones; la batería de Brécourt, de trincheras y cañones; y un
@@ -117,7 +117,6 @@ Descarga el instalador de tu sistema desde la página **Releases** del repositor
 |---|---|---|
 | Windows | `EginbeharrarenDeia-…-Windows-Instalador.exe` | Crea accesos en el menú Inicio y el escritorio, y abre el cortafuegos para poder alojar partidas. También hay un `.zip` portable. |
 | Ubuntu | `eginbeharraren-deia_…_amd64.deb` | Doble clic abre el Centro de aplicaciones; tras instalar, aparece en el menú de aplicaciones. Desde terminal: `sudo apt install ./eginbeharraren-deia_…_amd64.deb`. |
-| Mac | `EginbeharrarenDeia-…-Mac.dmg` | macOS 11 o posterior, con procesador Apple o Intel. Ábrelo y arrastra el juego a *Aplicaciones*; no lo juegues desde el propio `.dmg`. |
 
 **Actualizar:** desde la 0.8.1, el menú principal avisa cuando hay una versión nueva y el botón
 *Eguneratu / Actualizar* la descarga e instala (en Ubuntu pide la contraseña en una ventana; en
@@ -133,16 +132,12 @@ pasar a mano a una versión nueva, en una terminal desde la carpeta de descargas
 Windows puede mostrar el aviso de SmartScreen porque el instalador no está firmado:
 pulsa *Más información › Ejecutar de todas formas*.
 
-En Mac pasa algo parecido, porque la aplicación no lleva firma de pago de Apple. La primera vez dirá que
-no se puede abrir: pulsa *Aceptar*, ve a *Ajustes del Sistema › Privacidad y seguridad*, baja hasta el aviso
-del juego y pulsa *Abrir igualmente*. Solo hace falta una vez.
-
 ## Jugar
 
 **En la misma red (casa, LAN party):** uno pulsa *Crear partida* y los demás entran en
 *Unirse a una partida*, donde aparece automáticamente.
 
-**Por internet:** quien aloja (en Windows, Mac o Ubuntu) pulsa *Crear partida* › *Generar código* y ve un **código**, como
+**Por internet:** quien aloja (en Windows o en Ubuntu) pulsa *Crear partida* › *Generar código* y ve un **código**, como
 `mendi-itsaso-haize-42`. Los demás lo escriben en *Unirse a una partida* y pueden empezar
 aunque quien aloja todavía no haya entrado. No hay que saber qué es
 una IP ni tocar el router. La conexión va cifrada de extremo a extremo; quien tenga el código puede
@@ -198,8 +193,8 @@ cuando entra una persona.
 ### Naciones, clases y armas
 
 El Eje es siempre Alemania; los Aliados pueden ser estadounidenses, británicos o soviéticos
-(se elige al crear la partida), cada uno con su uniforme, su casco y sus armas. Al entrar en la partida, antes de aparecer, eliges (y luego con la tecla **L** cuando quieras) ejército, un arma corta y una larga de ese
-ejército, y ventaja; el soldado sale al lado: saluda al elegir ejército, y recarga y encara cada arma que coges. Si aún no has combatido desde que apareciste, el cambio es inmediato.
+(se elige al crear la partida), cada uno con su uniforme, su casco y sus armas. Al entrar en la partida, antes de aparecer, eliges (y luego con la tecla **L** cuando quieras) ejército, un arma corta (subfusil o escopeta), una larga y una pistola de ese
+ejército, y ventaja; el soldado sale al lado, sobre una peana giratoria: saluda al elegir ejército, recarga y encara cada arma que coges y se cuelga las demás. Si aún no has combatido desde que apareciste, el cambio es inmediato.
 
 | Clase | Estados Unidos | Reino Unido | Unión Soviética | Alemania |
 |---|---|---|---|---|
@@ -218,8 +213,8 @@ acaba la munición pero el cañón se recalienta si disparas demasiado seguido. 
 Blender se colocan con objetos llamados `AMETRALLADORA_ALIADOS` o `AMETRALLADORA_EJE`.
 
 **Armas en el suelo:** quien cae deja el arma que llevaba en la mano con su munición. Pasando
-por encima de un arma igual a una de las tuyas coges su munición; con **F** cambias el arma que
-llevas en la mano por la del suelo (y dejas la tuya).
+por encima de un arma igual a una de las tuyas coges su munición; con **F** cambias la tuya del
+mismo tipo (corta, larga o pistola) por la del suelo.
 
 En el modo Zombis, los zombis dejan a veces **cajas de munición** (dos cargadores por arma y una
 granada).
@@ -257,10 +252,11 @@ Son las de serie; se cambian en *Ajustes → Teclas*.
 | WASD | Moverse |
 | Ratón | Mirar · clic izquierdo dispara · clic derecho apunta con la mira |
 | R | Recargar |
-| 1 / 2, Q o rueda | Cambiar de arma |
+| 1 / 2 / 3 | Arma corta / larga / pistola |
+| Q o rueda | Rotar entre las tres |
 | G | Granada |
 | F | Devolver una granada · mantener: colocar / desactivar bomba |
-| L | Equipamiento: ejército, arma corta, arma larga y ventaja |
+| L | Equipamiento: ejército, arma corta, arma larga, pistola y ventaja |
 | V, E o botón central | Culatazo |
 | H o 4 | Granada de humo |
 | F junto a un nido | Usar / soltar la ametralladora montada |
@@ -296,14 +292,14 @@ ejecutable al compilar). Las de bretón, sobre todo, conviene que las revise alg
 
 ## Cómo se generan los instaladores
 
-Los compila GitHub gratis en sus máquinas Windows, Mac y Ubuntu (flujo
+Los compila GitHub gratis en sus máquinas Windows y Ubuntu (flujo
 `.github/workflows/instaladores.yml`):
 
 1. Sube el número de `version` en `Cargo.toml` y llévalo a `main`.
 2. En *Actions › Instaladores › Run workflow*, lánzalo (o publica una etiqueta `v…`).
 3. En unos 10 minutos aparecen en la pestaña **Releases** y el juego avisa a quien ya lo tiene.
 
-El flujo `pruebas.yml` pasa las pruebas en Windows, Mac y Ubuntu en cada *pull request*.
+El flujo `pruebas.yml` pasa las pruebas en Windows y Ubuntu en cada *pull request*.
 
 ## Compilar desde el código
 

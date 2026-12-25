@@ -46,11 +46,9 @@ pub struct Settings {
     pub host_map: u8,
     /// Experiencia acumulada (rango)
     pub xp: u32,
-    /// Equipamiento: clase, arma principal y ventaja
-    pub class: u8,
-    pub primary: u8,
+    /// Equipamiento: arma corta, arma larga, pistola y ventaja
+    pub guns: [u8; 3],
     pub perk: u8,
-    pub secondary: u8,
     /// Último ejército elegido (255 = ninguno todavía)
     pub army: u8,
     /// Idioma de la interfaz (ver `lang::LANGS`); por defecto, euskera
@@ -90,10 +88,8 @@ impl Default for Settings {
             host_nation: 0,
             host_map: 0,
             xp: 0,
-            class: 0,
-            primary: 255,
+            guns: [255; 3],
             perk: 0,
-            secondary: 255,
             army: 255,
             lang: crate::lang::DEFAULT.into(),
             keys: Vec::new(),
@@ -106,8 +102,6 @@ pub fn config_dir() -> Option<PathBuf> {
     let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     if cfg!(target_os = "windows") {
         env("APPDATA").map(|p| p.join("EginbeharrarenDeia"))
-    } else if cfg!(target_os = "macos") {
-        env("HOME").map(|p| p.join("Library/Application Support/EginbeharrarenDeia"))
     } else {
         env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config"))).map(|p| p.join("eginbeharraren-deia"))
     }
@@ -161,11 +155,11 @@ impl Settings {
                 "servidor_aliados" => s.host_nation = crate::sim::parse_nation(v).unwrap_or(0),
                 "musica" => s.music = v.parse::<f32>().unwrap_or(0.5).clamp(0.0, 1.0),
                 "experiencia" => s.xp = v.parse().unwrap_or(0),
-                "clase" => s.class = v.parse().unwrap_or(0),
-                "arma" => s.primary = v.parse().unwrap_or(255),
+                "arma_corta" => s.guns[0] = v.parse().unwrap_or(255),
+                "arma_larga" => s.guns[1] = v.parse().unwrap_or(255),
                 "ventaja" => s.perk = v.parse().unwrap_or(0),
                 "ejercito" => s.army = crate::sim::parse_nation(v).unwrap_or(255),
-                "pistola" => s.secondary = v.parse().unwrap_or(255),
+                "pistola" => s.guns[2] = v.parse().unwrap_or(255),
                 "idioma" if crate::lang::LANGS.iter().any(|l| l.0 == v) => s.lang = v.to_string(),
                 k => {
                     if let Some(a) = k.strip_prefix("tecla_") {
@@ -177,7 +171,6 @@ impl Settings {
         s.host_bots = s.host_bots.min(crate::net::MAX_PLAYERS as u8 - 1);
         s.host_bot_skill = s.host_bot_skill.min(3);
         s.host_map = s.host_map.min(crate::world::MAPS.len() as u8);
-        s.class = s.class.min(crate::sim::CLASSES.len() as u8 - 1);
         s.perk = s.perk.min(crate::sim::perk::COUNT - 1);
         s.sensitivity = s.sensitivity.clamp(0.2, 10.0);
         s.aim_sensitivity = s.aim_sensitivity.clamp(0.2, 2.0);
@@ -191,17 +184,17 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let mut t = self.base_text();
         t.push_str(&format!(
-            "servidor_bots={}\nservidor_nivel_bots={}\nservidor_aliados={}\nservidor_mapa={}\nmusica={:.2}\nexperiencia={}\nclase={}\narma={}\nventaja={}\npistola={}\nejercito={}\nidioma={}\n",
+            "servidor_bots={}\nservidor_nivel_bots={}\nservidor_aliados={}\nservidor_mapa={}\nmusica={:.2}\nexperiencia={}\narma_corta={}\narma_larga={}\nventaja={}\npistola={}\nejercito={}\nidioma={}\n",
             self.host_bots,
             self.host_bot_skill,
             crate::sim::nation_short(self.host_nation),
             self.host_map,
             self.music,
             self.xp,
-            self.class,
-            self.primary,
+            self.guns[0],
+            self.guns[1],
             self.perk,
-            self.secondary,
+            self.guns[2],
             crate::sim::nation_short(self.army),
             self.lang
         ));

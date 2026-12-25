@@ -16,7 +16,6 @@ Cualquiera de estas carpetas, por orden de preferencia:
 | Sistema | Carpeta del usuario (recomendada) | Carpeta de la instalación |
 |---|---|---|
 | Windows | `%APPDATA%\EginbeharrarenDeia\modelos\` | `C:\Program Files\Eginbeharraren deia\assets\modelos\` |
-| Mac | `~/Library/Application Support/EginbeharrarenDeia/modelos/` | `Eginbeharraren deia.app/Contents/Resources/modelos/` |
 | Ubuntu | `~/.config/eginbeharraren-deia/modelos/` | `/usr/share/eginbeharraren-deia/modelos/` |
 
 Para probar sin instalar nada, también vale `DEIA_MODELOS=/ruta/a/la/carpeta`.

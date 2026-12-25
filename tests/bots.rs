@@ -34,14 +34,15 @@ fn clases_validas_para_cada_nacion() {
         for (c, class) in CLASSES.iter().enumerate() {
             let opts = Loadout::options(c as u8, nat);
             assert!(!opts.is_empty(), "{} sin armas para {}", class.name, nation_name(nat));
-            let (guns, nades) = Loadout { class: c as u8, primary: 255, perk: perk::GRENADIER, secondary: 255 }.resolve(nat);
-            assert_eq!(gun(guns[1]).kind, GunKind::Pistol);
-            assert_eq!(gun(guns[0]).nation, nat);
+            let mut lo = Loadout { class: c as u8, perk: perk::GRENADIER, guns: [255; 3] };
+            lo.guns[slot_of(gun(opts[0]).kind)] = opts[0];
+            let (guns, nades) = lo.resolve(nat);
+            assert!(guns.contains(&opts[0]) && (0..3).all(|k| slot_of(gun(guns[k]).kind) == k && gun(guns[k]).nation == nat));
             assert!(nades >= 2);
         }
     }
     // Un arma de otra nación no se puede elegir
-    let (guns, _) = Loadout { class: 1, primary: 3, perk: 0, secondary: 255 }.resolve(nation::RU);
+    let (guns, _) = Loadout { class: 1, perk: 0, guns: [3, 255, 255] }.resolve(nation::RU);
     assert_eq!(gun(guns[0]).name, "PPSh-41");
     assert_eq!(level_of(0), 1);
     assert_eq!(level_of(xp_for_level(5)), 5);
@@ -176,8 +177,8 @@ fn ametralladora_montada_y_culatazo() {
     assert_eq!(p.smokes, 0);
     // Pistola a elegir en Alemania
     assert_eq!(Loadout::pistols(nation::DE).len(), 2);
-    let (g, _) = Loadout { secondary: Loadout::pistols(nation::DE)[1], ..Default::default() }.resolve(nation::DE);
-    assert_eq!(gun(g[1]).name, "Walther P38");
+    let (g, _) = Loadout { guns: [255, 255, Loadout::pistols(nation::DE)[1]], ..Default::default() }.resolve(nation::DE);
+    assert_eq!(gun(g[2]).name, "Walther P38");
 }
 
 #[test]
@@ -259,16 +260,26 @@ fn no_aparece_hasta_elegir_armas() {
     assert!(c.pred.is_none(), "ha aparecido sin elegir armas");
     assert_eq!(s.phase, Phase::Warmup, "la partida ha empezado sin el anfitrión");
     assert!(s.slots.iter().flatten().all(|p| !p.alive), "los bots juegan solos mientras elige");
-    c.loadout = Loadout { class: 1, primary: 1, perk: 0, secondary: 0 };
+    c.loadout = Loadout { class: 1, perk: 0, guns: [1, 0, 19] };
     c.ready = true;
     for _ in 0..(3 * TICK_HZ) {
         c.update(&FrameInput::default(), DT, &world);
         s.update();
     }
     let p = c.pred.as_ref().expect("no aparece tras elegir");
-    // Clase asalto: un subfusil de su nación
+    // Corta, larga y pistola, y sale con la corta en la mano
+    assert_eq!(p.guns.map(|g| slot_of(gun(g).kind)), [0, 1, 2]);
     assert_eq!(gun(p.guns[0]).kind, GunKind::Smg);
-    // Sin munición en el arma principal: se saca la otra sola
+    // Rotar pasa por las tres y vuelve a la primera
+    for want in [1, 2, 0] {
+        c.update(&FrameInput { next_slot: 1, ..Default::default() }, DT, &world);
+        for _ in 0..TICK_HZ / 2 {
+            s.update();
+            c.update(&FrameInput::default(), DT, &world);
+        }
+        assert_eq!(s.slots[c.my_id as usize].as_ref().unwrap().ps.slot, want);
+    }
+    // Sin munición en la que se lleva: se saca otra sola
     assert_eq!(c.slot, 0);
     let me = c.my_id as usize;
     s.slots[me].as_mut().unwrap().ps.ammo[0] = Ammo { mag: 0, reserve: 0 };

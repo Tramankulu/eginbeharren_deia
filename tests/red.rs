@@ -470,7 +470,8 @@ fn compensacion_de_lag_acierta_con_retraso() {
     s.slots[ia].as_mut().unwrap().ps.pos = v3(0.0, 0.0, -30.0);
     s.slots[ib].as_mut().unwrap().ps.pos = v3(-2.0, 0.0, -10.0);
     s.slots[ib].as_mut().unwrap().health = 1e9;
-    run(&mut s, &mut cs, &world, 30, idle);
+    // Los dos con el fusil ya en la mano
+    run(&mut s, &mut cs, &world, 60, |_, _, _| FrameInput { slot: Some(1), ..Default::default() });
     // B corre de lado; A dispara a donde lo ve (interpolado, en el pasado)
     let mut hits = 0;
     let mut shots = 0;

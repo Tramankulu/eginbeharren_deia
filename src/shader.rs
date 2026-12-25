@@ -94,7 +94,7 @@ uniform sampler2D Soldier;
 uniform sampler2D Weapon;
 uniform vec3 SunDir;
 uniform vec3 CamPos;
-uniform highp float Time;
+uniform float Time;
 // Amanecer, invierno y nieve posada (esta, solo en el escenario)
 uniform vec3 Mood;
 uniform mat4 SunProj;
@@ -453,8 +453,8 @@ varying mediump vec2 uv;
 
 uniform mat4 Model;
 uniform mat4 Projection;
-uniform highp vec3 CamPos;
-uniform highp float Thick;
+uniform vec3 CamPos;
+uniform float Thick;
 
 void main() {
     vec3 p = position;
@@ -485,8 +485,8 @@ varying mediump vec2 uv;
 
 uniform sampler2D Texture;
 uniform vec3 SunDir;
-uniform highp vec3 CamPos;
-uniform highp float Thick;
+uniform vec3 CamPos;
+uniform float Thick;
 uniform float Cut;
 
 vec3 sky(vec3 d) {
@@ -573,31 +573,3 @@ void main() {
     gl_FragColor = vec4(col, 1.0);
 }
 "#;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// En Mac no enlaza un sombreador si las dos mitades declaran la misma variable
-    /// con otra precisión, así que las compartidas la llevan escrita.
-    #[test]
-    fn las_variables_compartidas_llevan_la_misma_precision() {
-        let uniforms = |s: &str| -> Vec<(String, String)> {
-            let lines = s.lines().filter_map(|l| l.trim().strip_prefix("uniform ")?.strip_suffix(';').map(str::to_owned));
-            lines.filter_map(|l| l.rsplit_once(' ').map(|(kind, name)| (name.to_owned(), kind.to_owned()))).collect()
-        };
-        for (vs, fs) in [
-            (VERTEX, FRAGMENT),
-            (STATIC_VERTEX, FRAGMENT),
-            (SHADOW_VERTEX, SHADOW_FRAGMENT),
-            (SCREEN_VERTEX, INK_FRAGMENT),
-            (SCREEN_VERTEX, HURT_FRAGMENT),
-            (ART_VERTEX, ART_FRAGMENT),
-        ] {
-            for (name, kind) in uniforms(vs) {
-                let Some((_, other)) = uniforms(fs).into_iter().find(|u| u.0 == name) else { continue };
-                assert!(kind == other && kind.starts_with("highp"), "{name}: «{kind}» y «{other}»");
-            }
-        }
-    }
-}

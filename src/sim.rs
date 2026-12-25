@@ -238,6 +238,15 @@ pub fn gun(id: u8) -> &'static GunDef {
     &GUNS[(id as usize).min(GUNS.len() - 1)]
 }
 
+/// Sitio de cada tipo de arma en el equipo: 0 corta, 1 larga, 2 pistola.
+pub fn slot_of(kind: GunKind) -> usize {
+    match kind {
+        GunKind::Smg | GunKind::Shotgun => 0,
+        GunKind::Pistol => 2,
+        _ => 1,
+    }
+}
+
 /// Primera arma de una nación con ese tipo.
 pub fn nation_gun(n: u8, kind: GunKind) -> u8 {
     GUNS.iter().position(|g| g.nation == n && g.kind == kind).unwrap_or(0) as u8
@@ -341,17 +350,16 @@ pub mod xp {
 /// Equipamiento elegido por el jugador antes de aparecer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Loadout {
+    /// Con qué clase sale a la calle: la de asalto, con la corta en la mano; las demás, con la larga
     pub class: u8,
-    /// Arma principal concreta (si no casa con la clase y la nación, se elige la primera válida)
-    pub primary: u8,
     pub perk: u8,
-    /// Arma corta elegida (255 = la de siempre de la nación)
-    pub secondary: u8,
+    /// Arma corta, arma larga y pistola (255 = la de siempre de la nación)
+    pub guns: [u8; 3],
 }
 
 impl Default for Loadout {
     fn default() -> Self {
-        Loadout { class: 0, primary: 255, perk: perk::NONE, secondary: 255 }
+        Loadout { class: 1, perk: perk::NONE, guns: [255; 3] }
     }
 }
 
@@ -365,33 +373,28 @@ impl Loadout {
     pub fn pistols(nat: u8) -> Vec<u8> {
         (0..GUNS.len() as u8).filter(|&g| GUNS[g as usize].nation == nat && GUNS[g as usize].kind == GunKind::Pistol).collect()
     }
-    /// Armas (principal, pistola) y granadas para una nación.
     /// Todas las armas que puede llevar un soldado de una nación (sin las montadas).
     pub fn carryable(nat: u8) -> Vec<u8> {
         (0..GUNS.len() as u8).filter(|&g| GUNS[g as usize].nation == nat && !matches!(GUNS[g as usize].kind, GunKind::Mounted | GunKind::Melee)).collect()
     }
 
-    /// Armas (principal y secundaria) y granadas para una nación. La principal
-    /// puede ser cualquier arma larga de la nación; la secundaria, cualquiera de sus pistolas.
-    pub fn resolve(&self, nat: u8) -> ([u8; 2], u8) {
+    /// Las tres armas (corta, larga y pistola) y las granadas para una nación.
+    pub fn resolve(&self, nat: u8) -> ([u8; 3], u8) {
         if nat == nation::ZOMBIE {
-            return ([CLAWS, CLAWS], 0);
+            return ([CLAWS; 3], 0);
         }
-        // Si el arma es de otro ejército (al cambiar de bando), la equivalente de este
-        let own = |g: u8| {
-            let d = GUNS.get(g as usize)?;
-            let all = Loadout::carryable(nat);
-            if all.contains(&g) { Some(g) } else { all.into_iter().find(|&o| gun(o).kind == d.kind) }
-        };
-        let primary = own(self.primary)
-            .filter(|&g| gun(g).kind != GunKind::Pistol)
-            .unwrap_or_else(|| Loadout::options(self.class, nat).first().copied().unwrap_or(nation_gun(nat, GunKind::Rifle)));
-        let secondary = own(self.secondary).filter(|&g| gun(g).kind == GunKind::Pistol).unwrap_or(nation_gun(nat, GunKind::Pistol));
-        let mut g = if matches!(gun(primary).kind, GunKind::Support | GunKind::Sniper) { 1 } else { 2 };
+        let all = Loadout::carryable(nat);
+        let guns = [0, 1, 2].map(|slot| {
+            let d = GUNS.get(self.guns[slot] as usize).filter(|d| slot_of(d.kind) == slot);
+            // Si el arma es de otro ejército (al cambiar de bando), la equivalente de este
+            let own = d.and_then(|d| all.iter().find(|&&g| g == self.guns[slot]).or_else(|| all.iter().find(|&&g| gun(g).kind == d.kind)));
+            own.copied().unwrap_or(nation_gun(nat, [GunKind::Smg, GunKind::Rifle, GunKind::Pistol][slot]))
+        });
+        let mut g = if matches!(gun(guns[1]).kind, GunKind::Support | GunKind::Sniper) { 1 } else { 2 };
         if self.perk == perk::GRENADIER {
             g += 1;
         }
-        ([primary, secondary], g)
+        (guns, g)
     }
 }
 
@@ -466,9 +469,9 @@ pub struct PState {
     pub crouch: f32,
     pub sprinting: bool,
     pub stamina: f32,
-    pub ammo: [Ammo; 2],
+    pub ammo: [Ammo; 3],
     /// Armas de las dos ranuras (principal y pistola), índices de `GUNS`
-    pub guns: [u8; 2],
+    pub guns: [u8; 3],
     pub nation: u8,
     pub perk: u8,
     pub slot: u8,
@@ -497,8 +500,8 @@ pub struct PState {
 impl PState {
     /// Entrenamiento: las armas elegidas, sean del ejército que sean.
     pub fn any_guns(&mut self, lo: &Loadout) {
-        for (k, g) in [lo.primary, lo.secondary].into_iter().enumerate() {
-            if TRAINING_GUNS.contains(&g) && (k == 0 || gun(g).kind == GunKind::Pistol) {
+        for (k, g) in lo.guns.into_iter().enumerate() {
+            if TRAINING_GUNS.contains(&g) && slot_of(gun(g).kind) == k {
                 self.guns[k] = g;
                 self.ammo[k] = Ammo { mag: gun(g).mag, reserve: gun(g).start_reserve };
             }
@@ -507,22 +510,17 @@ impl PState {
 
     /// Entrenamiento: reserva, granadas y humo siempre llenos (recargar, se recarga).
     pub fn refill(&mut self) {
-        for k in 0..2 {
+        for k in 0..3 {
             self.ammo[k].reserve = gun(self.guns[k]).start_reserve;
         }
         self.grenades = 3;
         self.smokes = 1;
     }
 
-    /// Jugador con el arma de siempre de su bando (fusil y subfusil).
+    /// Jugador con las armas de siempre de su bando.
     pub fn new(pos: V3, yaw: f32, side: u8) -> PState {
         let n = if side == AXIS { nation::DE } else { nation::US };
         let mut p = PState::equip(pos, yaw, side, n, &Loadout::default());
-        p.guns = [gun_index(side, 0) as u8, gun_index(side, 1) as u8];
-        p.ammo = [0, 1].map(|k| {
-            let d = gun(p.guns[k]);
-            Ammo { mag: d.mag, reserve: d.start_reserve }
-        });
         p.grenades = START_GRENADES;
         p
     }
@@ -547,11 +545,11 @@ impl PState {
             crouch: 0.0,
             sprinting: false,
             stamina: 4.0,
-            ammo: [a(0), a(1)],
+            ammo: [a(0), a(1), a(2)],
             guns,
             nation: nat,
             perk: lo.perk,
-            slot: 0,
+            slot: (lo.class != 1) as u8,
             cooldown: 0.0,
             reload_t: 0.0,
             reload_total: 1.0,
@@ -574,7 +572,7 @@ impl PState {
         if self.mounted != NO_TURRET {
             return mounted_gun(self.nation);
         }
-        self.guns[(self.slot as usize).min(1)]
+        self.guns[(self.slot as usize).min(2)]
     }
     pub fn is_mounted(&self) -> bool {
         self.mounted != NO_TURRET
@@ -828,7 +826,7 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
     }
 
     // Cambio de arma
-    let want_slot = cmd.slot.min(1);
+    let want_slot = cmd.slot.min(2);
     if want_slot != p.slot && p.throw_t <= 0.0 && !p.busy {
         p.slot = want_slot;
         p.switch_t = 0.5;
@@ -1059,16 +1057,16 @@ mod tests {
     #[test]
     fn al_cambiar_de_bando_se_conserva_el_tipo_de_arma() {
         let id = |n: &str| GUNS.iter().position(|g| g.name == n).unwrap() as u8;
-        let lo = Loadout { class: 2, primary: id("Bazooka M1"), perk: 0, secondary: id("Nagant M1895") };
-        for (nat, first, second) in [(nation::US, "Bazooka M1", "Colt M1911"), (nation::DE, "Panzerschreck", "Luger P08"), (nation::UK, "PIAT", "Webley"), (nation::RU, "Panzerfaust", "Nagant M1895")] {
+        let lo = Loadout { class: 2, perk: 0, guns: [id("Winchester M1897"), id("Bazooka M1"), id("Nagant M1895")] };
+        for (nat, long, pistol) in [(nation::US, "Bazooka M1", "Colt M1911"), (nation::DE, "Panzerschreck", "Luger P08"), (nation::UK, "PIAT", "Webley"), (nation::RU, "Panzerfaust", "Nagant M1895")] {
             let (g, _) = lo.resolve(nat);
-            assert_eq!((gun(g[0]).name, gun(g[1]).name), (first, second));
+            assert_eq!(g.map(|g| gun(g).name), ["Winchester M1897", long, pistol]);
+            assert!(g.iter().all(|&g| gun(g).nation == nat));
         }
-        // La segunda siempre es un arma corta, aunque el cliente pida otra
-        let (g, _) = Loadout { secondary: id("Thompson"), ..lo }.resolve(nation::US);
-        assert_eq!(gun(g[1]).name, "Colt M1911");
-        // Sin nada elegido (255), la de la clase y la pistola
-        let (g, _) = Loadout { class: 1, primary: 255, perk: 0, secondary: 255 }.resolve(nation::DE);
-        assert_eq!((gun(g[0]).name, gun(g[1]).name), ("MP40", "Luger P08"));
+        // Cada arma en su sitio, aunque el cliente pida otra cosa; y sin elegir (255), las de siempre
+        for guns in [[id("Colt M1911"), id("Thompson"), id("M1 Garand")], [255; 3], [200; 3]] {
+            let (g, _) = Loadout { class: 1, perk: 0, guns }.resolve(nation::US);
+            assert_eq!(g.map(|g| gun(g).name), ["Thompson", "M1 Garand", "Colt M1911"]);
+        }
     }
 }

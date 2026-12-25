@@ -333,7 +333,7 @@ impl Server {
             next += step;
             let now = Instant::now();
             if next > now {
-                wait_until(next);
+                std::thread::sleep(next - now);
             } else if now - next > Duration::from_millis(250) {
                 next = now;
             }
@@ -694,8 +694,8 @@ impl Server {
     }
 
     fn on_cmds(&mut self, id: usize, r: &mut R) {
-        let (Some(snap_tick), Some(ev_ack), Some(team_req), Some(army), Some(class), Some(primary), Some(perk_id), Some(secondary), Some(level), Some(ready), Some(chat_id)) =
-            (r.u32(), r.u32(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.bool(), r.u16())
+        let (Some(snap_tick), Some(ev_ack), Some(team_req), Some(army), Some(class), Some(perk_id), Some(short), Some(long), Some(pistol), Some(level), Some(ready), Some(chat_id)) =
+            (r.u32(), r.u32(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.bool(), r.u16())
         else {
             return;
         };
@@ -705,7 +705,7 @@ impl Server {
             let side = s.ps.side;
             let nat = self.nation_for(id, side);
             let s = self.slots[id].as_mut().unwrap();
-            let new = Loadout { class: class.min(CLASSES.len() as u8 - 1), primary, perk: perk_id.min(perk::COUNT - 1), secondary };
+            let new = Loadout { class: class.min(CLASSES.len() as u8 - 1), perk: perk_id.min(perk::COUNT - 1), guns: [short, long, pistol] };
             let training = self.cfg.training;
             if (new != s.loadout || changed) && s.alive && (s.fresh > 0.0 || training) && !s.ps.is_mounted() {
                 // Aún no ha entrado en combate: cambiar de armas ya
@@ -1090,7 +1090,7 @@ impl Server {
                 if info.gun == AMMO_BOX {
                     // Caja de munición: un cargador más para cada arma
                     let mut got = false;
-                    for slot in 0..2 {
+                    for slot in 0..3 {
                         let def = crate::sim::gun(s.ps.guns[slot]);
                         let cap = def.start_reserve * 2;
                         let a = &mut s.ps.ammo[slot];
@@ -1109,7 +1109,7 @@ impl Server {
                     }
                     continue;
                 }
-                for slot in 0..2 {
+                for slot in 0..3 {
                     if s.ps.guns[slot] != info.gun {
                         continue;
                     }
@@ -1135,7 +1135,7 @@ impl Server {
         }
     }
 
-    /// Cambia el arma en la mano por la del suelo más cercana.
+    /// Cambia el arma del mismo tipo (corta, larga o pistola) por la del suelo más cercana.
     fn pickup_weapon(&mut self, id: usize) -> bool {
         let Some(s) = self.slots[id].as_ref() else { return false };
         if s.zombie || s.ps.busy || s.ps.is_mounted() {
@@ -1154,12 +1154,14 @@ impl Server {
         };
         let (info, mag, reserve, _) = self.drops.remove(k);
         let s = self.slots[id].as_mut().unwrap();
-        let slot = (s.ps.slot as usize).min(1);
+        let slot = slot_of(crate::sim::gun(info.gun).kind);
         let old = (s.ps.guns[slot], s.ps.ammo[slot]);
         s.ps.guns[slot] = info.gun;
         s.ps.ammo[slot] = Ammo { mag, reserve };
-        s.ps.reload_t = 0.0;
-        s.ps.switch_t = 0.5;
+        if s.ps.slot as usize == slot {
+            s.ps.reload_t = 0.0;
+            s.ps.switch_t = 0.5;
+        }
         let (p, yaw) = (s.ps.pos, s.ps.yaw);
         self.drop_gun(p + V3::from_yaw(yaw) * 0.3, yaw, old.0, old.1.mag, old.1.reserve);
         self.push(Ev::Pickup { who: id as u8, pos: info.pos, gun: info.gun, weapon: true });
@@ -1171,7 +1173,7 @@ impl Server {
         // El caído deja el arma que llevaba en la mano, con su munición
         if let Some(v) = self.slots[victim].as_ref() {
             if !v.zombie && v.alive {
-                let slot = (v.ps.slot as usize).min(1);
+                let slot = (v.ps.slot as usize).min(2);
                 let (pos, yaw, g, a) = (v.ps.pos, v.ps.yaw, v.ps.guns[slot], v.ps.ammo[slot]);
                 self.drop_gun(pos, yaw, g, a.mag, a.reserve);
             } else if v.zombie && v.alive {
@@ -2131,7 +2133,11 @@ impl Server {
         let mut opts = Loadout::options(class, nat);
         // Los bots no llevan lanzacohetes: se volarían a sí mismos
         opts.retain(|&g| crate::sim::gun(g).kind != GunKind::Rocket);
-        let primary = if opts.is_empty() { 255 } else { opts[self.rng.index(opts.len())] };
+        let mut guns = [255; 3];
+        if !opts.is_empty() {
+            let g = opts[self.rng.index(opts.len())];
+            guns[slot_of(crate::sim::gun(g).kind)] = g;
+        }
         let brain = Brain::new(skill, zombie, (self.rng.f() * 4.0e9) as u64 + id as u64);
         self.slots[id] = Some(Slot {
             addr: SocketAddr::from(([0, 0, 0, 0], 0)),
@@ -2158,7 +2164,7 @@ impl Server {
             history: VecDeque::new(),
             use_held: false,
             progress: 0.0,
-            loadout: Loadout { class, primary, perk: perk_id, secondary: 255 },
+            loadout: Loadout { class, perk: perk_id, guns },
             level: 1,
             bot: Some(Box::new(brain)),
             zombie,
@@ -2522,16 +2528,6 @@ impl Server {
 
 /// Lanza un servidor en un hilo (para "Crear partida"). Devuelve el puerto
 /// real y la bandera para detenerlo.
-/// Espera hasta `t`. En Mac, a trozos: si cree que el programa está en segundo plano
-/// alarga cada espera hasta cinco veces, y la partida iría a tirones para todos.
-pub fn wait_until(t: Instant) {
-    let left = || t.saturating_duration_since(Instant::now());
-    while cfg!(target_os = "macos") && left() > Duration::from_micros(150) {
-        std::thread::sleep(left() / 8);
-    }
-    std::thread::sleep(left());
-}
-
 pub fn spawn_listen_server(cfg: ServerConfig) -> std::io::Result<(u16, Arc<AtomicBool>, std::thread::JoinHandle<()>, Arc<Live>)> {
     let server = Server::bind(cfg)?;
     let port = server.local_port();
@@ -2546,16 +2542,6 @@ pub fn spawn_listen_server(cfg: ServerConfig) -> std::io::Result<(u16, Arc<Atomi
 mod tests {
     use super::*;
 
-    #[test]
-    fn la_espera_no_se_alarga() {
-        let start = Instant::now();
-        for k in 1..=60 {
-            wait_until(start + Duration::from_secs(k) / 60);
-        }
-        let took = start.elapsed().as_secs_f32();
-        assert!((1.0..1.3).contains(&took), "un segundo ha durado {took}");
-    }
-
     /// Un aliado con `arma` y un enemigo a `d` metros, en plena calle.
     fn duel(arma: &str, d: f32) -> Server {
         let mut s = Server::bind(ServerConfig { port: 0, modes: vec![Mode::Tdm], ..Default::default() }).unwrap();
@@ -2564,7 +2550,12 @@ mod tests {
             let id = s.add_bot(team, false).unwrap();
             let slot = s.slots[id].as_mut().unwrap();
             let nat = if team == ALLIES { nation::US } else { nation::DE };
-            slot.ps = PState::equip(v3(-2.8, 0.0, z), std::f32::consts::FRAC_PI_2, team, nat, &Loadout { class: 0, primary: g, perk: 0, secondary: 255 });
+            slot.ps = PState::equip(v3(-2.8, 0.0, z), std::f32::consts::FRAC_PI_2, team, nat, &{
+                let mut lo = Loadout { class: 0, ..Default::default() };
+                lo.guns[slot_of(crate::sim::gun(g).kind)] = g;
+                lo
+            });
+            slot.ps.slot = slot_of(crate::sim::gun(g).kind) as u8;
             slot.alive = true;
             slot.health = MAX_HEALTH;
         }
@@ -2575,7 +2566,7 @@ mod tests {
     fn shoot(s: &mut Server) {
         let ps = &mut s.slots[0].as_mut().unwrap().ps;
         ps.ads = 1.0;
-        let cmd = Cmd { yaw: ps.yaw, pitch: ps.pitch, buttons: btn::FIRE | btn::FIRE_PRESSED | btn::ADS, ..Default::default() };
+        let cmd = Cmd { yaw: ps.yaw, pitch: ps.pitch, buttons: btn::FIRE | btn::FIRE_PRESSED | btn::ADS, slot: ps.slot, ..Default::default() };
         s.apply_cmd(0, &cmd);
     }
 
@@ -2663,7 +2654,7 @@ mod tests {
             let mut c = W::new(c2s::CMDS);
             c.u32(u32::MAX);
             c.u32(u32::MAX);
-            for _ in 0..7 {
+            for _ in 0..8 {
                 c.u8(255);
             }
             c.u8(1);
@@ -2707,9 +2698,9 @@ mod tests {
         s.damage(1, 500.0, Some(0), 0, true, V3::ZERO);
         assert!(!s.slots[1].as_ref().unwrap().alive, "los bots sí caen");
         for &g in TRAINING_GUNS.iter() {
-            s.slots[0].as_mut().unwrap().loadout.primary = g;
+            s.slots[0].as_mut().unwrap().loadout.guns[slot_of(crate::sim::gun(g).kind)] = g;
             s.spawn(0);
-            assert_eq!(s.slots[0].as_ref().unwrap().ps.guns[0], g);
+            assert!(s.slots[0].as_ref().unwrap().ps.guns.contains(&g));
         }
         assert!(!TRAINING_GUNS.contains(&CLAWS) && TRAINING_GUNS.len() == GUNS.len() - 5);
     }

@@ -1,10 +1,11 @@
-"""Las manos del jugador: dedos de verdad, fundidos con la palma, en las cuatro
+"""Las manos del jugador: dedos de verdad, fundidos con la palma, en las cinco
 posturas que usa. Mano DERECHA, en cm; la izquierda es su espejo.
 
   gatillo   empuña (eje y arriba, z hacia delante) con el índice en el gatillo
   puno      empuña con los cuatro dedos
   sosten    sostiene el guardamanos desde abajo (z a lo largo del arma)
   pellizco  coge algo pequeño entre el pulgar y dos dedos, en el origen
+  abierta   dedos juntos y rectos hacia z, palma hacia -x (firmes y saludo)
 """
 import numpy as np
 from skimage.measure import marching_cubes
@@ -52,6 +53,14 @@ POSTURAS = {
                [(2.6, -1.6, -0.3), (1.2, -2.2, 0.6), (-0.2, -2.3, -0.4)],
                [(2.2, -3.2, -1.0), (0.8, -3.6, -0.3), (-0.3, -3.4, -1.3)]],
         pulgar=[(1.4, -0.6, -5.4), (-0.6, 0.5, -3.7), (-1.3, 0.6, -1.5), (-0.7, 0.0, 0.3)]),
+    "abierta": dict(
+        muneca=(0.2, -0.6, -7.2), brazo=(0.3, -0.7, -11.6),
+        nudillos=[(0.3, 2.7, 0.4), (0.45, 0.9, 0.7), (0.4, -0.9, 0.4), (0.2, -2.6, -0.3)],
+        dedos=[[(0.2, 2.5, 4.2), (-0.05, 2.25, 6.4), (-0.4, 2.0, 8.2)],
+               [(0.35, 0.8, 4.8), (0.1, 0.72, 7.3), (-0.3, 0.65, 9.2)],
+               [(0.3, -0.9, 4.4), (0.05, -0.8, 6.8), (-0.35, -0.65, 8.6)],
+               [(0.05, -2.5, 3.1), (-0.15, -2.25, 5.0), (-0.45, -1.95, 6.6)]],
+        pulgar=[(-0.7, 1.2, -4.6), (-1.2, 2.9, -2.6), (-1.2, 3.7, -0.2), (-1.0, 3.6, 1.8)]),
 }
 
 

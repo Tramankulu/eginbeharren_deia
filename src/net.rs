@@ -3,7 +3,7 @@
 use crate::math::*;
 use crate::sim::{Ammo, Cmd, PState};
 
-pub const PROTOCOL: u16 = 21;
+pub const PROTOCOL: u16 = 22;
 pub const DEFAULT_PORT: u16 = 28960;
 pub const MAGIC: [u8; 2] = *b"ED";
 /// Una instantánea cada 2 ticks = 30 por segundo.
@@ -590,8 +590,9 @@ pub fn write_pstate(w: &mut W, p: &PState) {
         w.u16(a.mag as u16);
         w.u16(a.reserve as u16);
     }
-    w.u8(p.guns[0]);
-    w.u8(p.guns[1]);
+    for g in p.guns {
+        w.u8(g);
+    }
     w.u8(p.nation);
     w.u8(p.perk);
     w.u8(p.smokes);
@@ -621,12 +622,12 @@ pub fn read_pstate(r: &mut R) -> Option<PState> {
     let flags = r.u8()?;
     let crouch = r.f32()?;
     let stamina = r.f32()?;
-    let mut ammo = [Ammo::default(); 2];
+    let mut ammo = [Ammo::default(); 3];
     for a in ammo.iter_mut() {
         a.mag = r.u16()? as u32;
         a.reserve = r.u16()? as u32;
     }
-    let guns = [r.u8()?, r.u8()?];
+    let guns = [r.u8()?, r.u8()?, r.u8()?];
     let nation = r.u8()?;
     let perk = r.u8()?;
     let smokes = r.u8()?;
@@ -656,7 +657,7 @@ pub fn read_pstate(r: &mut R) -> Option<PState> {
         crouch,
         stamina,
         ammo,
-        slot: r.u8().filter(|s| *s < 2)?,
+        slot: r.u8().filter(|s| *s < 3)?,
         cooldown: r.f32()?,
         reload_t: r.f32()?,
         reload_total: r.f32()?,

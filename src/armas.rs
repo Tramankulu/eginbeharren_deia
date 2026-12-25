@@ -107,7 +107,7 @@ fn kit() -> &'static Kit {
                 (name, Art { grip, grip_up, fore, muzzle, port, mag, hinge, drum, gate, knob, vertical: vertical > 0.5, side_mag, pan: pan > 0.5, bolt_y, rear, front, side, parts })
             })
             .collect();
-        let poses = (0..4).map(|_| Pose { wrist: vec(d, &mut o), arm: vec(d, &mut o), skin: solid(d, &mut o) }).collect();
+        let poses = (0..5).map(|_| Pose { wrist: vec(d, &mut o), arm: vec(d, &mut o), skin: solid(d, &mut o) }).collect();
         let sleeves = (0..4).map(|_| solid(d, &mut o)).collect();
         Kit { guns, poses, sleeves }
     })
@@ -464,6 +464,7 @@ pub enum Shape {
     Fist = 1,
     Cradle = 2,
     Pinch = 3,
+    Open = 4,
 }
 
 /// Una mano puesta en su sitio: qué coge, dónde, y los ejes de la postura.
@@ -476,7 +477,7 @@ pub struct Grip {
 
 impl Grip {
     /// A medio camino hacia `o`, por un arco hacia abajo.
-    fn toward(self, o: Grip, k: f32, sag: V3) -> Grip {
+    pub fn toward(self, o: Grip, k: f32, sag: V3) -> Grip {
         let mix = |i: usize| self.ax[i].lerp(o.ax[i], k);
         let z = mix(2).norm();
         let y = (mix(1) - z * mix(1).dot(z)).norm();
@@ -485,6 +486,30 @@ impl Grip {
         let x = if x.dot(mix(0)) < 0.0 { -x } else { x };
         Grip { shape: if k < 0.5 { self.shape } else { o.shape }, at: self.at.lerp(o.at, k) + sag * (k * PI).sin(), ax: [x, y, z] }
     }
+}
+
+/// Dónde acaba la muñeca de una mano y hacia dónde le sale el antebrazo.
+pub fn wrist_of(h: &Grip) -> (V3, V3) {
+    let p = &kit().poses[h.shape as usize];
+    let turn = |q: V3| h.ax[0] * q.x + h.ax[1] * q.y + h.ax[2] * q.z;
+    (h.at + turn(p.wrist), turn(p.arm - p.wrist).norm())
+}
+
+/// Mano de un soldado, sin manga: la muñeca dobla para que el antebrazo salga hacia `elbow`.
+pub fn soldier_hand(g: &mut Geo, h: &Grip, elbow: V3) {
+    let turn = |q: V3| h.ax[0] * q.x + h.ax[1] * q.y + h.ax[2] * q.z;
+    let (wrist, a) = wrist_of(h);
+    let b = (elbow - wrist).norm();
+    // El giro más corto que lleva `a` a `b`
+    let s = a + b;
+    let k = 1.0 / (1.0 + a.dot(b)).max(0.05);
+    let bent = |v: V3| v - s * (v.dot(s) * k) + b * (2.0 * v.dot(a));
+    put(g, &kit().poses[h.shape as usize].skin, |q, n| {
+        let (p, n) = (h.at + turn(q) - wrist, turn(n));
+        let w = ((p.dot(a) + 0.022) / 0.044).clamp(0.0, 1.0);
+        let w = w * w * (3.0 - 2.0 * w);
+        (wrist + p.lerp(bent(p), w), n.lerp(bent(n), w).norm())
+    });
 }
 
 /// Dibuja una mano y su manga; el brazo viene de `elbow`.
@@ -510,6 +535,12 @@ pub fn draw_hand(g: &mut Geo, nat: u8, h: &Grip, elbow: V3) {
 /// Dibuja un arma. El origen está bajo el alza y la línea de mira es y = 0;
 /// `ax` = derecha, arriba y adelante. `near`: con todo el detalle.
 pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3], mo: &Motion, near: bool) -> Held {
+    gun_held(g, idx, base, ax, mo, near, None)
+}
+
+/// Como `gun_model`, en manos de un soldado: `belt` son sus cartucheras (derecha e
+/// izquierda), de donde sale la munición y adonde va el cargador vacío.
+pub fn gun_held(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3], mo: &Motion, near: bool, belt: Option<[V3; 2]>) -> Held {
     let def = gun(idx);
     let Some(a) = art(idx) else { return bare_hands(base, ax) };
     let parts = &a.parts[!near as usize];
@@ -523,6 +554,8 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3], mo: &Motion, near:
     let place = |g: &mut Geo, k: usize, o: V3| put(g, &parts[k], |q, n| (base + turn(q + o), turn(n)));
     let how = load_of(idx);
     let pistol = def.kind == K::Pistol;
+    // De dónde sale la munición, en los ejes del arma: de la cartuchera o de fuera de la vista
+    let from = |side: usize, unseen: V3| belt.map_or(unseen, |b| v3((b[side] - base).dot(r), (b[side] - base).dot(u), (b[side] - base).dot(f)));
 
     place(g, BODY, V3::ZERO);
     if def.kind == K::Sniper {
@@ -558,14 +591,15 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3], mo: &Motion, near:
     } else {
         v3(-0.09, -0.36, 0.03)
     };
+    let held_at = a.mag.map_or(V3::ZERO, |(z, y)| v3(a.side_mag - if a.pan { 0.11 } else { 0.0 } + a.side, y, z));
+    let out = if belt.is_some() { from(1, out) - held_at } else { out };
     // Primero sale recto y luego se va hacia la cartuchera
-    let straight = v3(if a.side_mag != 0.0 { out.x * 0.5 } else { 0.0 }, if a.side_mag != 0.0 { 0.0 } else if up_mag { 0.10 } else { out.y * 0.5 }, 0.0);
+    let straight = v3(if a.side_mag != 0.0 { out.x * 0.5 } else { 0.0 }, if a.side_mag != 0.0 { 0.0 } else if up_mag { 0.10 } else if belt.is_some() { -0.12 } else { out.y * 0.5 }, 0.0);
     let drop = straight * (mo.mag * (1.0 - mo.mag) * 2.0) + out * (mo.mag * mo.mag);
     // El de abajo entra y sale basculando sobre su encaje, como los de verdad
     let (ks, kc) = if swaps_mag(idx) { (-0.55 * (mo.mag * 2.5).min(1.0)).sin_cos() } else { (0.0, 1.0) };
     let seat = a.mag.map_or(V3::ZERO, |(z, y)| v3(0.0, y + 0.07, z));
     let rock = |q: V3| v3(q.x, q.y * kc - q.z * ks, q.y * ks + q.z * kc);
-    let held_at = a.mag.map_or(V3::ZERO, |(z, y)| v3(a.side_mag - if a.pan { 0.11 } else { 0.0 } + a.side, y, z));
     let mag_at = seat + rock(held_at - seat) + drop;
     if mo.mag < 0.98 && (!pistol || mo.mag > 0.0 || near) {
         put(g, &parts[MAG], |q, n| (base + turn(seat + rock(q - seat) + drop), turn(rock(n))));
@@ -608,7 +642,7 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3], mo: &Motion, near:
         match how {
             Load::Clip | Load::EnBloc => {
                 // Viene de la derecha, se pone encima y el pulgar lo empuja abajo
-                let c = base + turn(path(v3(0.20, -0.22, port.0 - 0.10), v3(0.05, port.1 + 0.16, port.0), v3(0.0, port.1 + if how == Load::EnBloc { -0.010 } else { 0.004 }, port.0)));
+                let c = base + turn(path(from(0, v3(0.20, -0.22, port.0 - 0.10)), v3(0.05, port.1 + 0.16, port.0), v3(0.0, port.1 + if how == Load::EnBloc { -0.010 } else { 0.004 }, port.0)));
                 round_at = c + u * 0.028 + r * 0.012 - f * 0.006;
                 for n in 0..5 {
                     cartridge(g, c + u * (n as f32 * 0.0118 - 0.020), f, size, true);
@@ -617,13 +651,13 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3], mo: &Motion, near:
             }
             Load::Shells => {
                 let (z, y) = a.gate.unwrap_or(port);
-                round_at = base + turn(path(v3(-0.16, y - 0.26, z - 0.06), v3(-0.02, y - 0.10, z - 0.02), v3(0.0, y + 0.010, z + 0.02)));
+                round_at = base + turn(path(from(1, v3(-0.16, y - 0.26, z - 0.06)), v3(-0.02, y - 0.10, z - 0.02), v3(0.0, y + 0.010, z + 0.02)));
                 cartridge(g, round_at, f, size, true);
             }
             Load::Gate | Load::Break => {
                 let (z, y) = a.drum.unwrap_or(port);
                 let to = if how == Load::Break { swing(v3(0.0, y, z - 0.035)) } else { v3(0.022, y + 0.004, z - 0.035) };
-                round_at = base + turn(path(v3(-0.18, -0.26, z - 0.08), to + v3(-0.02, 0.05, -0.08), to));
+                round_at = base + turn(path(from(1, v3(-0.18, -0.26, z - 0.08)), to + v3(-0.02, 0.05, -0.08), to));
                 let d = if how == Load::Break { (f * hc - u * hs).norm() } else { f };
                 let (ra, rb) = (r, d.cross(r));
                 for n in 0..if how == Load::Break { 6 } else { 1 } {
@@ -648,7 +682,11 @@ pub fn gun_model(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3], mo: &Motion, near:
     let (gz, gy) = a.grip.unwrap_or((-0.045, -0.075));
     let (ez, ey) = a.grip_up.unwrap_or((0.3, 0.95));
     let grip = Grip { shape: Shape::Trigger, at: at(a.side, gy, gz), ax: [r, u * ey + f * ez, f * ey - u * ez] };
-    let pouch = |s: f32| Grip { shape: Shape::Pinch, at: at(0.16 * s, -0.42, 0.02), ax: [r * s, u, f] };
+    let pouch = |s: f32| match belt {
+        // En la cartuchera, con el dorso hacia fuera y la mano entrando de lado
+        Some(b) => Grip { shape: Shape::Pinch, at: b[(s < 0.0) as usize], ax: [(b[0] - b[1]).cross(V3::UP).norm() * -1.0, V3::UP, (b[1] - b[0]).norm() * s] },
+        None => Grip { shape: Shape::Pinch, at: at(0.16 * s, -0.42, 0.02), ax: [r * s, u, f] },
+    };
     let rest = match a.fore {
         Some((z, y)) if a.vertical => Grip { shape: Shape::Fist, at: at(a.side, y, z), ax: [-r, u * 0.97 + f * 0.24, f * 0.97 - u * 0.24] },
         Some((z, y)) => Grip { shape: Shape::Cradle, at: at(a.side, y + 0.026, z) + turn(if def.kind == K::Shotgun { slide } else { V3::ZERO }), ax: [-r, u, f] },

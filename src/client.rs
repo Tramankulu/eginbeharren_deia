@@ -39,7 +39,8 @@ pub struct FrameInput {
     pub grenade: bool,
     pub use_key: bool,
     pub slot: Option<u8>,
-    pub next_slot: bool,
+    /// Rotar entre las tres armas: 1 la siguiente, -1 la anterior
+    pub next_slot: i8,
     /// Culatazo (flanco)
     pub melee: bool,
     /// Granada de humo (flanco)
@@ -334,6 +335,12 @@ impl NetClient {
         for (id, e) in events {
             if id > self.last_event {
                 self.last_event = id;
+                // Lo que se coge del suelo pasa a la mano
+                if let Ev::Pickup { who, gun, weapon: true, .. } = e {
+                    if who == self.my_id {
+                        self.slot = slot_of(crate::sim::gun(gun).kind) as u8;
+                    }
+                }
                 self.events.push(e);
             }
         }
@@ -376,7 +383,6 @@ impl NetClient {
                         self.view_pitch = 0.0;
                         self.pred_err = V3::ZERO;
                         self.kick_back = 0.0;
-                        self.slot = ps.slot;
                     }
                 }
                 self.pred = Some(p);
@@ -448,10 +454,10 @@ impl NetClient {
             self.edges |= btn::MOUNT;
         }
         if let Some(s) = inp.slot {
-            self.slot = s.min(1);
+            self.slot = s.min(2);
         }
-        if inp.next_slot {
-            self.slot = 1 - self.slot.min(1);
+        if inp.next_slot != 0 {
+            self.slot = (self.slot as i8 + inp.next_slot).rem_euclid(3) as u8;
         }
 
         self.clock += dt as f64 * TICK_HZ as f64;
@@ -481,12 +487,12 @@ impl NetClient {
             if inp.use_key {
                 b |= btn::USE;
             }
-            // Arma vacía del todo (cargador y reserva): se saca la otra si le queda munición
+            // Arma vacía del todo (cargador y reserva): se saca otra que tenga munición
             if let Some(p) = self.pred.as_ref() {
-                let cur = (self.slot as usize).min(1);
+                let cur = (self.slot as usize).min(2);
                 let empty = |a: &Ammo| a.mag == 0 && a.reserve == 0;
-                if !p.is_mounted() && empty(&p.ammo[cur]) && !empty(&p.ammo[1 - cur]) {
-                    self.slot = 1 - cur as u8;
+                if !p.is_mounted() && empty(&p.ammo[cur]) {
+                    self.slot = (1..3).map(|k| (cur + k) % 3).find(|&k| !empty(&p.ammo[k])).unwrap_or(cur) as u8;
                 }
             }
             let cmd = Cmd {
@@ -553,9 +559,10 @@ impl NetClient {
         w.u8(self.team_req);
         w.u8(self.army);
         w.u8(self.loadout.class);
-        w.u8(self.loadout.primary);
         w.u8(self.loadout.perk);
-        w.u8(self.loadout.secondary);
+        for g in self.loadout.guns {
+            w.u8(g);
+        }
         w.u8(self.level);
         w.bool(self.ready);
         match self.chat_pending.as_mut() {

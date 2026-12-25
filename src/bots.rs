@@ -205,7 +205,7 @@ impl Brain {
         self.seq += 1;
         self.say_cd -= dt;
         self.nade_cd -= dt;
-        let mut cmd = Cmd { seq: self.seq, view_tick: tick, yaw: self.yaw, pitch: self.pitch, fwd: 0, strafe: 0, buttons: 0, slot: 0 };
+        let mut cmd = Cmd { seq: self.seq, view_tick: tick, yaw: self.yaw, pitch: self.pitch, fwd: 0, strafe: 0, buttons: 0, slot: ps.slot };
         if !alive {
             self.initialized = false;
             self.via = None;
@@ -569,12 +569,13 @@ impl Brain {
         } else if ads && target.is_some() {
             cmd.buttons |= btn::ADS;
         }
-        // Recargar en calma; cambiar a la pistola si se acaba la munición
+        // Recargar en calma; sacar otra arma si se acaba la munición
         let a = ps.ammo[ps.slot as usize];
         if target.is_none() && a.mag * 3 < def.mag && a.reserve > 0 && ps.reload_t <= 0.0 {
             cmd.buttons |= btn::RELOAD;
         }
-        cmd.slot = if ps.ammo[0].mag == 0 && ps.ammo[0].reserve == 0 { 1 } else { 0 };
+        let left = |k: usize| ps.ammo[k].mag + ps.ammo[k].reserve > 0;
+        cmd.slot = [ps.slot as usize, 0, 1, 2].into_iter().find(|&k| left(k)).unwrap_or(2) as u8;
         cmd.yaw = self.yaw;
         cmd.pitch = self.pitch;
         cmd
