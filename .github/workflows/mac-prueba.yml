@@ -2,31 +2,35 @@ name: Mac
 on:
   push:
     branches: [mac]
+permissions:
+  contents: write
 jobs:
   mac:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-15-intel]
+        os: [macos-latest, macos-14, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: bash packaging/mac/make-dmg.sh
-      - name: Abrirlo
+      - name: Copia que dibuja sin tarjeta gráfica
         run: |
-          set -x
-          m=$(mktemp -d); hdiutil attach -nobrowse -mountpoint "$m" dist/*.dmg
-          cp -R "$m/Eginbeharraren deia.app" /Applications/
-          file "/Applications/Eginbeharraren deia.app/Contents/MacOS/eginbeharraren-deia"
-          mkdir fotos
-          DEIA_CAPTURA=$PWD/fotos "/Applications/Eginbeharraren deia.app/Contents/MacOS/eginbeharraren-deia" > fotos/salida.txt 2>&1 & p=$!
-          for i in $(seq 60); do sleep 5; screencapture -x fotos/pantalla.png || true; kill -0 $p || break; done
+          cargo fetch
+          cp -R ~/.cargo/registry/src/*/miniquad-0.4.11 /tmp/mq
+          sed -i '' '/attrs.push(NSOpenGLPFAAccelerated as _);/d' /tmp/mq/src/native/macos.rs
+          cargo build --release --bin eginbeharraren-deia --config 'patch.crates-io.miniquad.path="/tmp/mq"' --target-dir /tmp/blando
+      - name: Fotos
+        run: |
+          mkdir -p fotos
+          DEIA_CAPTURA=$PWD/fotos /tmp/blando/release/eginbeharraren-deia > fotos/salida.txt 2>&1 & p=$!
+          for i in $(seq 90); do sleep 10; kill -0 $p 2>/dev/null || break; done
+          screencapture -x fotos/pantalla.png || true
           kill $p || true; cat fotos/salida.txt; ls fotos
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: "fotos-${{ matrix.os }}", path: fotos }
-      - uses: actions/upload-artifact@v4
-        with: { name: "dmg-${{ matrix.os }}", path: dist/*.dmg }
+          for f in fotos/*.png; do sips -s format jpeg -Z 900 "$f" --out "${f%.png}.jpg" > /dev/null; rm "$f"; done
+          git switch --orphan "mac-fotos-${{ matrix.os }}"
+          git add -f fotos; git -c user.name=Claude -c user.email=noreply@anthropic.com commit -qm "Fotos de la prueba en Mac"
+          git push -f origin HEAD; git switch -f "${{ github.ref_name }}" || git checkout -f "$GITHUB_SHA"
       - run: cargo test --release --lib
+        if: always()
