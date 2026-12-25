@@ -236,6 +236,8 @@ pub struct Motion {
     pub turn: f32,
     /// Cargador: 0 en su sitio, 1 fuera del todo
     pub mag: f32,
+    /// El cargador vacío, que se suelta y cae: 0 en su sitio, 1 fuera de la vista
+    pub fall: Option<f32>,
     /// Revólver abierto
     pub open: f32,
     /// Lo que entra en el arma: 0 lejos, 1 dentro
@@ -244,6 +246,8 @@ pub struct Motion {
     pub right: Reach,
     /// El arma sube y se ladea para enseñar lo que se hace
     pub tilt: f32,
+    /// Ya no enseña el cargador, sino el cerrojo: 0 a 1
+    pub cock: f32,
     /// Sacudida del arma al encajar algo
     pub jolt: f32,
 }
@@ -263,6 +267,11 @@ fn trip(t: f32, a: f32, b: f32, c: f32, d: f32) -> f32 {
 fn knock(t: f32, t0: f32) -> f32 {
     let q = (t - t0) / 0.05;
     if (0.0..4.0).contains(&q) { (q * 2.2).sin() * (-q * 1.1).exp() } else { 0.0 }
+}
+
+/// Tiene la palanca de montar a la izquierda (MP40, BAR…): la alcanza la mano izquierda.
+pub fn bolt_on_left(idx: u8) -> bool {
+    art(idx).is_some_and(|a| a.knob.x < 0.0)
 }
 
 fn bolt_action(idx: u8) -> bool {
@@ -327,10 +336,30 @@ pub fn motion(idx: u8, shot: f32, dry: bool, reload: Option<f32>, rounds: u32) -
     m.tilt = trip(t, 0.0, 0.14, 0.86, 1.0);
     match how {
         Load::Mag => {
-            // Lo agarra, tira, se lo lleva a la cartuchera y vuelve con otro
-            m.mag = trip(t, 0.16, 0.34, 0.40, 0.60);
-            m.left = Reach::at(t, 0.11, &[(0.04, Mag), (0.66, Rest)]);
-            m.jolt = 0.6 * knock(t, 0.17) + knock(t, 0.60);
+            // El que va encima o al lado no cae solo: hay que quitarlo
+            let drops = dry && (swaps_mag(idx) || d.kind == K::Pistol);
+            if dry && !drops {
+                m.mag = trip(t, 0.14, 0.30, 0.36, 0.55);
+                m.jolt = 0.7 * knock(t, 0.14) + 1.3 * knock(t, 0.55);
+            } else if dry {
+                // Vacío: lo suelta, cae solo y la mano ya viene con otro
+                m.fall = (0.13..0.36).contains(&t).then(|| (t - 0.13) / 0.23);
+                m.mag = trip(t, 0.13, 0.20, 0.36, 0.55);
+                m.jolt = 0.7 * knock(t, 0.13) + 1.3 * knock(t, 0.55);
+            } else {
+                // Con balas dentro: lo saca a mano, se lo guarda y vuelve con uno lleno
+                m.mag = trip(t, 0.18, 0.40, 0.48, 0.74);
+                m.jolt = 0.7 * knock(t, 0.18) + 1.3 * knock(t, 0.74);
+            }
+            // El cerrojo, con la mano del lado en que esté
+            let lefty = dry && (d.kind == K::Pistol || bolt_on_left(idx));
+            m.left = match (dry, lefty) {
+                (true, _) if !drops => Reach::at(t, 0.10, &[(0.03, Mag), (0.60, Rest)]),
+                (true, true) => Reach::at(t, 0.09, &[(0.03, Mag), (0.15, Pouch), (0.27, Mag), (0.59, Bolt), (0.84, Rest)]),
+                (true, false) => Reach::at(t, 0.10, &[(0.03, Mag), (0.15, Pouch), (0.27, Mag), (0.60, Rest)]),
+                _ => Reach::at(t, 0.12, &[(0.05, Mag), (0.80, Rest)]),
+            };
+            m.cock = if dry { trip(t, 0.56, 0.68, 0.86, 1.0) } else { 0.0 };
             if holds && dry {
                 m.bolt = 1.0 - ramp(t, 0.76, 0.79);
                 m.jolt += 0.8 * knock(t, 0.78);
@@ -338,7 +367,7 @@ pub fn motion(idx: u8, shot: f32, dry: bool, reload: Option<f32>, rounds: u32) -
                 m.bolt = trip(t, 0.74, 0.81, 0.83, 0.86);
                 m.jolt += 0.8 * knock(t, 0.85);
             }
-            if dry && d.kind != K::Pistol {
+            if dry && !lefty {
                 m.right = Reach::at(t, 0.09, &[(0.64, Bolt), (0.86, Rest)]);
             }
         }
@@ -409,7 +438,7 @@ pub fn reload_noises(idx: u8, dry: bool, rounds: u32) -> Vec<(f32, Pieza)> {
                 K::Smg if d.name != "StG 44" => (SubfusilFuera, SubfusilDentro, MontaSubfusil),
                 _ => (CargadorFuera, CargadorDentro, if d.kind == K::Semi { SueltaCerrojo } else { MontaFusil }),
             };
-            vec![(0.17, out), (0.59, into), (0.75, cock)]
+            if dry { vec![(0.13, out), (0.54, into), (0.75, cock)] } else { vec![(0.18, out), (0.73, into), (0.75, cock)] }
         }
         Load::Clip => return vec![(0.10, CerrojoAbre), (0.50, Peine), (0.80, CerrojoCierra)],
         Load::EnBloc => return vec![(0.10, CerrojoAbre), (0.58, PeineGarand), (0.78, SueltaCerrojo)][dry as usize..].to_vec(),
@@ -599,9 +628,9 @@ pub fn gun_held(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3], mo: &Motion, near: 
     let out = if rocket_gun {
         v3(-0.10, -0.12, 0.35)
     } else if a.pan {
-        v3(-0.30, 0.02, -0.04)
+        v3(-0.46, -0.16, -0.04)
     } else if up_mag {
-        v3(-0.24, 0.02, 0.0)
+        v3(-0.42, -0.26, -0.06)
     } else if a.side_mag != 0.0 {
         v3(-0.36, -0.26, -0.05)
     } else {
@@ -617,7 +646,13 @@ pub fn gun_held(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3], mo: &Motion, near: 
     let seat = a.mag.map_or(V3::ZERO, |(z, y)| v3(0.0, y + 0.07, z));
     let rock = |q: V3| v3(q.x, q.y * kc - q.z * ks, q.y * ks + q.z * kc);
     let mag_at = seat + rock(held_at - seat) + drop;
-    if mo.mag < 0.98 && (!pistol || mo.mag > 0.0 || near) {
+    if let Some(k) = mo.fall {
+        // El vacío cae a plomo, girando un poco, hacia donde esté el suelo
+        let down = V3::UP * (-0.9 * k * k) + turn(straight.norm()) * (0.10 * k.min(0.4));
+        let (ts, tc) = (k * 0.9).sin_cos();
+        let tumble = |q: V3| v3(q.x, q.y * tc - q.z * ts, q.y * ts + q.z * tc);
+        put(g, &parts[MAG], |q, n| (base + turn(held_at + tumble(q - held_at)) + down, turn(tumble(n))));
+    } else if mo.mag < 0.98 && (!pistol || mo.mag > 0.0 || near) {
         put(g, &parts[MAG], |q, n| (base + turn(seat + rock(q - seat) + drop), turn(rock(n))));
     }
 
@@ -628,7 +663,7 @@ pub fn gun_held(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3], mo: &Motion, near: 
     let work = |q: V3| v3(q.x * bc - (q.y - a.bolt_y) * bs, a.bolt_y + q.x * bs + (q.y - a.bolt_y) * bc, q.z - back);
     let spin = |n: V3| v3(n.x * bc - n.y * bs, n.x * bs + n.y * bc, n.z);
     put(g, &parts[BOLT], |q, n| (base + turn(if bolt_action(idx) { work(q) } else { q - V3::Z * back }), turn(spin(n))));
-    let knob = base + turn(if a.knob.x > 8.0 { v3(0.02, port.1, port.0) } else if bolt_action(idx) { work(a.knob) } else { a.knob - V3::Z * back });
+    let knob = base + turn(if pistol { v3(0.0, port.1 + 0.012, port.0 - 0.05) + slide } else if a.knob.x > 8.0 { v3(0.02, port.1, port.0) } else if bolt_action(idx) { work(a.knob) } else { a.knob - V3::Z * back });
 
     // Miras de los lanzacohetes, a la izquierda del tubo
     if rocket_gun {
@@ -773,6 +808,24 @@ mod tests {
             let top = a.parts[0].iter().flat_map(|s| &s.0.v).map(|q| q.0).filter(|q| q.x.abs() < 0.004 && q.z > a.rear - 0.13 && (q.z - a.front).abs() > 0.02 && (q.z - a.rear).abs() > 0.02).fold(-1.0f32, |m, q| m.max(q.y));
             assert!(top < -0.004, "{}: {top}", d.name);
         }
+    }
+
+    /// Con el arma vacía el cargador se suelta y se monta; con balas dentro, ni una cosa ni la otra.
+    #[test]
+    fn recarga_completa_y_parcial() {
+        for (k, d) in GUNS.iter().enumerate().filter(|(k, d)| load_of(*k as u8) == Load::Mag && !matches!(d.kind, K::Mounted | K::Melee)) {
+            let k = k as u8;
+            let run = |dry: bool| (0..=100).map(move |n| motion(k, 9.0, dry, Some(n as f32 / 100.0), 0)).collect::<Vec<_>>();
+            let cocks = |m: &[Motion]| m.iter().any(|m| m.left.to == Hold::Bolt || m.right.to == Hold::Bolt);
+            let (full, part) = (run(true), run(false));
+            assert!(cocks(&full) && !cocks(&part), "{}", d.name);
+            assert!(part.iter().all(|m| m.fall.is_none() && m.bolt == 0.0), "{}", d.name);
+            // El plato y los cargadores de encima o de lado no se caen solos
+            assert_eq!(full.iter().any(|m| m.fall.is_some()), swaps_mag(k) || d.kind == K::Pistol, "{}", d.name);
+            assert!(full.iter().chain(&part).any(|m| m.mag > 0.98), "{}: no cambia de cargador", d.name);
+        }
+        let by_name = |n: &str| GUNS.iter().position(|d| d.name == n).unwrap() as u8;
+        assert!(["MP40", "BAR", "StG 44"].iter().all(|n| bolt_on_left(by_name(n))) && !bolt_on_left(by_name("Thompson")));
     }
 
     /// Al terminar de disparar y de recargar, todo vuelve a su sitio y sin saltos.

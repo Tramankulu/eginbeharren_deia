@@ -4769,7 +4769,9 @@ impl App {
                     shot(&format!("arma_{g:02}_{pose}"), &demo.dir);
                     demo.step += 1;
                 } else {
-                    let at = |t: f32| armas::motion(g, 9.0, true, Some(t), 6);
+                    // DEIA_RECARGA=parcial: con balas aún dentro
+                    let dry = std::env::var("DEIA_RECARGA").map_or(true, |v| v != "parcial");
+                    let at = |t: f32| armas::motion(g, 9.0, dry, Some(t), 6);
                     // Cadera, apuntando, cerrojo atrás y tres momentos de la recarga
                     let m = [Default::default(), Default::default(), armas::motion(g, armas::eject_delay(g).unwrap_or(9.0), false, None, 0), at(0.27), at(0.52), at(0.80)][pose];
                     // Con DEIA_RECARGA, seis momentos de la recarga

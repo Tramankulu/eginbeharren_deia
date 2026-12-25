@@ -1,7 +1,7 @@
 //! Soldados: coloca las piezas esculpidas (`tools/figuras.py`) y las armas
 //! (`armas.rs`) en primera persona, en las manos de otros y en el suelo.
 
-use crate::armas::{draw_hand, gun_held, gun_model, motion, rear_sight, soldier_hand, swaps_mag, wrist_of, Grip, Hold, Motion, Shape, STEEL};
+use crate::armas::{bolt_on_left, draw_hand, gun_held, gun_model, motion, rear_sight, soldier_hand, swaps_mag, wrist_of, Grip, Hold, Motion, Shape, STEEL};
 use crate::geo::*;
 use crate::math::*;
 use crate::sim::{gun, nation as na, GunKind as K};
@@ -504,6 +504,25 @@ pub struct ViewParams {
     pub motion: Motion,
 }
 
+/// Cuánto se empina el arma para enseñar el cargador: los fusiles y el BAR, casi de pie.
+fn show_up(idx: u8) -> f32 {
+    (swaps_mag(idx) && matches!(gun(idx).kind, K::Semi | K::Support)) as u8 as f32
+}
+
+/// Cómo se ladea el arma al recargar: giro a la izquierda, cabeceo y vuelco. Con `cock`
+/// pasa de enseñar el cargador a enseñar el cerrojo, esté a un lado o al otro.
+fn reload_pose(idx: u8, cock: f32) -> [f32; 3] {
+    let bolt = if gun(idx).kind == K::Pistol { [0.34, 0.40, 0.10] } else if bolt_on_left(idx) { [0.34, 0.30, 0.50] } else { [0.10, 0.24, -0.34] };
+    let mag = match gun(idx).kind {
+        K::Pistol => [0.42, 0.62, 0.42],
+        K::Shotgun => [0.55, 0.42, 0.85],
+        _ if show_up(idx) > 0.0 => [0.24, 0.78, 0.55],
+        _ if swaps_mag(idx) => [0.52, 0.42, 0.78],
+        _ => return [0.30, 0.34, 0.24],
+    };
+    [0, 1, 2].map(|k| lerp(mag[k], bolt[k], cock))
+}
+
 /// Arma y manos en primera persona. Devuelve el arma ya colocada.
 pub fn viewmodel(g: &mut Geo, eye: V3, fwd: V3, right: V3, up: V3, v: &ViewParams) -> Held {
     let ads = v.ads;
@@ -538,18 +557,19 @@ pub fn viewmodel(g: &mut Geo, eye: V3, fwd: V3, right: V3, up: V3, v: &ViewParam
     }
     // Al recargar, el arma sube y se ladea; con el cerrojo, solo un poco
     let mo = &v.motion;
-    let work = if kind == K::Pistol { v3(0.03, -0.02, 0.39) } else if kind == K::Rocket { v3(0.02, -0.10, 0.42) } else { v3(0.075, -0.030, 0.38) };
+    let work = if kind == K::Pistol { v3(0.03, -0.02, 0.39) } else if kind == K::Rocket { v3(0.02, -0.10, 0.42) } else { v3(0.075, -0.030, 0.38) + v3(0.0, -0.10, 0.02) * (show_up(v.gun) * (1.0 - mo.cock)) };
     off = off.lerp(work, mo.tilt);
     off.y += mo.jolt * 0.010;
-    yaw -= mo.tilt * 0.30;
-    pitch += mo.jolt * 0.025 + mo.tilt * 0.34 + mo.turn * 0.02 * (1.0 - mo.tilt);
+    let show = reload_pose(v.gun, mo.cock);
+    yaw -= mo.tilt * show[0];
+    pitch += mo.jolt * (0.025 + 0.030 * mo.tilt) + mo.tilt * show[1] + mo.turn * 0.02 * (1.0 - mo.tilt);
     // Culatazo: el cañón se va a la izquierda y la culata cruza por delante
     yaw -= mk * 1.75;
     pitch -= mk * 0.45;
     let f = (fwd * (yaw.cos() * pitch.cos()) + right * (yaw.sin() * pitch.cos()) + up * pitch.sin()).norm();
     let r0 = f.cross(up).norm();
     let u0 = r0.cross(f).norm();
-    let roll = -0.10 * (1.0 - ads) * (kind != K::Mounted) as i32 as f32 - mo.tilt * if swaps_mag(v.gun) { 0.62 } else { 0.24 } - mo.turn * 0.10 * (1.0 - mo.tilt);
+    let roll = -0.10 * (1.0 - ads) * (kind != K::Mounted) as i32 as f32 - mo.tilt * show[2] - mo.turn * 0.10 * (1.0 - mo.tilt);
     let (r, u) = ((r0 * roll.cos() + u0 * roll.sin()).norm(), (u0 * roll.cos() - r0 * roll.sin()).norm());
     let base = eye + right * off.x + up * off.y + fwd * off.z;
     let held = gun_model(g, v.gun, base, [r, u, f], mo, true);
