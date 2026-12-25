@@ -2,6 +2,7 @@ name: Mac
 on:
   push:
     branches: [mac]
+concurrency: { group: mac, cancel-in-progress: true }
 permissions:
   contents: write
 jobs:
@@ -32,16 +33,6 @@ jobs:
             case $i in 3|20|60) sample $p 3 -file fotos/muestra$i.txt > /dev/null || true;; esac
           done
           kill $p || true; cat fotos/salida.txt; ls fotos
-      - name: El de verdad
-        if: matrix.os == 'macos-latest'
-        run: |
-          cargo build --release --bin eginbeharraren-deia
-          mkdir -p fotos/verdad
-          DEIA_CAPTURA=$PWD/fotos/verdad target/release/eginbeharraren-deia > fotos/verdad.txt 2>&1 & p=$!
-          for i in $(seq 18); do sleep 10; kill -0 $p 2>/dev/null || break; done
-          screencapture -x fotos/pantalla.png || true
-          sample $p 3 -file fotos/muestra_verdad.txt > /dev/null || true
-          kill $p || true; cat fotos/verdad.txt
       - name: Guardar
         if: always()
         run: |
