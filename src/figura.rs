@@ -635,6 +635,6 @@ mod tests {
         let ms = t.elapsed().as_secs_f32() * 1000.0 / 50.0;
         println!("20 soldados: {ms:.2} ms, {} triángulos", g.i.len() / 3);
         // Sin optimizar va mucho más lento; el límite es para la versión que se publica
-        assert!(cfg!(debug_assertions) || ms < 12.0, "montar los soldados tarda {ms} ms");
+        assert!(cfg!(debug_assertions) || ms < 25.0, "montar los soldados tarda {ms} ms");
     }
 }

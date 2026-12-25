@@ -17,23 +17,35 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/cache@v4
         with: { path: "/tmp/blando\n~/.cargo/registry", key: "blando-${{ matrix.os }}-${{ github.sha }}", restore-keys: "blando-${{ matrix.os }}-" }
-      - name: Copia que dibuja sin tarjeta gráfica
+      - name: Copia que dibuja sin ventana
         run: |
           cargo fetch
-          rm -rf /tmp/mq; cp -Rp ~/.cargo/registry/src/*/miniquad-0.4.11 /tmp/mq
-          sed -i '' '/attrs.push(NSOpenGLPFAAccelerated as _);/d' /tmp/mq/src/native/macos.rs
+          rm -rf /tmp/mq; cp -Rp ~/.cargo/registry/src/*/miniquad-0.4.11 /tmp/mq; chmod -R u+w /tmp/mq
+          python3 tools/revisa/mac_sin_ventana.py /tmp/mq
           cargo build --release --bin eginbeharraren-deia --config 'patch.crates-io.miniquad.path="/tmp/mq"' --target-dir /tmp/blando --config profile.release.strip=false
       - name: Fotos
         run: |
           mkdir -p fotos
           DEIA_CAPTURA=$PWD/fotos /tmp/blando/release/eginbeharraren-deia > fotos/salida.txt 2>&1 & p=$!
-          for i in $(seq 60); do
+          for i in $(seq 72); do
             sleep 10; kill -0 $p 2>/dev/null || break
-            case $i in 2|12|50) sample $p 3 -file fotos/muestra$i.txt > /dev/null || true; screencapture -x fotos/pantalla$i.png || true;; esac
+            case $i in 3|20|60) sample $p 3 -file fotos/muestra$i.txt > /dev/null || true;; esac
           done
-          screencapture -x fotos/pantalla.png || true
           kill $p || true; cat fotos/salida.txt; ls fotos
-          for f in fotos/*.png; do sips -s format jpeg -Z 900 "$f" --out "${f%.png}.jpg" > /dev/null; rm "$f"; done
+      - name: El de verdad
+        if: matrix.os == 'macos-latest'
+        run: |
+          cargo build --release --bin eginbeharraren-deia
+          mkdir -p fotos/verdad
+          DEIA_CAPTURA=$PWD/fotos/verdad target/release/eginbeharraren-deia > fotos/verdad.txt 2>&1 & p=$!
+          for i in $(seq 18); do sleep 10; kill -0 $p 2>/dev/null || break; done
+          screencapture -x fotos/pantalla.png || true
+          sample $p 3 -file fotos/muestra_verdad.txt > /dev/null || true
+          kill $p || true; cat fotos/verdad.txt
+      - name: Guardar
+        if: always()
+        run: |
+          for f in $(find fotos -name '*.png'); do sips -s format jpeg -Z 900 "$f" --out "${f%.png}.jpg" > /dev/null; rm "$f"; done
           git switch --orphan "mac-fotos-${{ matrix.os }}"
           git add -f fotos; git -c user.name=Claude -c user.email=noreply@anthropic.com commit -qm "Fotos de la prueba en Mac"
-          git push -f origin HEAD; git switch -f "${{ github.ref_name }}" || git checkout -f "$GITHUB_SHA"
+          git push -f origin HEAD
