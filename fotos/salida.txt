@@ -1,0 +1,14 @@
+escenario: 917049 vértices, 831629 triángulos, 1706 bloques, 676 puntos de paso
+escenario preparado en 11.29 s
+vista 2: 64959 ms
+vista 3: 7561 ms
+vista 6: 6663 ms
+vista 7: 7795 ms
+vista 9: 9258 ms
+vista 10: 9069 ms
+vista 12: 9378 ms
+vista soldados a 6 m: 246747 vértices, crear 3.89 ms, empaquetar 8.43 ms
+vista soldados a 14 m: 171431 vértices, crear 2.99 ms, empaquetar 5.49 ms
+vista soldados a 24 m: 84934 vértices, crear 1.47 ms, empaquetar 2.34 ms
+vista soldados a 40 m: 61855 vértices, crear 0.90 ms, empaquetar 1.37 ms
+vista soldados a 70 m: 38555 vértices, crear 0.54 ms, empaquetar 0.67 ms
