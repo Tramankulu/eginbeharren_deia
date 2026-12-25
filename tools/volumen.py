@@ -16,11 +16,11 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Una franja por material (BGR). El sombreador da brillo a los aceros (primeras
 # franjas) y un poco de barniz a las maderas (las siguientes).
 MAT = {
-    "acero": (84, 80, 78), "acero_osc": (64, 60, 58), "acero_claro": (138, 130, 124), "negro": (20, 17, 17),
-    "nogal": (50, 78, 122), "arce": (46, 88, 146), "roble": (76, 126, 172), "nogal_osc": (50, 66, 92),
-    "baquelita": (52, 56, 74), "oliva": (78, 118, 128), "arena": (112, 158, 176), "camo": (62, 92, 88), "laton": (84, 160, 206),
+    "acero": (87, 76, 70), "acero_osc": (65, 54, 49), "acero_claro": (144, 131, 122), "negro": (22, 19, 20),
+    "nogal": (48, 75, 116), "arce": (52, 87, 137), "roble": (76, 121, 165), "nogal_osc": (44, 62, 90),
+    "baquelita": (52, 56, 74), "oliva": (72, 116, 120), "arena": (106, 152, 174), "camo": (62, 92, 88), "laton": (84, 160, 206),
     "cacha": (40, 64, 100), "piel": (134, 172, 220),
-    "tela_us": (72, 112, 122), "tela_uk": (78, 122, 142), "tela_ru": (70, 122, 146), "tela_de": (92, 100, 98), "tela_z": (74, 82, 80),
+    "tela_us": (76, 124, 136), "tela_uk": (80, 123, 141), "tela_ru": (76, 132, 157), "tela_de": (98, 108, 106), "tela_z": (74, 82, 80),
 }
 FRANJA, ANCHO = 48, 1024
 ALTO = 1024
@@ -39,7 +39,8 @@ def materiales():
             y = np.arange(FRANJA)[:, None] + 5 * np.sin(np.arange(ANCHO) / 70 + k)[None]
             v += 0.7 * np.sin(y * 0.9 + 2.0 * v)
             f = 1 - 0.16 * np.clip(v - 0.2, 0, 1) - 0.20 * (v > 1.1) + 0.09 * (v < -1.0)
-            b *= cv2.GaussianBlur(f.astype(np.float32), (0, 0), 0.7)[..., None]
+            # La veta tira a rojiza, no a negra
+            b *= cv2.GaussianBlur(f.astype(np.float32), (0, 0), 0.7)[..., None] ** np.array([1.5, 1.2, 0.8], np.float32)
         elif n.startswith("acero") or n in ("oliva", "arena", "baquelita"):
             m = cv2.GaussianBlur(rng.normal(0, 1, (FRANJA, ANCHO)).astype(np.float32), (0, 0), 9)
             b *= (1 + 0.05 * (m / m.std() > 0.8))[..., None]
@@ -54,6 +55,11 @@ def materiales():
                 x, y, l = rng.uniform(0, ANCHO), rng.uniform(0, FRANJA), rng.uniform(8, 22)
                 q = np.array([[x, y], [x + rng.uniform(3, 7), y + l / 2], [x + rng.uniform(-2, 3), y + l]], np.float32)
                 cv2.polylines(b, [np.round(q * 8).astype(np.int32)], False, tuple(float(v * 0.66) for v in c), 1, cv2.LINE_AA, 3)
+        if not n.startswith(("tela", "piel")):
+            # Trazo de pincel: hebras finas a lo largo y manchas anchas
+            for x, y, q in ((18, 1.2, 0.022), (55, 6, 0.030)):
+                m = cv2.GaussianBlur(rng.normal(0, 1, (FRANJA, ANCHO)).astype(np.float32), (0, 0), sigmaX=x, sigmaY=y)
+                b *= (1 + q * m / m.std())[..., None]
         t[k * FRANJA:(k + 1) * FRANJA] = np.clip(b, 0, 255)
     return t
 
