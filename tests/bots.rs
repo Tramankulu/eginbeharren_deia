@@ -327,8 +327,9 @@ fn los_amigos_empiezan_sin_quien_la_crea() {
 /// y en zombis se repite la oleada.
 #[test]
 fn morir_a_solas_no_acaba_la_partida() {
-    for mode in [Mode::Dm, Mode::Tdm, Mode::Ctf, Mode::Hq, Mode::Zombies] {
-        let mut s = server(vec![mode], if mode == Mode::Zombies { 0 } else { 6 }, None);
+    let mut total = (0, 0);
+    for mode in [Mode::Dm, Mode::Tdm, Mode::Ctf, Mode::Hq] {
+        let mut s = server(vec![mode], 6, None);
         s.cfg.min_players = 1;
         let addr: SocketAddr = format!("127.0.0.1:{}", s.local_port()).parse().unwrap();
         let world = World::village();
@@ -348,10 +349,79 @@ fn morir_a_solas_no_acaba_la_partida() {
             back += (deaths > 0 && !was && me.alive) as u32;
             was = me.alive;
         }
-        if mode == Mode::Zombies {
-            assert!(deaths > 0 && back > 0, "{deaths} muertes y {back} vueltas");
-            // 0: justo en los cinco segundos antes de repetirla
-            assert!(s.wave <= 1, "no se repite la oleada: va por la {}", s.wave);
+        total = (total.0 + deaths, total.1 + back);
+    }
+    assert!(total.0 > 0 && total.1 > 0, "{} muertes y {} vueltas", total.0, total.1);
+}
+
+/// Todos los modos acaban y dan paso a otro mapa, también a solas y en zombis.
+#[test]
+fn todos_los_modos_acaban_y_cambian_de_mapa() {
+    for mode in Mode::ALL {
+        let mut s = server(vec![mode], if mode == Mode::Zombies { 0 } else { 6 }, Some(1));
+        (s.cfg.min_players, s.cfg.maps) = (1, vec![0, deia::world::FARM]);
+        let addr: SocketAddr = format!("127.0.0.1:{}", s.local_port()).parse().unwrap();
+        let world = World::village();
+        let mut c = NetClient::connect(addr, "Solo").unwrap();
+        c.ready = true;
+        let mut ended = false;
+        for _ in 0..20 * 60 * TICK_HZ {
+            c.update(&FrameInput::default(), DT, &world);
+            s.update();
+            ended |= s.phase == Phase::Intermission;
+            if ended && s.phase != Phase::Intermission {
+                break;
+            }
+        }
+        assert!(ended, "{mode:?} no acaba nunca");
+        assert_eq!(s.world.map_id, deia::world::FARM, "{mode:?} repite mapa");
+    }
+}
+
+/// Quien aloja la partida decide qué se juega después.
+#[test]
+fn al_acabar_se_elige_lo_siguiente() {
+    let mut s = server(vec![Mode::Zombies], 0, None);
+    let addr: SocketAddr = format!("127.0.0.1:{}", s.local_port()).parse().unwrap();
+    let world = World::village();
+    let mut c = NetClient::connect(addr, "Anfitrión").unwrap();
+    (c.ready, c.army) = (true, nation::DE);
+    let mut until = |s: &mut Server, what: &dyn Fn(&Server) -> bool| {
+        for _ in 0..240 * TICK_HZ {
+            c.update(&FrameInput::default(), DT, &world);
+            s.update();
+            if what(s) {
+                return;
+            }
+        }
+        panic!("no llega: {:?}, oleada {}", s.phase, s.wave);
+    };
+    let alive = |s: &Server| s.slots.iter().flatten().any(|p| !p.is_bot() && p.alive);
+    until(&mut s, &|s| s.phase == Phase::Playing && alive(s));
+    // Fuera de tiempo no hace nada
+    s.choose(Choice::Play(Mode::Tdm, 1));
+    assert_eq!((s.mode, s.world.map_id), (Mode::Zombies, 0));
+    s.wave = 5;
+    until(&mut s, &|s| s.phase == Phase::Intermission);
+    s.choose(Choice::Wave);
+    until(&mut s, &|s| s.phase == Phase::Playing && alive(s));
+    assert_eq!(s.wave, 5, "no se repite la misma oleada");
+    s.choose(Choice::End);
+    assert_eq!(s.phase, Phase::Intermission);
+    s.choose(Choice::Play(Mode::Dm, 999));
+    assert_eq!(s.phase, Phase::Intermission, "un mapa que no existe");
+    s.choose(Choice::Play(Mode::Dm, deia::world::TUNIS));
+    assert_eq!((s.mode, s.world.map_id, s.phase), (Mode::Dm, deia::world::TUNIS, Phase::Warmup));
+}
+
+/// Con todos los mapas, cada modo pasa por todos.
+#[test]
+fn cada_modo_recorre_todos_los_mapas() {
+    for modes in 1..=6usize {
+        let cfg = ServerConfig { modes: Mode::ALL[..modes].to_vec(), maps: (0..9).collect(), ..Default::default() };
+        for m in 0..modes {
+            let seen: std::collections::HashSet<u32> = (0..modes * 9).filter(|n| n % modes == m).map(|n| cfg.map_at(n)).collect();
+            assert_eq!(seen.len(), 9, "modo {m} de {modes}");
         }
     }
 }
@@ -392,6 +462,7 @@ fn se_elige_el_ejercito() {
         (0, Mode::Dm, nation::RU, 1, nation::RU),
         (0, Mode::Dm, nation::DE, 2, nation::DE),
         (0, Mode::Zombies, nation::RU, 1, nation::RU),
+        (0, Mode::Zombies, nation::DE, 1, nation::DE),
         // En Stalingrado solo hay soviéticos y alemanes; y un número raro no rompe nada
         (deia::world::STATION, Mode::Tdm, nation::US, 1, nation::RU),
         (0, Mode::Tdm, 77, 1, nation::US),

@@ -29,7 +29,7 @@ los que se trepa, incendios y cazas que cruzan el cielo.
 
 **La granja** es para fusiles y miras: setos altos con pasos, trigales en los que se esconde quien
 se tumba (también de los bots), corral con casa, establo y un granero con altillo, una casa en
-ruinas y un tanque quemado. Quien crea la partida elige uno de los mapas o todos por turnos.
+ruinas y un tanque quemado. Quien crea la partida elige uno de los mapas o todos al azar, y al acabar cada partida elige el mapa y el modo de la siguiente.
 
 ![Túnez](docs/capturas/tunez.jpg)
 

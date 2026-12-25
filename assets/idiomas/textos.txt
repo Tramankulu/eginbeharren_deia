@@ -53,7 +53,7 @@ Cancelar | Utzi | Cancel | Annuler | Abbrechen | Отмена | Cancel·lar | Ca
 Aliados | Aliatuak | Allies | Alliés | Alliierte | Союзники | Aliats | Aliados | | Kevredidi
 Mapa | Mapa | Map | Carte | Karte | Карта | Mapa | Mapa | | Kartenn
 La granja | Baserria | The farm | La ferme | Der Bauernhof | Ферма | La granja | A granxa | La granja | Ar feurm
-Todos, por turnos | Denak, txandaka | All, in turn | Toutes, à tour de rôle | Alle im Wechsel | Все по очереди | Tots, per torns | Todos, por quendas | Tots, per torns | An holl, tro-ha-tro
+Todos, al azar | Denak, zoriz | All, at random | Toutes, au hasard | Alle, zufällig | Все, случайно | Tots, a l'atzar | Todos, ao chou | Tots, a l'atzar | An holl, dre zegouezh
 Sainte-Mère-Église | Sainte-Mère-Église | Sainte-Mère-Église | Sainte-Mère-Église | Sainte-Mère-Église | Сент-Мер-Эглиз | Sainte-Mère-Église | Sainte-Mère-Église | Sainte-Mère-Église | Sainte-Mère-Église
 Estación de Stalingrado | Stalingradoko geltokia | Stalingrad station | Gare de Stalingrad | Bahnhof Stalingrad | Вокзал Сталинграда | Estació de Stalingrad | Estación de Stalingrado | Estació de Stalingrad | Ti-gar Stalingrad
 Batería de Brécourt | Brécourteko bateria | Brécourt battery | Batterie de Brécourt | Batterie Brécourt | Батарея Брекур | Bateria de Brécourt | Batería de Brécourt | Bateria de Brécourt | Batiri Brécourt
@@ -265,7 +265,7 @@ El Eje ha tomado el cuartel general | Ardatzak egoitza nagusia hartu du | The Ax
 ¡El Eje ha destruido el cuartel general enemigo! | Ardatzak etsaiaren egoitza nagusia suntsitu du! | The Axis has destroyed the enemy headquarters! | L'Axe a détruit le quartier général ennemi ! | Die Achse hat das feindliche Hauptquartier zerstört! | Ось уничтожила вражеский штаб! | L'Eix ha destruït el quarter general enemic! | O Eixo destruíu o cuartel xeral inimigo! | | An Ahel en deus distrujet penngarter an enebour !
 El cuartel general se traslada a otro sitio | Egoitza nagusia beste toki batera doa | The headquarters is moving elsewhere | Le quartier général se déplace | Das Hauptquartier zieht um | Штаб перемещается в другое место | El quarter general es trasllada a un altre lloc | O cuartel xeral trasládase a outro sitio | | Ar penngarter a ziloj d'ul lec'h all
 Oleada {}: ¡ya vienen! | {}. olatua: badatoz! | Wave {}: here they come! | Vague {} : les voilà ! | Welle {}: Sie kommen! | Волна {}: они идут! | Onada {}: ja vénen! | Vaga {}: xa veñen! | Onada {}: ja venen! | Gwagenn {} : setu int o tont !
-Oleada {}: habéis caído, empieza de nuevo | {}. olatua: erori zarete, berriro hasten da | Wave {}: you fell, it starts again | Vague {} : vous êtes tombés, elle recommence | Welle {}: ihr seid gefallen, sie beginnt von vorn | Волна {}: вы погибли, она начинается заново | Onada {}: heu caigut, torna a començar | Vaga {}: caestes, comeza de novo | Onada {}: heu caigut, torna a començar | Gwagenn {}: kouezhet oc'h, adkregiñ a ra
+Repetir la oleada | Olatua errepikatu | Replay the wave | Rejouer la vague | Welle wiederholen | Повторить волну | Repeteix l'onada | Repetir a vaga | Repetix l'onada | Adc'hoari ar wagenn
 ¡Oleada {} superada! La siguiente llega en 10 segundos | {}. olatua gaindituta! Hurrengoa 10 segundo barru dator | Wave {} cleared! The next one arrives in 10 seconds | Vague {} repoussée ! La suivante arrive dans 10 secondes | Welle {} überstanden! Die nächste kommt in 10 Sekunden | Волна {} отбита! Следующая через 10 секунд | Onada {} superada! La següent arriba d'aquí a 10 segons | Vaga {} superada! A seguinte chega en 10 segundos | Onada {} superada! La següent arriba en 10 segons | Gwagenn {} trec'het ! An hini war-lerc'h a erruo a-benn 10 eilenn
 
 # ---------------------------------------------------------------- Avisos de los bots
@@ -400,3 +400,7 @@ Color de la mira | Miraren kolorea | Crosshair colour | Couleur du viseur | Farb
 Tamaño de la mira | Miraren tamaina | Crosshair size | Taille du viseur | Größe des Fadenkreuzes | Размер прицела | Mida de la mira | Tamaño da mira | | Ment ar biz
 Probar | Probatu | Test | Essayer | Testen | Проверить | Provar | Probar | | Esaeañ
 Esa tecla ya se usaba. {} pasa a {} | Tekla hori erabilita zegoen. {}: orain {} | That key was in use. {} is now {} | Cette touche était déjà utilisée. {} passe à {} | Die Taste war belegt. {} liegt jetzt auf {} | Клавиша была занята. {}: теперь {} | Aquesta tecla ja s'usava. {} passa a {} | Esa tecla xa se usaba. {} pasa a {} | | Implijet e oa ar stokell-se. {} zo bremañ war {}
+Elige lo siguiente: | Aukeratu hurrengoa: | Choose what's next: | Choisis la suite : | Wähle, was als Nächstes kommt: | Выберите, что дальше: | Tria què ve ara: | Escolle o seguinte: | Tria què ve ara: | Dibab petra a zeu goude:
+Cambiar de mapa | Mapa aldatu | Change map | Changer de carte | Karte wechseln | Сменить карту | Canvia de mapa | Cambiar de mapa | Canvia de mapa | Cheñch kartenn
+Tu ejército | Zure armada | Your army | Ton armée | Deine Armee | Твоя армия | El teu exèrcit | O teu exército | El teu exèrcit | Da arme
+Jugar | Jokatu | Play | Jouer | Spielen | Играть | Juga | Xogar | Juga | C'hoari

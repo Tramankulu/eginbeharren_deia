@@ -18,7 +18,7 @@ use deia::figura::{self, SoldierLook, ViewParams};
 use deia::geo::{self, Geo, Vtx};
 use deia::math::{lerp, v3, Rng, V3};
 use deia::net::*;
-use deia::server::{spawn_listen_server, Live, ServerConfig, SITE_RADIUS};
+use deia::server::{spawn_listen_server, Choice, Live, ServerConfig, SITE_RADIUS};
 use deia::sfx;
 use deia::shader;
 use deia::tunel::{State as TunnelState, Tunnel};
@@ -1070,6 +1070,9 @@ fn addr_char(c: char) -> bool {
 const STEPPER_W: f32 = 226.0;
 
 /// Ajuste con botones - y +, en una fila de ancho `w`.
+/// Alto de lo que se elige al acabar la partida, al pie de la pantalla.
+const NEXT_H: f32 = 236.0;
+
 fn stepper(x: f32, y: f32, w: f32, label: &str, value: &str) -> i32 {
     txt(label, x, y + 24.0, fit(FontKind::Ui, label, 22.0, w - STEPPER_W - 10.0), DIM);
     let x = x + w - STEPPER_W;
@@ -1128,6 +1131,10 @@ struct App {
     /// Entrenamiento: ejército cuyas armas enseña el menú
     /// Ejército que se está viendo en el equipamiento
     kit_nation: u8,
+    /// Orden al azar de los mapas de la partida que se aloja
+    map_order: Vec<u32>,
+    /// Lo que se está eligiendo para la siguiente partida, con la que se aloja acabada
+    next: Option<(Mode, u8)>,
     /// Paso del equipamiento: 0 ejército, 1 arma principal, 2 secundaria
     kit_step: u8,
     /// Hacia dónde mira el soldado del equipamiento
@@ -1260,6 +1267,8 @@ impl App {
             aim_on: false,
             sprint_on: false,
             kit_nation: nation::US,
+            map_order: (0..deia::world::MAPS.len() as u32).collect(),
+            next: None,
             kit_step: 0,
             kit_act: 0,
             kit_turn: 0.0,
@@ -1376,6 +1385,8 @@ impl App {
     }
 
     fn grab(&self, on: bool) {
+        // Eligiendo la siguiente partida hace falta el ratón
+        let on = on && self.next.is_none();
         set_cursor_grab(on);
         show_mouse(!on);
     }
@@ -1494,7 +1505,7 @@ impl App {
             allied_nation: self.settings.host_nation,
             maps: match self.settings.host_map as u32 {
                 m if deia::world::builtin(m) => vec![m],
-                _ => (0..deia::world::MAPS.len() as u32).collect(),
+                _ => self.map_order.clone(),
             },
             // Con bots se puede empezar a jugar solo
             min_players: if self.settings.host_bots > 0 { 1 } else { 2 },
@@ -1506,6 +1517,10 @@ impl App {
     /// Abre la partida sin entrar en ella: desde ese momento los amigos ya pueden
     /// jugar con el código, esté o no dentro quien la aloja.
     fn open_host(&mut self, training: Option<Mode>) -> bool {
+        for i in (1..self.map_order.len()).rev() {
+            let k = self.rng.index(i + 1);
+            self.map_order.swap(i, k);
+        }
         let mut cfg = self.host_config();
         if let Some(m) = training {
             cfg = ServerConfig { training: true, port: 0, modes: vec![m], bots: 7, bot_skill: deia::server::bot_skill_of(0), min_players: 1, maps: vec![(self.settings.host_map as u32).min(deia::world::MAPS.len() as u32 - 1)], ..cfg };
@@ -1671,7 +1686,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
 
     /// Lo último que se jugó, para el botón «Jugar ya».
     fn last_play(&self) -> String {
-        let map = lang::tr(deia::world::MAPS.get(self.settings.host_map as usize).copied().unwrap_or("Todos, por turnos"));
+        let map = lang::tr(deia::world::MAPS.get(self.settings.host_map as usize).copied().unwrap_or("Todos, al azar"));
         let modes = |m: &str| m.split(',').filter_map(Mode::parse).map(|m| lang::tr(m.name())).collect::<Vec<_>>().join(", ");
         match self.settings.last_play.split_once(':') {
             _ if self.host.is_some() => lang::tr("Tu partida abierta"),
@@ -1888,7 +1903,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let d = stepper(x, 342.0, col, "Nivel de los bots", levels[self.settings.host_bot_skill.min(3) as usize]);
         self.settings.host_bot_skill = (self.settings.host_bot_skill as i32 + d).clamp(0, 3) as u8;
         self.nation_stepper(x, 382.0, col);
-        self.map_picker(Rect::new(x2, 262.0, col, 154.0), Rect::new(x, 428.0, w, 46.0), true);
+        self.settings.host_map = self.map_picker(Some(Rect::new(x2, 262.0, col, 154.0)), Rect::new(x, 428.0, w, 46.0), true, self.settings.host_map);
 
         let line = |s: &str, y: f32, size: f32, c: Color| txt(s, x, y, fit(FontKind::Ui, s, size, w), c);
         line("Modos (se juegan en rotación, en este orden):", 500.0, 20.0, CREAM);
@@ -1948,10 +1963,11 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         draw_texture_ex(&self.map_photos, r.x, r.y, WHITE, DrawTextureParams { dest_size: Some(vec2(r.w, r.h)), source, ..Default::default() });
     }
 
-    /// Elegir mapa: la foto grande en `big` y todas en la tira `strip`; con `all`, también todos por turnos.
-    fn map_picker(&mut self, big: Rect, strip: Rect, all: bool) {
+    /// Elegir mapa: la foto grande en `big` y todas en la tira `strip`; con `all`, también todos al azar. Devuelve el elegido.
+    fn map_picker(&self, big: Option<Rect>, strip: Rect, all: bool, cur: u8) -> u8 {
         let n = deia::world::MAPS.len() + all as usize;
-        let cur = (self.settings.host_map as usize).min(n - 1);
+        let cur = (cur as usize).min(n - 1);
+        let mut picked = cur;
         let mouse: Vec2 = mouse_position().into();
         let mut shown = cur;
         let w = (strip.w + 6.0) / n as f32 - 6.0;
@@ -1963,21 +1979,32 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             if hover {
                 shown = k;
                 if is_mouse_button_pressed(MouseButton::Left) {
-                    self.settings.host_map = k as u8;
+                    picked = k;
                 }
             }
         }
-        self.map_photo(big, shown);
+        let big = big.unwrap_or(Rect::new(strip.x, strip.y + strip.h + 6.0, strip.w, 34.0));
+        if big.h > 34.0 {
+            self.map_photo(big, shown);
+        }
         draw_rectangle(big.x, big.y + big.h - 34.0, big.w, 34.0, Color::new(0.04, 0.08, 0.08, 0.78));
-        let name = deia::world::MAPS.get(shown).copied().unwrap_or("Todos, por turnos");
+        let name = deia::world::MAPS.get(shown).copied().unwrap_or("Todos, al azar");
         txt_c(name, big.x + big.w / 2.0, big.y + big.h - 10.0, fit(FontKind::Ui, name, 22.0, big.w - 20.0), CREAM);
+        picked as u8
     }
 
     fn nation_stepper(&mut self, x: f32, y: f32, w: f32) {
-        let nats = [nation::US, nation::UK, nation::RU];
-        let cur = nats.iter().position(|&n| n == self.settings.host_nation).unwrap_or(0);
-        let d = stepper(x, y, w, "Aliados", nation_name(nats[cur]));
-        self.settings.host_nation = nats[(cur as i32 + d).rem_euclid(3) as usize];
+        let nats = [nation::US, nation::UK, nation::RU, nation::DE];
+        let army = if self.settings.army == 255 { self.settings.host_nation } else { self.settings.army };
+        let cur = nats.iter().position(|&n| n == army).unwrap_or(0);
+        let d = stepper(x, y, w, "Tu ejército", nation_name(nats[cur]));
+        if d != 0 {
+            self.settings.army = nats[(cur as i32 + d).rem_euclid(4) as usize];
+            // Los bots aliados, del mismo; con el alemán, siguen siendo los de antes
+            if self.settings.army != nation::DE {
+                self.settings.host_nation = self.settings.army;
+            }
+        }
     }
 
     fn screen_training(&mut self) {
@@ -1993,7 +2020,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             txt(l, x, 256.0 + k as f32 * 26.0, size, DIM);
         }
         self.nation_stepper(x, 320.0, 420.0);
-        self.map_picker(Rect::new(x + 460.0, 236.0, 420.0, 154.0), Rect::new(x, 406.0, 880.0, 50.0), false);
+        self.settings.host_map = self.map_picker(Some(Rect::new(x + 460.0, 236.0, 420.0, 154.0)), Rect::new(x, 406.0, 880.0, 50.0), false, self.settings.host_map);
         txt_c("Elige un modo para empezar:", cx, 490.0, 22.0, CREAM);
         for (k, m) in Mode::ALL.iter().enumerate() {
             if button(Rect::new(x + (k % 3) as f32 * 297.0, 504.0 + (k / 3) as f32 * 52.0, 286.0, 44.0), m.name()) {
@@ -2053,7 +2080,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let md = self.last_mouse.map(|l| mp - l).unwrap_or(Vec2::ZERO).clamp(vec2(-250.0, -250.0), vec2(250.0, 250.0));
         self.last_mouse = Some(mp);
         let mut i = FrameInput::default();
-        if self.pause || self.team_menu || self.loadout_menu || typing {
+        if self.pause || self.team_menu || self.loadout_menu || self.next.is_some() || typing {
             return i;
         }
         let snap = self.client.as_ref().and_then(|c| c.snap.as_ref());
@@ -2256,6 +2283,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         if self.demo_camera(self.demo_step).is_none() && !self.loadout_menu {
             self.hud(&cam);
         }
+        self.draw_next();
         if self.team_menu {
             self.draw_team_menu();
         }
@@ -3701,7 +3729,10 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let x = sw / 2.0 - w / 2.0;
         let y0 = 120.0;
         let rows = s.players.len().max(1) as f32;
-        panel(Rect::new(x - 10.0, y0 - 40.0, w + 20.0, ((rows + 4.0) * 28.0 + 60.0).min(sh - 140.0)), 0.85);
+        // Encima de lo que se elige al acabar, las filas se aprietan para caber
+        let room = sh - y0 + 20.0 - if self.next.is_some() { NEXT_H } else { 20.0 };
+        let line = ((room - 70.0) / (rows + 5.5)).min(26.0);
+        panel(Rect::new(x - 10.0, y0 - 40.0, w + 20.0, ((rows + 5.5) * line + 80.0).min(room + 16.0)), 0.85);
         if s.phase == Phase::Intermission {
             txt_c("FIN DE LA PARTIDA", sw / 2.0, y0 - 10.0, 30.0, GOLD);
         } else {
@@ -3714,16 +3745,17 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             txt_r("Muertes", x + w - 80.0, y, 18.0, DIM);
             txt_r("Ping", x + w - 10.0, y, 18.0, DIM);
         };
+        let size = 0.77 * line;
         let row = |p: &PlayerInfo, y: f32, col: Color| {
             if p.id == me {
-                draw_rectangle(x, y - 19.0, w, 26.0, Color::new(1.0, 1.0, 1.0, 0.08));
+                draw_rectangle(x, y - 0.73 * line, w, line, Color::new(1.0, 1.0, 1.0, 0.08));
             }
             let name = if p.alive || s.mode != Mode::Sd { p.name.clone() } else { format!("{} (caído)", p.name) };
-            txt(&name, x + 10.0, y, 20.0, col);
-            txt_r(&p.score.to_string(), x + w - 250.0, y, 20.0, CREAM);
-            txt_r(&p.kills.to_string(), x + w - 170.0, y, 20.0, CREAM);
-            txt_r(&p.deaths.to_string(), x + w - 80.0, y, 20.0, CREAM);
-            txt_r(&p.ping.to_string(), x + w - 10.0, y, 20.0, DIM);
+            txt(&name, x + 10.0, y, size, col);
+            txt_r(&p.score.to_string(), x + w - 250.0, y, size, CREAM);
+            txt_r(&p.kills.to_string(), x + w - 170.0, y, size, CREAM);
+            txt_r(&p.deaths.to_string(), x + w - 80.0, y, size, CREAM);
+            txt_r(&p.ping.to_string(), x + w - 10.0, y, size, DIM);
         };
         let mut y = y0 + 24.0;
         if s.mode.teams() {
@@ -3733,28 +3765,71 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                     continue;
                 }
                 ps.sort_by_key(|p| (-(p.score as i32), -(p.kills as i32)));
-                txt(&format!("{} — {}", team_name(t), s.team_scores[t as usize]), x + 10.0, y, 24.0, team_color(t));
-                y += 26.0;
+                txt(&format!("{} — {}", team_name(t), s.team_scores[t as usize]), x + 10.0, y, 0.92 * line, team_color(t));
+                y += line;
                 header(y);
-                y += 26.0;
+                y += line;
                 for p in ps {
                     row(p, y, team_color(t));
-                    y += 26.0;
+                    y += line;
                 }
-                y += 12.0;
+                y += 0.4 * line;
             }
         } else {
             let mut ps: Vec<&PlayerInfo> = s.players.iter().collect();
             ps.sort_by_key(|p| (-(p.score as i32), -(p.kills as i32)));
             header(y);
-            y += 26.0;
+            y += line;
             for p in ps {
                 row(p, y, CREAM);
-                y += 26.0;
+                y += line;
             }
         }
         if s.phase == Phase::Intermission {
             txt_c(&format!("Siguiente partida en {:.0} s", s.timer.ceil()), sw / 2.0, y + 20.0, 20.0, DIM);
+        }
+    }
+
+    /// Al acabar la partida que se aloja, se elige en qué mapa y a qué se juega después.
+    fn draw_next(&mut self) {
+        let over = self.client.as_ref().and_then(|c| c.snap.as_ref()).filter(|s| s.phase == Phase::Intermission).map(|s| s.mode);
+        let Some(mode) = over.filter(|_| self.in_own_game()) else {
+            if self.next.take().is_some() && !self.pause && !self.team_menu && !self.loadout_menu {
+                self.last_mouse = None;
+                self.grab(true);
+            }
+            return;
+        };
+        if self.next.is_none() {
+            self.next = Some((mode, self.world.map_id.min(deia::world::MAPS.len() as u32 - 1) as u8));
+            self.grab(false);
+        }
+        if self.pause || self.team_menu || self.loadout_menu {
+            return;
+        }
+        let (mut m, mut map) = self.next.unwrap_or((mode, 0));
+        let w = 880.0f32.min(screen_width() - 60.0);
+        let (x, y) = (screen_width() / 2.0 - w / 2.0, screen_height() - NEXT_H);
+        panel(Rect::new(x - 16.0, y, w + 32.0, NEXT_H - 8.0), 0.95);
+        txt("Elige lo siguiente:", x, y + 24.0, 20.0, CREAM);
+        map = self.map_picker(None, Rect::new(x, y + 36.0, w, 50.0), false, map);
+        let mw = (w - 40.0) / 6.0;
+        for (k, o) in Mode::ALL.iter().enumerate() {
+            let r = Rect::new(x + k as f32 * (mw + 8.0), y + 134.0, mw, 32.0);
+            if *o == m {
+                round_rect(Rect::new(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0), 10.0, GOLD);
+            }
+            if small_button(r, o.name()) {
+                m = *o;
+            }
+        }
+        self.next = Some((m, map));
+        let mut choice = button(Rect::new(x + w - 290.0, y + 178.0, 290.0, 42.0), "Jugar").then_some(Choice::Play(m, map as u32));
+        if mode == Mode::Zombies && button(Rect::new(x, y + 178.0, 290.0, 42.0), "Repetir la oleada") {
+            choice = Some(Choice::Wave);
+        }
+        if let (Some(c), Some(h)) = (choice, &self.host) {
+            *h.live.choice.lock().unwrap() = Some(c);
         }
     }
 
@@ -3774,12 +3849,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
 
     /// Ejércitos entre los que se puede elegir en esta partida.
     fn armies(&self) -> Vec<u8> {
-        let zombies = self.client.as_ref().and_then(|c| c.snap.as_ref()).is_some_and(|s| s.mode == Mode::Zombies);
-        let mut v = if self.world.map_id == deia::world::STATION { vec![nation::RU] } else { vec![nation::US, nation::UK, nation::RU] };
-        if !zombies {
-            v.push(nation::DE);
-        }
-        v
+        if self.world.map_id == deia::world::STATION { vec![nation::RU, nation::DE] } else { vec![nation::US, nation::UK, nation::RU, nation::DE] }
     }
 
     /// Armas (corta, larga y pistola) que se llevarán con el ejército a la vista.
@@ -4099,8 +4169,15 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             self.pause = false;
             self.open_kit();
         }
-        if button(Rect::new(cx - 180.0, sh * 0.25 + 160.0, 360.0, 48.0), "Ajustes") {
+        let playing = hosting && self.client.as_ref().and_then(|c| c.snap.as_ref()).is_some_and(|s| matches!(s.phase, Phase::Playing | Phase::RoundEnd));
+        if button(Rect::new(cx - 180.0, sh * 0.25 + 160.0, if playing { 175.0 } else { 360.0 }, 48.0), "Ajustes") {
             self.options = true;
+        }
+        if playing && button(Rect::new(cx + 5.0, sh * 0.25 + 160.0, 175.0, 48.0), "Cambiar de mapa") {
+            if let Some(h) = &self.host {
+                *h.live.choice.lock().unwrap() = Some(Choice::End);
+            }
+            self.pause = false;
         }
         let label = if hosting { "Cerrar la partida" } else { "Desconectar" };
         let quit = button(Rect::new(cx - 180.0, sh * 0.25 + 240.0, 360.0, 48.0), label);

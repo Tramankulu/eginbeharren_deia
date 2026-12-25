@@ -44,11 +44,24 @@ pub struct ServerConfig {
     pub wait_humans: bool,
 }
 
+/// Lo que puede pedir quien aloja la partida.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Choice {
+    /// Acabar ya la partida en curso
+    End,
+    /// Al acabar: repetir la oleada en la que han caído
+    Wave,
+    /// Al acabar: este modo en este mapa
+    Play(Mode, u32),
+}
+
 /// Lo que comparte una partida en marcha con el menú de quien la aloja.
 #[derive(Default)]
 pub struct Live {
     /// Ajustes cambiados con la partida ya abierta
     pub news: std::sync::Mutex<Option<ServerConfig>>,
+    /// Lo que quien la aloja ha elegido jugar ahora
+    pub choice: std::sync::Mutex<Option<Choice>>,
     /// Personas dentro
     pub humans: std::sync::atomic::AtomicUsize,
 }
@@ -75,11 +88,13 @@ impl Default for ServerConfig {
 }
 
 impl ServerConfig {
-    /// Mapa de la partida número `n`. Si modos y mapas dan la vuelta a la vez, se
+    /// Mapa de la partida número `n`. Cuando modos y mapas dan la vuelta a la vez, se
     /// desfasan para que cada modo pase por todos los mapas.
     pub fn map_at(&self, n: usize) -> u32 {
         let (modes, maps) = (self.modes.len().max(1), self.maps.len().max(1));
-        let k = if modes % maps == 0 { n + n / modes } else { n };
+        // Cada cuántas partidas se repetirían las parejas de modo y mapa
+        let turn = (1..=maps).map(|k| k * modes).find(|t| t % maps == 0).unwrap_or(modes);
+        let k = n + n / turn;
         self.maps.get(k % maps).copied().unwrap_or(0)
     }
 }
@@ -328,6 +343,10 @@ impl Server {
             if let Some(cfg) = news {
                 self.reconfigure(cfg);
             }
+            let choice = self.live.choice.lock().unwrap().take();
+            if let Some(c) = choice {
+                self.choose(c);
+            }
             self.update();
             self.live.humans.store(self.human_count(), Ordering::Relaxed);
             next += step;
@@ -400,6 +419,10 @@ impl Server {
     /// mapa; si no, la que toque.
     fn nation_for(&self, id: usize, side: u8) -> u8 {
         let army = self.slots[id].as_ref().map_or(255, |s| s.army);
+        if self.mode == Mode::Zombies && side == ALLIES && army == nation::DE {
+            // Contra los zombis van todos juntos
+            return army;
+        }
         if side == ALLIES && army < nation::DE && self.world.map_id != STATION { army } else { self.nation_of(side) }
     }
 
@@ -1552,14 +1575,18 @@ impl Server {
             }
         };
         self.phase = Phase::Intermission;
-        self.phase_t = 12.0;
+        // Quien aloja la partida necesita tiempo para elegir la siguiente
+        self.phase_t = if self.cfg.wait_humans { 30.0 } else { 12.0 };
         self.grenades.clear();
         self.announce(text, tone::ALERT);
     }
 
     /// Pone el mapa que toca. Un escenario de Blender no se cambia.
     fn change_map(&mut self) {
-        let map = self.cfg.map_at(self.played);
+        self.set_map(self.cfg.map_at(self.played));
+    }
+
+    fn set_map(&mut self, map: u32) {
         if self.world.scene.is_none() && self.world.map_id != map {
             self.world = World::load_map(map);
             self.hq_spots = hq_spots(&self.world);
@@ -1571,9 +1598,34 @@ impl Server {
         self.played += 1;
         self.change_map();
         self.mode_idx = (self.mode_idx + 1) % self.cfg.modes.len();
-        self.mode = self.cfg.modes[self.mode_idx];
+        self.start_mode(self.cfg.modes[self.mode_idx]);
+    }
+
+    fn start_mode(&mut self, mode: Mode) {
+        self.mode = mode;
         self.setup_mode();
-        self.announce(format!("Siguiente partida: {}", self.mode.name()), tone::NEUTRAL);
+        self.announce(format!("Siguiente partida: {}", mode.name()), tone::NEUTRAL);
+    }
+
+    /// Lo que pide quien aloja la partida; si ya no viene a cuento, no hace nada.
+    pub fn choose(&mut self, c: Choice) {
+        match (c, self.phase) {
+            (Choice::End, Phase::Playing | Phase::RoundEnd) => self.end_match(),
+            (Choice::Wave, Phase::Intermission) if self.mode == Mode::Zombies => {
+                for s in self.slots.iter_mut().filter(|s| s.as_ref().is_some_and(|s| s.zombie)) {
+                    *s = None;
+                }
+                self.zombies_to_spawn = 0;
+                self.wave = self.wave.saturating_sub(1);
+                self.wave_break = 3.0;
+                self.phase = Phase::Playing;
+            }
+            (Choice::Play(mode, map), Phase::Intermission) if crate::world::builtin(map) => {
+                self.set_map(map);
+                self.start_mode(mode);
+            }
+            _ => {}
+        }
     }
 
     fn drop_flag(&mut self, id: usize) {
@@ -2495,17 +2547,6 @@ impl Server {
                     (b.zombie_speed, b.zombie_sprint) = pace;
                 }
             }
-        }
-        if living == 0 && self.human_count() == 1 {
-            // A solas contra la máquina, caer no acaba la partida: se repite la oleada
-            for s in self.slots.iter_mut().filter(|s| s.as_ref().is_some_and(|s| s.zombie)) {
-                *s = None;
-            }
-            self.zombies_to_spawn = 0;
-            self.announce(format!("Oleada {}: habéis caído, empieza de nuevo", self.wave), tone::ALERT);
-            self.wave -= 1;
-            self.wave_break = 5.0;
-            return;
         }
         if living == 0 {
             self.team_scores[0] = self.wave.saturating_sub(1);
