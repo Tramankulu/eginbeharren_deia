@@ -1,0 +1,32 @@
+name: Mac
+on:
+  push:
+    branches: [mac]
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: bash packaging/mac/make-dmg.sh
+      - name: Abrirlo
+        run: |
+          set -x
+          m=$(mktemp -d); hdiutil attach -nobrowse -mountpoint "$m" dist/*.dmg
+          cp -R "$m/Eginbeharraren deia.app" /Applications/
+          file "/Applications/Eginbeharraren deia.app/Contents/MacOS/eginbeharraren-deia"
+          mkdir fotos
+          DEIA_CAPTURA=$PWD/fotos "/Applications/Eginbeharraren deia.app/Contents/MacOS/eginbeharraren-deia" > fotos/salida.txt 2>&1 & p=$!
+          for i in $(seq 60); do sleep 5; screencapture -x fotos/pantalla.png || true; kill -0 $p || break; done
+          kill $p || true; cat fotos/salida.txt; ls fotos
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "fotos-${{ matrix.os }}", path: fotos }
+      - uses: actions/upload-artifact@v4
+        with: { name: "dmg-${{ matrix.os }}", path: dist/*.dmg }
+      - run: cargo test --release --lib
