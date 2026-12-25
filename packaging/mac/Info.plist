@@ -12,6 +12,7 @@
 	<key>CFBundleVersion</key><string>@VERSION@</string>
 	<key>LSMinimumSystemVersion</key><string>11.0</string>
 	<key>LSApplicationCategoryType</key><string>public.app-category.action-games</string>
+	<key>LSAppNapIsDisabled</key><true/>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSLocalNetworkUsageDescription</key><string>Sare lokaleko partidak aurkitzeko. Para encontrar partidas en tu red local.</string>
 </dict>

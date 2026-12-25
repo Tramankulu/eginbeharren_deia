@@ -333,7 +333,7 @@ impl Server {
             next += step;
             let now = Instant::now();
             if next > now {
-                std::thread::sleep(next - now);
+                wait_until(next);
             } else if now - next > Duration::from_millis(250) {
                 next = now;
             }
@@ -2522,6 +2522,16 @@ impl Server {
 
 /// Lanza un servidor en un hilo (para "Crear partida"). Devuelve el puerto
 /// real y la bandera para detenerlo.
+/// Espera hasta `t`. En Mac, a trozos: si cree que el programa está en segundo plano
+/// alarga cada espera hasta cinco veces, y la partida iría a tirones para todos.
+pub fn wait_until(t: Instant) {
+    let left = || t.saturating_duration_since(Instant::now());
+    while cfg!(target_os = "macos") && left() > Duration::from_micros(150) {
+        std::thread::sleep(left() / 8);
+    }
+    std::thread::sleep(left());
+}
+
 pub fn spawn_listen_server(cfg: ServerConfig) -> std::io::Result<(u16, Arc<AtomicBool>, std::thread::JoinHandle<()>, Arc<Live>)> {
     let server = Server::bind(cfg)?;
     let port = server.local_port();
@@ -2535,6 +2545,16 @@ pub fn spawn_listen_server(cfg: ServerConfig) -> std::io::Result<(u16, Arc<Atomi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_espera_no_se_alarga() {
+        let start = Instant::now();
+        for k in 1..=60 {
+            wait_until(start + Duration::from_secs(k) / 60);
+        }
+        let took = start.elapsed().as_secs_f32();
+        assert!((1.0..1.3).contains(&took), "un segundo ha durado {took}");
+    }
 
     /// Un aliado con `arma` y un enemigo a `d` metros, en plena calle.
     fn duel(arma: &str, d: f32) -> Server {
