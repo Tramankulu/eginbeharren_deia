@@ -309,6 +309,10 @@ void main() {
     vec3 sun = mix(vec3(1.12, 1.02, 0.89), vec3(1.20, 0.90, 0.70), Mood.x);
     sun = mix(sun, vec3(1.04, 1.04, 1.06), Mood.y);
     vec3 shade = mix(vec3(0.50, 0.46, 0.50), vec3(0.56, 0.56, 0.67), 0.5 + 0.5 * n.y);
+#ifdef STATIC
+    // El escenario es un fondo pintado: sombra azul y transparente, que deja ver el color
+    shade = mix(vec3(0.57, 0.56, 0.60), vec3(0.58, 0.64, 0.76), 0.5 + 0.5 * n.y);
+#endif
     shade *= mix(vec3(1.0), vec3(0.92, 0.88, 1.08), Mood.x) * mix(vec3(1.0), vec3(1.10, 1.18, 1.22), Mood.y);
     // Los soldados se leen bien también a la sombra
     if (mat > 17.5) {
@@ -354,6 +358,10 @@ void main() {
     haze = mix(haze, vec3(0.74, 0.79, 0.85), Mood.y);
     fog *= 1.0 + 0.7 * Mood.y;
     c = mix(c, haze, clamp(fog, 0.0, 0.82));
+#ifdef STATIC
+    // Y sin perfilar, para que los personajes, que sí llevan tinta, se despeguen de él
+    id = mix(0.5, id, 0.13);
+#endif
     // De lejos la tinta se desvanece
     gl_FragColor = vec4(c, mix(id, 0.5, smoothstep(8.0, 95.0, d) * 0.9));
 }
@@ -430,7 +438,7 @@ void main() {
     c = mix(c, c * vec3(0.30, 0.24, 0.24), e * 0.88);
     // Etalonaje: contraste suave, luces cálidas
     c = clamp(c, 0.0, 1.0);
-    c = mix(c, c * c * (3.0 - 2.0 * c), 0.28);
+    c = mix(c, c * c * (3.0 - 2.0 * c), 0.20);
     float l = dot(c, vec3(0.299, 0.587, 0.114));
     c = mix(vec3(l), c, 1.08);
     vec2 q = uv - 0.5;

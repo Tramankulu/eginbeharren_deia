@@ -1202,7 +1202,8 @@ fn house_tint(h: &House) -> Col {
         let t = [[1.0, 0.86, 0.62], [0.98, 0.76, 0.64], [1.0, 0.97, 0.88], [0.80, 0.88, 0.76], [0.90, 0.64, 0.52], [0.80, 0.87, 0.94], [1.0, 0.92, 0.76]][(h.seed % 7) as usize];
         return [t[0], t[1], t[2], 1.0];
     }
-    let t = [[1.0, 0.99, 0.97], [0.96, 0.92, 0.90], [1.0, 0.95, 0.88], [0.92, 0.94, 0.96], [1.02, 1.01, 1.0]][(h.seed % 5) as usize];
+    // Crema, ocre, rosa viejo, gris verdoso, azulado, blanco y melocotón
+    let t = [[1.0, 0.98, 0.93], [1.0, 0.88, 0.66], [0.98, 0.82, 0.74], [0.86, 0.93, 0.84], [0.86, 0.92, 0.98], [1.02, 1.02, 1.02], [1.02, 0.90, 0.78]][(h.seed % 7) as usize];
     [t[0], t[1], t[2], 1.0]
 }
 
@@ -1333,7 +1334,7 @@ fn house(g: &mut Geo, w: &World, h: &House, rng: &mut Rng) {
                     let tilt = if rng.chance(0.12) { rng.range(-0.16, 0.16) } else { 0.0 };
                     let (rr, uu) = (r * tilt.cos() + V3::UP * tilt.sin(), V3::UP * tilt.cos() - r * tilt.sin());
                     let c = h.at(side, q + s * (hw * 1.52 + 0.2), mid, 0.06);
-                    g.set(m::PLAIN).obox(c, [rr, uu, n], [hw * 0.5, hh, 0.025], [0.24, 0.27, 0.36, 1.0]);
+                    g.set(m::PLAIN).obox(c, [rr, uu, n], [hw * 0.5, hh, 0.025], [0.34, 0.43, 0.48, 1.0]);
                     g.set(m::CARD).card(c + n * 0.032, rr * (hw * 0.5), uu * hh, n, SHUTTER, WHITE);
                 }
             }
