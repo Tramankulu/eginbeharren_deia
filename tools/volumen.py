@@ -16,10 +16,11 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Una franja por material (BGR). El sombreador da brillo a los aceros (primeras
 # franjas) y un poco de barniz a las maderas (las siguientes).
 MAT = {
-    "acero": (87, 76, 70), "acero_osc": (65, 54, 49), "acero_claro": (144, 131, 122), "negro": (22, 19, 20),
-    "nogal": (48, 75, 116), "arce": (52, 87, 137), "roble": (76, 121, 165), "nogal_osc": (44, 62, 90),
-    "baquelita": (52, 56, 74), "oliva": (72, 116, 120), "arena": (106, 152, 174), "camo": (62, 92, 88), "laton": (84, 160, 206),
-    "cacha": (40, 64, 100), "piel": (134, 172, 220),
+    # Tonos de acuarela: metal gris azulado y claro, maderas de castaño y miel, nada negro del todo
+    "acero": (106, 101, 94), "acero_osc": (82, 75, 70), "acero_claro": (158, 160, 156), "negro": (40, 35, 38),
+    "nogal": (62, 88, 128), "arce": (78, 110, 150), "roble": (104, 144, 180), "nogal_osc": (60, 78, 106),
+    "baquelita": (62, 74, 106), "oliva": (92, 132, 128), "arena": (134, 172, 192), "camo": (86, 116, 104), "laton": (98, 168, 208),
+    "cacha": (56, 78, 114), "piel": (134, 172, 220),
     "tela_us": (76, 124, 136), "tela_uk": (80, 123, 141), "tela_ru": (76, 132, 157), "tela_de": (98, 108, 106), "tela_z": (74, 82, 80),
 }
 FRANJA, ANCHO = 48, 1024
@@ -28,38 +29,42 @@ LARGO = 128.0  # cm que caben a lo ancho de la textura
 
 
 def materiales():
+    """Franjas pintadas como a gouache: pinceladas anchas que cambian de tono, no solo de luz."""
     rng = np.random.default_rng(3)
     t = np.zeros((ALTO, ANCHO, 3), np.uint8)
+
+    def mancha(x, y):
+        m = cv2.GaussianBlur(rng.normal(0, 1, (FRANJA, ANCHO)).astype(np.float32), (0, 0), sigmaX=x, sigmaY=y)
+        return m / m.std()
+
     for k, (n, c) in enumerate(MAT.items()):
         b = np.tile(np.array(c, np.float32), (FRANJA, ANCHO, 1))
-        if n in ("nogal", "arce", "roble", "nogal_osc", "cacha"):
-            # Vetas largas pintadas, con algún nudo
-            v = cv2.GaussianBlur(rng.normal(0, 1, (FRANJA, ANCHO)).astype(np.float32), (0, 0), sigmaX=60, sigmaY=1.1)
-            v /= v.std()
-            y = np.arange(FRANJA)[:, None] + 5 * np.sin(np.arange(ANCHO) / 70 + k)[None]
-            v += 0.7 * np.sin(y * 0.9 + 2.0 * v)
-            f = 1 - 0.16 * np.clip(v - 0.2, 0, 1) - 0.20 * (v > 1.1) + 0.09 * (v < -1.0)
-            # La veta tira a rojiza, no a negra
-            b *= cv2.GaussianBlur(f.astype(np.float32), (0, 0), 0.7)[..., None] ** np.array([1.5, 1.2, 0.8], np.float32)
-        elif n.startswith("acero") or n in ("oliva", "arena", "baquelita"):
-            m = cv2.GaussianBlur(rng.normal(0, 1, (FRANJA, ANCHO)).astype(np.float32), (0, 0), 9)
-            b *= (1 + 0.05 * (m / m.std() > 0.8))[..., None]
+        madera = n in ("nogal", "arce", "roble", "nogal_osc", "cacha")
+        if madera:
+            # Pocas vetas, largas y blandas, que tiran a rojizo
+            v = mancha(75, 2.2) + 0.5 * np.sin(np.arange(FRANJA)[:, None] * 0.42 + 6 * np.sin(np.arange(ANCHO) / 90 + k)[None])
+            f = 1 - 0.13 * np.clip((v - 0.5) / 0.5, 0, 1) - 0.09 * np.clip((v - 1.4) / 0.3, 0, 1) + 0.08 * np.clip((-v - 0.7) / 0.5, 0, 1)
+            b *= f[..., None] ** np.array([1.5, 1.2, 0.8], np.float32)
         elif n == "camo":
-            m = cv2.GaussianBlur(rng.normal(0, 1, (FRANJA, ANCHO)).astype(np.float32), (0, 0), 11)
-            b[m > 0.6 * m.std()] = (66, 112, 118)
+            m = mancha(16, 13)
+            b[m > 0.5] = (92, 140, 158)
+            b[m < -0.9] = (74, 92, 116)
         elif n.startswith("tela"):
-            m = cv2.GaussianBlur(rng.normal(0, 1, (FRANJA, ANCHO)).astype(np.float32), (0, 0), sigmaX=16, sigmaY=5)
-            b *= (1 - 0.10 * (m > 0.9 * m.std()))[..., None]
+            m = mancha(16, 5)
+            b *= (1 - 0.10 * (m > 0.9))[..., None]
             # Arrugas: trazos curvos cruzados, más juntos cerca del puño
             for _ in range(70):
                 x, y, l = rng.uniform(0, ANCHO), rng.uniform(0, FRANJA), rng.uniform(8, 22)
                 q = np.array([[x, y], [x + rng.uniform(3, 7), y + l / 2], [x + rng.uniform(-2, 3), y + l]], np.float32)
                 cv2.polylines(b, [np.round(q * 8).astype(np.int32)], False, tuple(float(v * 0.66) for v in c), 1, cv2.LINE_AA, 3)
         if not n.startswith(("tela", "piel")):
-            # Trazo de pincel: hebras finas a lo largo y manchas anchas
-            for x, y, q in ((18, 1.2, 0.022), (55, 6, 0.030)):
-                m = cv2.GaussianBlur(rng.normal(0, 1, (FRANJA, ANCHO)).astype(np.float32), (0, 0), sigmaX=x, sigmaY=y)
-                b *= (1 + q * m / m.std())[..., None]
+            # La aguada: unas zonas más cálidas y otras más frías, con el borde de la pincelada
+            m = mancha(34, 9)
+            b *= 1 + m[..., None] * np.array([-0.035, 0.004, 0.030], np.float32)
+            b *= (1 + 0.045 * np.tanh(3 * mancha(26, 5)) + 0.018 * mancha(9, 1.0))[..., None]
+            # Roces: motas claras donde se ha ido la pintura
+            if not madera and n != "negro":
+                b *= (1 + 0.16 * (mancha(5, 1.6) > 2.35))[..., None]
         t[k * FRANJA:(k + 1) * FRANJA] = np.clip(b, 0, 255)
     return t
 
@@ -160,14 +165,16 @@ class Arma:
         s.datos = {}
         # En pantalla las medidas reales se ven flacas: se ensancha todo menos
         # las miras, que crecen por igual desde su centro
-        s.ancho, s.centro = 1.26, None
+        s.ancho, s.centro = 1.34, None
 
     def en(s, cual):
         s.a = cual
         return s
 
     def pon(s, malla):
-        if not (s.lejos and malla.fino):
+        # De lejos sobra lo pequeño; el cargador y la corredera se quedan, que se mueven
+        menudo = s.a == s.CUERPO and np.ptp(malla.V, axis=0).max() < 4.5
+        if not (s.lejos and (malla.fino or menudo)):
             k = np.array([s.ancho, 1, 1]) if s.centro is None else np.array([1.2, 1.2, 1])
             c = [s.centro or 0, 0, 0]
             n = malla.N / k
@@ -192,6 +199,10 @@ class Arma:
         s.pon(piel(C, np.tile([1., 0, 0], (k, 1)), np.tile([0, 1., 0], (k, 1)), w, (up - dn) / 2, n, mat, s.m, canto, largo=(0, 0, 1)))
 
     def tubo(s, z0, z1, r, y, mat="acero", x=0.0, canto=0.12, r1=None, fino=False, hueco=0.0):
+        if s.centro is None and not fino:
+            # Cañones y tubos algo más gruesos y de boca roma
+            g = 1.10 if r < 1.4 else 1.03
+            r, r1, canto, hueco = r * g, r1 and r1 * g, min(max(canto, 0.2) * 1.4, r * 0.5, abs(z1 - z0) * 0.45), hueco * g
         z = np.linspace(z0, z1, 2 if s.lejos else 4)
         C = np.stack([0 * z + x, 0 * z + y, z], -1)
         k = len(z)
@@ -199,14 +210,21 @@ class Arma:
         if hueco:
             s.tubo(z1 - 0.3, z1 + 0.02, hueco, y, "negro", x, 0.0, fino=True)
 
+    def blando(s, n, canto, fino=False):
+        """Nada de aristas de taller: secciones más redondas y cantos gastados, menos en las miras."""
+        if s.centro is not None or fino:
+            return n, canto
+        return 2 + (n - 2) * 0.55, canto * 1.7
+
     def caja(s, z0, z1, y0, y1, hw, mat="acero", n=5.0, canto=0.25, x=0.0, fino=False, hw1=None, sube=0.0):
         """Bloque de cantos redondeados; `sube`: cuánto se levanta la punta."""
+        n, canto = s.blando(n, canto, fino)
         z = np.linspace(z0, z1, 3)
         C = np.stack([0 * z + x, (y0 + y1) / 2 + np.linspace(0, sube, 3), z], -1)
-        s.pon(piel(C, np.tile([1., 0, 0], (3, 1)), np.tile([0, 1., 0], (3, 1)), np.linspace(hw, hw1 or hw, 3), abs(y1 - y0) / 2, n, mat, s.m, min(canto, hw * 0.6), largo=(0, 0, 1), fino=fino))
+        s.pon(piel(C, np.tile([1., 0, 0], (3, 1)), np.tile([0, 1., 0], (3, 1)), np.linspace(hw, hw1 or hw, 3), abs(y1 - y0) / 2, n, mat, s.m, min(canto, hw * 0.6, abs(y1 - y0) * 0.3, abs(z1 - z0) * 0.45), largo=(0, 0, 1), fino=fino))
 
     def perfil(s, filas, hw, mat="acero", n=4.0, canto=0.3):
-        s.madera(mat, filas, hw, n, canto)
+        s.madera(mat, filas, hw, *s.blando(n, canto))
 
     # -- barras y empuñaduras por una línea (z, y) o (z, y, x)
     def barra(s, pts, rn, rx=None, mat="acero", n=2.2, canto=0.15, curva=True, fino=False, cierra=False):
@@ -247,12 +265,12 @@ class Arma:
     def gatillo(s, z0, z1, y0, y1, mat="acero"):
         """Guardamonte entre z0 y z1, de y0 hasta y1, con su gatillo."""
         e = (y0 - y1) * 0.45
-        s.barra([(z0, y0), (z0 + 0.15, y0 - e), (z0 + e * 0.8, y1 + 0.1), ((z0 + z1) / 2, y1), (z1 - e * 0.8, y1 + 0.1), (z1 - 0.15, y0 - e), (z1, y0)], 0.17, 0.55, mat, 3.0)
+        s.barra([(z0, y0), (z0 + 0.15, y0 - e), (z0 + e * 0.8, y1 + 0.1), ((z0 + z1) / 2, y1), (z1 - e * 0.8, y1 + 0.1), (z1 - 0.15, y0 - e), (z1, y0)], 0.27, 0.62, mat, 2.6)
         z = z0 + (z1 - z0) * 0.42
         s.barra([(z, y0 + 0.3), (z + 0.35, y0 - e * 0.9), (z + 0.1, y0 - e * 1.5), (z + 0.6, y0 - e * 2.0)], 0.2, 0.32, "acero_claro", fino=True)
 
     def cantonera(s, z, up, dn, hw, mat="acero_osc"):
-        s.caja(z - 0.8, z + 0.25, dn - 0.05, up + 0.05, hw * 1.03, mat, 2.6, 0.35)
+        s.caja(z - 0.9, z + 0.35, dn - 0.05, up + 0.05, hw * 1.04, mat, 2.6, 0.45)
 
     def abrazadera(s, z0, z1, up, dn, hw, mat="acero", n=2.5):
         s.caja(z0, z1, dn - 0.18, up + 0.18, hw + 0.16, mat, n, 0.12)
@@ -336,6 +354,16 @@ class Arma:
             s.barra([(p[0], p[1], l * hw) for p in pts], prof * 0.22, 0.12, "acero", 3, fino=True)
         s.datos["coge"] = tuple(np.array(pts[0][:2]) * 0.25 + np.array(pts[-1][:2]) * 0.75)
         s.en(s.CUERPO)
+
+    def tornillo(s, z, y, hw, r=0.42, mat="acero_claro"):
+        """Tornillo a los dos lados, con su ranura."""
+        s.tubo_x(z, y, 0, hw, r, mat)
+        for l in (-1, 1):
+            s.barra([(z - r * 0.6, y - r * 0.3, l * (hw + 0.02)), (z + r * 0.6, y + r * 0.3, l * (hw + 0.02))], 0.07, 0.05, "negro", fino=True)
+
+    def anilla(s, z, y, ancho=1.0, alto=1.5):
+        """Anilla de la correa, colgada de `y`."""
+        s.barra([(z, y + 0.4, -ancho * 0.5), (z, y - alto * 0.6, -ancho), (z, y - alto, 0), (z, y - alto * 0.6, ancho), (z, y + 0.4, ancho * 0.5)], 0.22, mat="acero_osc", fino=True)
 
     def bipode(s, z, y, z1):
         for l in (-1, 1):

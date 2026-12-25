@@ -31,6 +31,14 @@ def garand(L):
     s.gatillo(-7.6, -2.2, -9.0, -11.6)
     s.alza_aro(-6.2, -2.6)
     s.punto(70.5, -2.7)
+    # Cilindro de gases, tapón, anillas y la ventana del peine
+    s.tubo(57.4, 60.0, 1.2, -5.3, "acero_osc")
+    s.tubo(69.6, 71.8, 1.0, -5.3, "acero_osc")
+    s.tornillo(-9.6, -4.4, 1.72, 0.4)
+    s.tornillo(12.0, -6.4, 2.45, 0.5)
+    s.caja(-0.2, 8.2, -3.3, -2.9, 1.5, "negro", 4, 0.05, fino=True)
+    s.anilla(34.2, -7.3)
+    s.anilla(-27, -14.6)
     return s, dict(mano=(-12.0, -8.4), eje=(0.80, 0.60), apoyo=(27, -7.7), boca=(73, -3.4), ventana=(4, -3.0), alza=-6.2, mira=70.5)
 
 
@@ -46,6 +54,9 @@ def cerrojo_clasico(L, mat, tubo=(59, 75), y=-3.6, guarda=(14, 42), hw=1.0, dy=0
     s.tubo(tubo[0] - 2, tubo[1] - 2, 0.3, y - 2.3, "acero_osc")
     s.gatillo(-6.6, -1.2, -9.5, -12.2)
     s.perfil([(-1.2, -9.2, -9.9), (7, -9.2, -10.2), (9.5, -9.2, -9.7)], 1.5)
+    s.tornillo(-9.0, -7.6, 1.95, 0.42)
+    s.tornillo(11.0, -7.2, 2.5, 0.5)
+    s.caja(-6.6, -4.4, -2.5, -1.7, 0.55, "acero_osc", 3, 0.2)
     return s, dict(mano=(-11.6, -9.0), eje=(0.80, 0.60), apoyo=(28, -8.3), boca=(tubo[1], y), ventana=(4, -3.0))
 
 
@@ -55,6 +66,11 @@ def kar98k(L):
     s.abrazadera(57, 59.4, -2.7, -7.0, 1.7)
     s.alza_muesca(15.5, -2.2, 6.5)
     s.punto(72.5, -2.9)
+    # Disco del desmontaje y ranura de la correa en la culata
+    s.tubo_x(-24.5, -11.2, 0, 1.95, 1.0, "acero", fino=False)
+    s.tubo_x(-24.5, -11.2, 0, 2.02, 0.45, "negro")
+    s.ranuras((-30.0,), -11.5, 2.1, 0.9, 3.4)
+    s.anilla(43, -7.4)
     return s, dict(d, alza=15.5, mira=72.5)
 
 
@@ -64,6 +80,10 @@ def springfield(L):
     s.abrazadera(59, 62, -2.6, -6.9, 1.7)
     s.alza_aro(-3.0, -2.2)
     s.punto(71, -2.9)
+    s.anilla(38.9, -7.8)
+    s.anilla(-26, -15.4)
+    for z in (20, 25):
+        s.barra([(z, -6.2, 2.34), (z + 3.4, -6.1, 2.32)], 0.28, 0.1, OSCURO, fino=True)
     return s, dict(d, alza=-3.0, mira=71)
 
 
@@ -82,6 +102,15 @@ def enfield(L):
     s.tubo(71, 78, 0.85, -4.6, hueco=0.45)
     s.alza_aro(-2.6, -2.6)
     s.punto(74, -3.8)
+    # Placa de latón, tornillos del guardamanos y los nervios del cargador
+    s.tubo_x(-28, -12.2, 0, 2.05, 1.1, "laton", fino=False)
+    s.cantonera(-35.2, -7.2, -18.8, 2.0, "laton")
+    for z in (5.0, 7.6):
+        s.barra([(z, -10.2, 1.42), (z + 0.3, -12.6, 1.42)], 0.3, 0.12, "acero", fino=True)
+    s.tornillo(-6.6, -7.4, 2.15, 0.42)
+    s.anilla(46.7, -8.6)
+    s.anilla(-25, -16.2)
+    s.caja(18.6, 20.4, -2.9, -1.7, 1.2, "acero", 3)
     return s, dict(mano=(-11.8, -9.3), eje=(0.82, 0.57), apoyo=(29, -9.0), boca=(78, -4.6), ventana=(4, -3.4), alza=-2.6, mira=74)
 
 
@@ -100,6 +129,10 @@ def mosin(L):
     s.caja(79, 81.6, -7.0, -3.0, 1.45, "acero", 3)
     s.alza_muesca(24, -2.3, 8)
     s.punto(87, -3.5, aro=True)
+    for z in (-21, 46):
+        s.ranuras((z,), -9.6 if z < 0 else -5.6, 2.02 if z < 0 else 2.0, 3.0, 1.2)
+    s.tornillo(12.4, -6.6, 2.42, 0.45)
+    s.tubo(86.2, 88.4, 0.95, -4.2)
     return s, dict(mano=(-9.6, -8.7), eje=(0.88, 0.47), apoyo=(29, -8.0), boca=(89, -4.2), ventana=(6, -3.0), alza=24, mira=87)
 
 
@@ -118,6 +151,13 @@ def carabina(L):
     s.cargador([(10.7, -7.0), (10.7, -12), (10.9, -17)], 2.45, 0.95)
     s.alza_aro(2.2, -2.4)
     s.punto(57, -2.4)
+    # Hueco de la correa con su aceitera, y taladros del guardamanos
+    s.ranuras((-24,), -11.4, 1.98, 5.2, 1.6)
+    s.tubo_x(-24, -11.4, 0, 2.06, 0.5, "laton")
+    s.tornillo(3.4, -5.6, 2.2, 0.4)
+    s.tornillo(20, -3.4, 1.62, 0.3)
+    s.tubo(57.6, 59.0, 0.9, -2.9)
+    s.anilla(42.8, -5.9)
     return s, dict(mano=(-6.6, -8.4), eje=(0.80, 0.60), apoyo=(29, -6.8), boca=(59.3, -2.9), ventana=(8, -2.8), alza=2.2, mira=57)
 
 
@@ -139,6 +179,11 @@ def svt(L):
     s.cargador([(17, -9.0), (17.2, -13), (17.6, -17.4)], 4.9, 1.2)
     s.alza_muesca(25, -2.0, 7)
     s.punto(82, -3.2, aro=True)
+    for z in (81.0, 82.6, 84.2, 85.8):
+        s.ranuras((z,), -4.1, 1.3, 0.7, 1.4)
+    s.ranuras((36, 41, 46, 51), -6.6, 2.02, 2.6, 0.6)
+    s.tornillo(1.0, -7.2, 2.4, 0.45)
+    s.anilla(58.3, -7.4)
     return s, dict(mano=(-11.4, -11.2), eje=(0.78, 0.62), apoyo=(33, -8.7), boca=(87, -4.2), ventana=(17, -2.9), alza=25, mira=82)
 
 
@@ -158,6 +203,13 @@ def gewehr43(L):
     s.alza_muesca(18, -2.3, 6)
     s.punto(61, -3.2, aro=True)
     d = dict(mano=(-8.8, -10.0), eje=(0.78, 0.62), apoyo=(28, -8.8), boca=(65, -4.2), ventana=(8, -2.9), alza=18, mira=61)
+    # Raíl del visor y nervios del guardamanos
+    s.caja(-1, 6.5, -4.4, -3.3, 0.5, "acero_osc", 4, x=1.7)
+    for z in range(26, 41, 3):
+        s.abrazadera(z, z + 0.6, -2.5, -5.2, 1.72, OSCURO, 2.2)
+    s.tornillo(-6.8, -7.8, 1.95, 0.42)
+    s.ranuras((-29,), -11.4, 2.1, 0.9, 3.2)
+    s.tubo(62.6, 65.2, 1.1, -4.2)
     return s, d
 
 
@@ -180,6 +232,11 @@ def winchester(L):
     s.gatillo(-3, 2.6, -9.6, -12.8)
     s.punto(62, -2.6, orejas=False)
     s.alza_muesca(12, -1.8, 2.6)
+    s.tornillo(-2.4, -7.6, 1.75, 0.42)
+    s.tornillo(13.4, -7.8, 1.8, 0.42)
+    s.ranuras((3.2,), -8.4, 1.72, 4.6, 0.9)
+    s.tubo(54.8, 57.0, 1.15, -6.2, "acero_osc")
+    s.anilla(-26, -17.0)
     return s, dict(mano=(-9.6, -9.9), eje=(0.80, 0.60), apoyo=(28, -8.7), boca=(64, -3.5), ventana=(7, -3.6), alza=12, mira=62, carga=(6, -9.6))
 
 
@@ -327,6 +384,12 @@ def sten(L):
     s.datos["coge"] = (20.1, -3.6)
     s.datos["lateral"] = -15.0
     s.en(s.CUERPO)
+    # Ranura del cerrojo, remaches y el brocal estriado
+    s.caja(1.5, 13.5, -3.3, -2.5, 0.14, "negro", 4, 0.03, x=1.72, fino=True)
+    for z in (17.9, 19.4, 20.9):
+        s.tubo(z, z + 0.7, 2.62, -3.6, "acero_osc", canto=0.1, fino=True)
+    for z, y in ((-3.6, -6.4), (0.2, -8.0), (4.4, -8.4)):
+        s.tubo_x(z, y, 0, 1.42, 0.34, "acero_claro")
     s.alza_aro(-5.2, -2.0)
     s.punto(29.4, -1.8, orejas=False)
     return s, dict(mano=(-9.4, -7.6), eje=(0.86, 0.5), apoyo=(27, -5.8), boca=(41, -3.6), ventana=(20, -2.6), alza=-5.2, mira=29.4)
@@ -336,11 +399,13 @@ def sten5(L):
     s, d = sten(L)
     s.p[s.CUERPO] = [m for m in s.p[s.CUERPO] if not (m.V[:, 2].min() > 28 and m.V[:, 1].max() > -0.5)]
     # Sin el armazón: culata y empuñaduras de madera
-    s.p[s.CUERPO] = [m for m in s.p[s.CUERPO] if m.V[:, 2].min() > -20]
+    s.p[s.CUERPO] = [m for m in s.p[s.CUERPO] if m.V[:, 2].min() > -20 and not (m.V[:, 2].min() > 30 and m.V[:, 2].max() < 42)]
     culata(s, ARCE, [(-33.5, -7.0, -18.6), (-30, -6.8, -17.6), (-20, -6.2, -14.4), (-12, -5.4, -11.4), (-6.4, -4.6, -9.0)], [2.0, 2.05, 1.85, 1.65, 1.5])
     s.pistolete([(-3.6, -8.6), (-4.6, -11.4), (-5.6, -14.4), (-6.2, -17)], [2.0, 1.85, 1.8, 2.0], [1.4, 1.5, 1.5, 1.4], ARCE)
     s.tubo(31, 45.5, 0.95, -3.6, hueco=0.5)
     s.punto(43, -3.0)
+    s.tubo_x(-28, -12.4, 0, 2.02, 0.8, "laton", fino=False)
+    s.tubo(41.4, 44.8, 1.15, -3.6)
     return s, dict(d, mano=(-4.9, -11.8), eje=(0.28, 0.96), boca=(45.5, -3.6), mira=43)
 
 
@@ -360,6 +425,14 @@ def m3(L):
         s.barra([(-3, -5.6, l * 2.9), (-26, -6.0, l * 2.5), (-31, -7.4, l * 1.9), (-31.4, -11, l * 1.9), (-31.2, -16.4, l * 1.5), (-31.0, -17.0, 0)], 0.36)
     s.alza_aro(-4.4, -2.2)
     s.punto(39.6, -4.2, orejas=False)
+    # Chapa estampada: nervios a lo largo, tapa con bisagra y tuerca moleteada
+    for l in (-1, 1):
+        s.barra([(-6, -6.3, l * 2.72), (18, -6.3, l * 2.72)], 0.35, 0.16, "acero_osc", 3, fino=True)
+    s.tubo(20.4, 22.0, 3.05, -4.8, "acero_osc", canto=0.2)
+    s.tubo_x(8.8, -2.2, 0, 1.9, 0.5, "acero_osc")
+    for z in (-5.8, 19.0):
+        s.tubo(z, z + 0.8, 3.12, -4.8, "acero", canto=0.15)
+    s.tubo(39.8, 42.2, 1.0, -4.8)
     return s, dict(mano=(-4.4, -12.2), eje=(0.24, 0.97), apoyo=(13.4, -14.0), vertical=True, boca=(42, -4.8), ventana=(13.5, -2.6), alza=-4.4, mira=39.6)
 
 
@@ -368,7 +441,7 @@ def pps(L):
     s.perfil([(-8.2, -2.8, -9.0), (-7.4, -2.0, -9.6), (17, -2.0, -9.6), (18, -2.2, -9.0)], [1.6, 1.85, 1.85, 1.75], n=3.6, canto=0.4)
     s.perfil([(17.6, -2.2, -6.6), (40, -2.3, -6.4), (43, -3.2, -5.6)], [1.8, 1.75, 1.4], n=2.8)
     s.ranuras((21, 25, 29, 33, 37), -4.2, 1.8, 2.4, 1.5)
-    s.tubo(42, 44.6, 0.75, -4.4, hueco=0.42)
+    s.tubo(42, 45.9, 0.75, -4.4, hueco=0.42)
     s.caja(5, 12.5, -4.4, -2.6, 1.88, "negro", 4, fino=True)
     s.pistolete([(-3.8, -9.0), (-4.8, -11.8), (-5.8, -14.8), (-6.4, -17.6)], [2.0, 1.85, 1.85, 2.0], [1.35, 1.5, 1.5, 1.35], ARCE)
     s.gatillo(-1, 4.6, -9.4, -12.8)
@@ -380,6 +453,11 @@ def pps(L):
     s.barra([(-34, -15.4), (-34.2, -16.4)], 1.0, 1.9, "acero_osc", 3)
     s.alza_muesca(-0.6, -2.0, 3.0)
     s.punto(38.6, -2.4)
+    for z, y in ((-5, -7.8), (1.5, -7.8), (15.4, -7.8), (15.4, -3.8), (19.4, -5.8), (39, -5.6)):
+        s.tubo_x(z, y, 0, 1.92, 0.34, "acero_claro")
+    s.barra([(-6.5, -6.2, 1.86), (6, -6.2, 1.88)], 0.4, 0.14, "acero_osc", 3, fino=True)
+    s.barra([(-6.5, -6.2, -1.86), (6, -6.2, -1.88)], 0.4, 0.14, "acero_osc", 3, fino=True)
+    s.barra([(41.6, -1.9), (45.0, -2.4), (45.4, -4.4), (45.0, -6.0)], [0.3, 0.35, 0.35, 0.3], 1.5, "acero", 3)
     return s, dict(mano=(-5.1, -12.2), eje=(0.26, 0.97), apoyo=(12.0, -14.6), vertical=True, boca=(44.6, -4.4), ventana=(8.6, -3.0), alza=-0.6, mira=38.6)
 
 
@@ -402,6 +480,15 @@ def stg44(L):
     s.palanca(9, -4.0, -3.2)
     s.alza_muesca(10.4, -2.2, 5)
     s.punto(50.6, -2.0, aro=True)
+    # Nervios estampados, pasador y el tapón de gases
+    for l in (-1, 1):
+        s.barra([(-6, -8.6, l * 1.98), (10, -8.6, l * 2.0)], 0.5, 0.16, "acero_osc", 3, fino=True)
+        s.barra([(26, -4.8, l * 2.14), (42, -4.9, l * 2.06)], 0.35, 0.14, "acero_osc", 3, fino=True)
+    for z in (-7.6, 12.2, 23.4):
+        s.tubo_x(z, -9.6 if z < 20 else -4.4, 0, 2.08, 0.42, "acero_claro")
+    s.tubo(49, 53.6, 0.95, -2.7)
+    s.tubo_x(1.6, -9.8, 0, 2.2, 0.6, "acero_osc")
+    s.ranuras((-26,), -10.6, 2.06, 0.9, 3.4)
     return s, dict(mano=(-5.1, -13.8), eje=(0.26, 0.97), apoyo=(33, -9.3), boca=(62.8, -5.0), ventana=(17.6, -3.8), alza=10.4, mira=50.6)
 
 
@@ -433,6 +520,12 @@ def fg42(L):
     s.en(s.CUERPO)
     s.alza_aro(6.6, -2.2)
     s.punto(52, -2.8)
+    for k in range(5):
+        s.tubo(57.4 + k * 0.9, 57.8 + k * 0.9, 1.5, -4.8, "acero_osc", canto=0.06, fino=True)
+    s.tornillo(-10.4, -5.2, 1.85, 0.42)
+    for z in (-29, -25):
+        s.barra([(z, -5.6, 1.98), (z, -12.6, 1.98)], 0.3, 0.1, "nogal", fino=True)
+        s.barra([(z, -5.6, -1.98), (z, -12.6, -1.98)], 0.3, 0.1, "nogal", fino=True)
     return s, dict(mano=(-5.0, -12.2), eje=(0.42, 0.91), apoyo=(28, -8.8), boca=(62, -4.8), ventana=(13, -3.8), alza=6.6, mira=52)
 
 
@@ -453,6 +546,14 @@ def bar(L):
     s.bipode(67, -5.2, 45)
     s.alza_aro(-7.6, -2.2)
     s.punto(56.6, -2.8)
+    s.tornillo(-8.6, -8.2, 1.95, 0.45)
+    s.tornillo(2.6, -9.2, 1.95, 0.4)
+    s.tubo_x(15.4, -8.8, 0, 2.02, 0.5, "acero_claro")
+    s.caja(18.4, 33, -8.4, -7.8, 2.32, OSCURO, 3, 0.1, fino=True)
+    s.tubo(56, 58.8, 1.25, -6.4, "acero_osc")
+    for z in (71.2, 72.4, 73.6):
+        s.ranuras((z,), -3.4, 1.28, 0.6, 1.2)
+    s.anilla(-30, -17.2)
     return s, dict(mano=(-12.8, -9.0), eje=(0.80, 0.60), apoyo=(26, -11.6), boca=(74.8, -3.5), ventana=(9.6, -3.4), alza=-7.6, mira=56.6)
 
 
@@ -482,6 +583,12 @@ def bren(L):
     s.punto(70, -1.5, x=-2.9)
     s.dy = 1.4
     s.datos["coge"] = (12.4, 7.6)
+    s.tubo_x(-8.4, -6.2, 0, 2.5, 0.9, "acero", fino=False)
+    s.tubo_x(14.8, -10.6, 0, 2.12, 0.5, "acero_claro")
+    for z in (22.5, 25.5, 28.5, 31.5):
+        s.ranuras((z,), -9.0, 1.72, 1.7, 2.2)
+    s.tubo(55, 58.4, 1.15, -8.4, "acero_osc")
+    s.cantonera(-36.2, -5.4, -18.0, 2.05, "laton")
     return s, dict(mano=(-4.1, -14.6), eje=(0.26, 0.97), apoyo=(27, -10.4), boca=(78.4, -3.6), ventana=(9, -10.6), alza=-8, mira=70, lado=2.9)
 
 
@@ -507,12 +614,20 @@ def dp28(L):
     disco(-4.0, -2.5, 12.6, "acero_osc", 0.5)
     disco(-2.6, -1.95, 9.6, "acero", 0.3)
     disco(-2.0, -1.45, 3.0, "acero_claro", 0.25)
+    # Radios y remaches del plato
+    for k in range(10):
+        a = k / 10 * 2 * np.pi
+        s.barra([(20.6 + 3.4 * np.cos(a), -1.95, 3.4 * np.sin(a)), (20.6 + 9.2 * np.cos(a), -1.95, 9.2 * np.sin(a))], 0.12, 0.26, "acero_osc", fino=True)
+        s.bola(20.6 + 11.2 * np.cos(a), -2.4, 11.2 * np.sin(a), 0.5, "acero_claro")
     s.datos["coge"] = (12.5, -3.2)
     s.datos["plato"] = 1
     s.ancho = 1.26
     s.en(s.CUERPO)
     s.alza_aro(1.4, -3.9)
     s.punto(57.6, -4.4, aro=True)
+    s.tornillo(-3.6, -9.8, 1.95, 0.45)
+    s.tornillo(27, -8.4, 2.0, 0.4)
+    s.barra([(3, -9.0, 1.98), (24, -8.4, 1.98)], 0.4, 0.14, "acero_osc", 3, fino=True)
     return s, dict(mano=(-13.0, -13.0), eje=(0.80, 0.60), apoyo=(29, -9.8), boca=(87, -5.8), ventana=(12, -10.0), alza=1.4, mira=57.6)
 
 
@@ -635,12 +750,32 @@ def tokarev(L):
 
 
 def p38(L):
-    s, d = pistola(L, "baquelita", (-7.0, 4.0, -0.5, -3.0, 1.3), [(-4.0, -3.8), (-4.8, -6.8), (-5.6, -9.8), (-6.2, -12.6)], (-1.2, 3.8, -4.4, -7.2), (13.4, -1.8))
-    s.en(s.CORREDERA)
-    s.perfil([(3.6, -1.8, -3.0), (8, -2.0, -3.0)], 1.2)
+    """P38: corredera corta, cañón al aire y cachas estriadas."""
+    s = Arma(L)
+    s.ancho = 1.14
+    _corredera(s, -7.0, 4.4, -0.5, -3.0, 1.22, 3.0, [-6.2 + 0.4 * k for k in range(8)], (-1.2, 3.0))
+    for l in (-1, 1):
+        s.caja(4.0, 7.4, -3.0, -1.9, 0.28, "acero", 4, 0.12, x=l * 0.95)
     s.en(s.CUERPO)
-    s.caja(12.0, 13.0, -1.4, 0.0, 0.16, "acero_osc", 4, 0.04)
-    return s, dict(d, mira=12.5)
+    s.tubo(3.4, 13.4, 0.82, -1.75, "acero", r1=0.72, hueco=0.42)
+    s.tubo(4.2, 6.4, 1.02, -1.75, "acero_osc")
+    s.tubo(12.0, 13.5, 0.88, -1.75)
+    s.caja(11.9, 13.1, -1.2, 0.0, 0.16, "acero_osc", 4, 0.04)
+    s.perfil([(-6.6, -2.85, -4.3), (4.0, -2.85, -4.4), (5.2, -2.85, -4.2), (8.0, -2.85, -3.7)], [1.1, 1.18, 1.15, 0.95], n=3.4, canto=0.15)
+    m = [(-3.9, -3.9), (-4.7, -6.6), (-5.4, -9.6), (-6.2, -12.7)]
+    s.pistolete(m, [2.4, 2.1, 2.15, 2.25], [1.1, 1.16, 1.18, 1.18], "acero", 3.4)
+    s.pistolete([(-4.0, -4.9), (-4.75, -7.2), (-5.35, -9.8), (-5.95, -12.0)], [1.8, 1.85, 1.8, 1.8], [1.34, 1.5, 1.5, 1.4], "baquelita", 2.6)
+    for k in range(6):
+        y = -5.9 - k * 1.05
+        c = -4.2 + (y + 5.2) * 0.27
+        s.barra([(c - 1.3, y), (c + 1.3, y)], 0.1, 1.56, "acero_osc", 3, fino=True)
+    s.barra([(-6.1, -4.1), (-7.4, -3.7)], [0.7, 0.3], 0.9, "acero", 2.6)
+    _guardamonte(s, -1.3, 3.2, -4.3, -7.0)
+    s.barra([(-6.5, -2.0, -1.36), (-5.0, -2.3, -1.38)], 0.3, 0.16, "acero_osc", fino=True)
+    s.tornillo(3.4, -3.6, 1.3, 0.36)
+    s.barra([(-6.9, -3.0), (-7.7, -2.0), (-8.5, -1.5)], [0.5, 0.42, 0.34], 0.36, "acero_osc")
+    _cargador_pistola(s, m[0], m[-1])
+    return s, dict(mano=(-4.6, -7.4), eje=(0.253, 0.967), boca=(13.5, -1.75), ventana=(1.0, -1.1), alza=-6.1, mira=12.5)
 
 
 def luger(L):
@@ -659,10 +794,19 @@ def luger(L):
     m = [(-3.8, -4.2), (-4.9, -7.0), (-6.0, -9.8), (-7.0, -12.6)]
     s.pistolete(m, [2.1, 2.0, 2.0, 2.2], [1.2, 1.25, 1.25, 1.25], "acero", 3.2)
     s.pistolete([(p[0], p[1] - 0.1) for p in m[:-1]] + [(-6.75, -11.9)], [1.7, 1.65, 1.6, 1.6], [1.45, 1.55, 1.5, 1.45], "cacha", 2.6)
-    s.gatillo(-1.4, 3.4, -4.4, -7.2)
+    _guardamonte(s, -1.2, 3.0, -4.4, -7.1)
     s.en(s.CARGADOR).barra([m[0], m[-1], (-7.2, -13.2)], [1.4, 1.4, 1.6], [0.85, 0.85, 1.1], "acero_claro", 5)
     s.datos["coge"] = (-7.0, -12.4)
     s.en(s.CUERPO)
+    # Palanca de desmontaje, seguro, cuadrillado y anilla
+    s.barra([(3.4, -3.4, -1.36), (4.6, -3.0, -1.36)], 0.34, 0.16, "acero_osc", fino=True)
+    s.barra([(-6.2, -2.7, -1.36), (-5.0, -2.9, -1.36)], 0.3, 0.16, "acero_claro", fino=True)
+    s.tubo_x(-2.6, -5.4, -1.2, 0.3, 0.36, "acero_osc")
+    for k in range(5):
+        y = -6.0 - k * 1.2
+        c = -4.5 + (y + 6) * 0.34
+        s.barra([(c - 1.2, y + 0.4), (c + 1.2, y - 0.4)], 0.08, 1.56, "nogal_osc", fino=True)
+    s.barra([(-6.8, -2.8), (-7.6, -3.2), (-7.3, -4.0)], 0.2, fino=True)
     return s, dict(mano=(-4.8, -7.6), eje=(0.36, 0.93), boca=(14.4, -1.7), ventana=(0, -0.8), alza=-6.1, mira=13.4)
 
 
@@ -686,10 +830,14 @@ def revolver(L, mat, abre, tubo, tambor, mano, guarda, up):
     s.perfil([(z0 - 2.6, yt + 0.6, yt - 3.6), (z0 - 1.2, up - 0.1, yt - rt - 1.2), (z0 - 0.1, up - 0.1, yt - rt - 1.2)], [0.95, 1.2, 1.3], n=3)
     s.perfil([(z0 - 1.4, yt - rt - 0.1, yt - rt - 1.6), (z1 + 0.8, yt - rt - 0.1, yt - rt - 1.4)], 1.05, n=3.4)
     s.caja(z0 - 1.0, z0 - 0.5, up - 0.3, 0.0, 0.5, "acero_osc", 4, 0.05)
-    s.barra([(z0 - 0.4, yt - rt - 1.0), (z0 - 2.4, yt - rt - 0.9), (mano[1][0] + 0.5, mano[1][1] + 0.6)], [1.5, 1.7, 1.7], [1.1, 1.1, 1.1], n=2.8)
-    s.pistolete(mano, [1.9, 1.9, 2.05, 2.15], [1.05, 1.2, 1.25, 1.25], "acero", 2.8)
-    s.pistolete([(p[0], p[1] - 0.2) for p in mano[1:]], [1.6, 1.75, 1.8], [1.5, 1.6, 1.55], mat, 2.5)
-    s.gatillo(*guarda)
+    s.barra([(z0 - 0.7, yt - 0.2), (z0 - 2.2, yt - 1.7), mano[0], mano[1]], [1.7, 2.0, 1.95, 1.7], [1.2, 1.2, 1.1, 0.95], n=2.6)
+    s.pistolete(mano, [2.0, 1.95, 2.05, 2.45], [1.18, 1.2, 1.25, 1.25], "acero", 2.8)
+    s.pistolete([(p[0], p[1] - 0.2) for p in mano[1:]], [1.55, 1.75, 2.05], [1.5, 1.66, 1.6], mat, 2.5)
+    _guardamonte(s, *guarda)
+    # Estrías del tambor vistas de lado, tornillos y anilla
+    s.tornillo(z0 - 1.4, yt - 0.6, 1.3, 0.4)
+    s.tornillo((mano[1][0] + mano[2][0]) / 2 - 0.2, (mano[1][1] + mano[2][1]) / 2 - 0.8, 1.78, 0.36)
+    s.anilla(mano[3][0], mano[3][1] + 0.1, 0.7, 1.6)
     s.barra([(z0 - 2.0, yt + 0.4), (z0 - 3.0, yt + 1.6), (z0 - 4.0, yt + 2.0)], [0.55, 0.45, 0.4], 0.4, "acero_osc")
     e = (mano[1][0] - mano[3][0], mano[1][1] - mano[3][1])
     l = (e[0] ** 2 + e[1] ** 2) ** 0.5
@@ -699,12 +847,19 @@ def revolver(L, mat, abre, tubo, tambor, mano, guarda, up):
 
 def webley(L):
     s, d = revolver(L, "cacha", True, (20.4, -2.2), (2.0, 6.0, -3.9, 2.1), [(-2.4, -5.6), (-4.0, -8.2), (-5.0, -11.4), (-5.4, -14.8)], (1.0, 6.0, -7.0, -10.2), -1.0)
+    # Pestillo del basculante y guías de la funda
+    s.en(s.CUERPO).barra([(0.8, -1.6, -1.35), (0.2, -3.0, -1.4), (0.9, -4.6, -1.35)], [0.45, 0.35, 0.3], 0.2, "acero_osc", fino=True)
+    s.tubo_x(7.6, -5.8, 0, 1.25, 0.6, "acero_claro")
     s.datos["bisagra"] = (7.6, -5.8)
     return s, d
 
 
 def nagant(L):
-    return revolver(L, "baquelita", False, (14.4, -1.7), (1.0, 5.8, -3.2, 2.1), [(-2.6, -5.0), (-3.8, -7.6), (-4.8, -10.6), (-5.4, -13.8)], (0.4, 5.2, -6.3, -9.2), -0.8)
+    s, d = revolver(L, "baquelita", False, (14.4, -1.7), (1.0, 5.8, -3.2, 2.1), [(-2.6, -5.0), (-3.8, -7.6), (-4.8, -10.6), (-5.4, -13.8)], (0.4, 5.2, -6.3, -9.2), -0.8)
+    # Portezuela de carga y baqueta bajo el cañón
+    s.tubo_x(0.4, -3.4, 1.15, 0.4, 1.0, "acero")
+    s.tubo(6.4, 13.2, 0.36, -3.2, "acero_osc")
+    return s, d
 
 
 def bazuca(L):
@@ -718,8 +873,15 @@ def bazuca(L):
         s.tubo(z - 1.1, z + 1.1, 5.0, -4.6, "acero_osc")
     s.pistolete([(-6.2, -9.0), (-7.0, -12.8), (-7.8, -17), (-8.4, -20.4)], [2.3, 2.1, 2.1, 2.3], [1.4, 1.55, 1.55, 1.4], NOGAL)
     s.caja(-10, 6, -10.6, -8.6, 1.3, "acero", 4)
-    s.gatillo(-1.8, 4.6, -10.4, -18.6)
+    s.gatillo(-1.8, 4.6, -10.4, -15.4)
     s.pistolete([(25.5, -9.2), (24.4, -14), (23.0, -20.4)], [1.6, 1.6, 1.7], [1.3, 1.4, 1.4], "acero_osc")
+    # Caja de contactos, hilo enrollado y la culata de madera del hombro
+    s.caja(-49, -40, -0.4, 1.0, 1.5, "oliva", 3)
+    for z in range(-60, -50, 2):
+        s.tubo(z, z + 0.7, 4.85, -4.6, "laton", canto=0.2, fino=True)
+    s.perfil([(-31, -9.0, -11.0), (-27, -9.0, -15.5), (-22, -9.0, -16.8), (-18, -9.0, -12.0)], 1.5, NOGAL, 2.6, 0.5)
+    s.tubo(59.4, 60.8, 5.0, -4.6, "acero_osc")
+    s.caja(35.4, 36.6, 0.0, 1.3, 0.3, "acero_osc", 3)
     return s, dict(mano=(-7.0, -15.0), eje=(0.2, 0.98), apoyo=(24.2, -16.2), vertical=True, boca=(67, -6.0), ventana=(-60, -6.0), alza=0, mira=36)
 
 
@@ -737,6 +899,12 @@ def piat(L):
     s.pistolete([(-6.4, -8.8), (-6.8, -12), (-7.0, -14.4), (-7.2, -17.8)], [1.9, 1.8, 1.8, 2.0], [1.4, 1.5, 1.5, 1.4], "oliva")
     s.barra([(-6.6, -17.6), (-1, -18.0), (2.2, -17.4), (2.4, -13), (2.2, -8.8)], 0.5, 1.0, "acero_osc", 3)
     s.barra([(-3.6, -9.0), (-3.0, -11), (-3.4, -13.4)], 0.4, mat="acero_claro")
+    # Almohadilla del hombro, tornillos y la pata de delante
+    s.tubo(-59.8, -58.6, 7.0, -5.2, "arena", canto=0.8)
+    s.barra([(20, -8.0), (20.4, -12.4), (20.6, -17)], 0.55, mat="acero")
+    s.barra([(18.4, -17.2), (22.8, -17.2)], 0.5, 1.6, "acero_osc", 3)
+    for z in (-38, -20, 6):
+        s.tubo_x(z, -4.0, 0, 4.4, 0.5, "acero_claro")
     return s, dict(mano=(-6.8, -13.4), eje=(0.05, 1.0), apoyo=(12, -9.8), boca=(45, -5.5), ventana=(30, -2.0), alza=0, mira=36)
 
 
@@ -758,6 +926,11 @@ def panzerfaust(L):
     s.tubo(44.6, 45.6, 7.55, -5.0, "acero_osc")
     s.datos["coge"] = (40, -9.0)
     s.en(s.CUERPO)
+    s.caja(-1.4, 5.0, -1.2, -0.6, 0.5, "acero_osc", 3)
+    for z in (-30, 14):
+        s.tubo(z, z + 0.8, 2.78, -5.0, "nogal_osc")
+    s.en(s.CARGADOR).tubo(33.6, 35.4, 3.5, -5.0, "acero_osc")
+    s.en(s.CUERPO)
     return s, dict(mano=(-4.0, -8.6), eje=(0.98, 0.2), apoyo=(16, -7.8), boca=(60, -6.0), ventana=(0, -4.0), alza=0, mira=36)
 
 
@@ -774,6 +947,12 @@ def panzerschreck(L):
     s.pistolete([(13, -9.8), (12.4, -14), (11.6, -19)], [1.9, 1.8, 1.9], [1.35, 1.45, 1.4], OSCURO)
     s.caja(20, 21, -12, 7, 0.4, "camo", 4, x=0)
     s.p[s.CUERPO].pop()
+    # Aro protector de la boca, cable y caja del mecanismo
+    s.barra([(56, -10.2), (60, -13.4), (69, -13.4), (72, -10.2)], 0.5, mat="acero_osc")
+    s.barra([(-70, -9.9, 1.2), (-40, -10.3, 1.6), (-12, -10.2, 1.2)], 0.3, mat="acero_osc", fino=True)
+    s.caja(-9, 3.6, -9.8, -8.6, 2.0, "camo", 3)
+    s.anilla(-30, -10.0, 1.2, 2.0)
+    s.anilla(34, -10.0, 1.2, 2.0)
     return s, dict(mano=(-6.6, -14.6), eje=(0.22, 0.97), apoyo=(12.3, -15.4), vertical=True, boca=(74, -6.4), ventana=(-70, -6.0), alza=0, mira=36)
 
 
@@ -809,6 +988,11 @@ def pesada(L):
         s.barra([(-19, -4.4, l * 3.9), (-19.2, -9, l * 3.95), (-19, -13.6, l * 3.9)], [1.15, 1.4, 1.15], mat=NOGAL, canto=0.5)
     s.alza_aro(2, -2.6)
     s.punto(66, -3.4)
+    # Caja de munición: nervios, cierre y asa
+    for z in (3.4, 14.6):
+        s.caja(z - 0.5, z + 0.5, -34.6, -24.4, 7.4, "oliva", 8, 0.2, x=-18.5)
+    s.caja(8, 10, -26.4, -21.8, 0.6, "acero_osc", 3, x=-10.6)
+    s.barra([(4.6, -22, -18.5), (5.4, -20.6, -18.5), (12.6, -20.6, -18.5), (13.4, -22, -18.5)], 0.42, mat="acero_osc")
     return s, dict(mano=(-19, -9.0), eje=(0.0, 1.0), boca=(80, -7.3), ventana=(5, -8.0), alza=2, mira=66)
 
 
@@ -820,6 +1004,10 @@ def mg42(L):
     s.ranuras((28, 36, 44, 52, 60, 67), -7.0, 2.88, 5.2, 2.4)
     s.tubo(72, 77, 1.3, -7.2)
     s.tubo(76, 81, 1.4, -7.2, r1=2.3, hueco=1.4)
+    for z in (-11, -3, 8, 17):
+        s.tubo_x(z, -10.6, 0, 3.55, 0.5, "acero_claro")
+    s.barra([(-12, -7.4, 3.5), (18, -7.4, 3.5)], 0.7, 0.2, "acero_osc", 3, fino=True)
+    s.caja(6, 13, -9.4, -5.4, 0.5, "negro", 4, x=-3.15, fino=True)
     return s, d
 
 
@@ -832,6 +1020,11 @@ def browning(L):
         s.ranuras(range(26, 69, 5), y, 2.45, 1.7, 1.5)
     s.tubo(68.6, 71, 3.05, -7.2)
     s.tubo(71, 80, 1.15, -7.2, hueco=0.55)
+    for z in (-12.4, 19):
+        for y in (-4.4, -10.8):
+            s.tubo_x(z, y, 0, 3.35, 0.5, "acero_claro")
+    s.tubo_x(12.4, -2.7, 0, 3.1, 0.7, "acero_osc", fino=False)
+    s.caja(5, 12.5, -9.0, -5.4, 0.5, "negro", 4, x=-3.05, fino=True)
     return s, d
 
 
@@ -843,6 +1036,12 @@ def vickers(L):
         s.tubo(z, z + 2.0, 4.6, -7.6, "oliva", canto=0.5)
     s.tubo(70, 72.4, 3.0, -7.4)
     s.tubo(72, 80, 1.8, -7.4, r1=2.6, hueco=1.6)
+    for z in (-12.4, 19):
+        for y in (-4.4, -11.6):
+            s.tubo_x(z, y, 0, 3.28, 0.5, "acero_claro")
+    # Manguera del agua
+    s.barra([(66, -11.4), (67, -15), (62, -20), (52, -24)], 0.95, mat="nogal_osc", canto=0.3)
+    s.caja(5, 12.5, -9.4, -5.8, 0.5, "negro", 4, x=-2.95, fino=True)
     return s, d
 
 
@@ -855,6 +1054,12 @@ def maxim(L):
     s.tubo(66, 69, 5.0, -7.6, "acero", canto=0.4)
     s.tubo(38, 42, 2.0, -3.6, "acero_osc")
     s.tubo(70, 79, 1.5, -7.4, r1=2.0, hueco=1.2)
+    for z in (-12.4, 18):
+        for y in (-4.6, -12.2):
+            s.tubo_x(z, y, 0, 3.45, 0.5, "acero_claro")
+    s.tubo(30, 31, 4.9, -7.6, "oliva")
+    s.tubo(56, 57, 4.9, -7.6, "oliva")
+    s.caja(5, 12.5, -9.4, -5.8, 0.5, "negro", 4, x=-3.15, fino=True)
     return s, d
 
 

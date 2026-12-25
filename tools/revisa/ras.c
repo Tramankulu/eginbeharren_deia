@@ -20,13 +20,14 @@ void ras(int nt,const float*P,const float*N,const float*UV,const float*ID,const 
    float nd=n[0]*sun[0]+n[1]*sun[1]+n[2]*sun[2];
    #define S(e0,e1,x) ({float t_=((x)-(e0))/((e1)-(e0));t_=t_<0?0:t_>1?1:t_;t_*t_*(3-2*t_);})
    float band=S(.02,.14,nd)*(.8+.2*S(.35,.5,nd));
+   band=band*.35+.65*S(-.35,.60,nd);
    float sh[3]={.67*1.38*.92,.56*1.38*.95,.53*1.38*.95},su[3]={.98,1.12,1.23};
    // vista: cam[0..2] = direccion media hacia el ojo
    float h[3]={sun[0]+cam[0],sun[1]+cam[1],sun[2]+cam[2]};l=sqrtf(h[0]*h[0]+h[1]*h[1]+h[2]*h[2]);
    float nh=(n[0]*h[0]+n[1]*h[1]+n[2]*h[2])/l;
    float br=v<.1875?1:v<.4?.25:0; if(v*1024>13*48&&v*1024<14*48)br=.1;
-   float sky=S(.80,.97,n[1])*br*.35*(.4+.6*band);
-   float sp=S(.93,.965,nh)*br*.55*band;
+   float sky=S(.70,1.,n[1])*br*.24*(.4+.6*band);
+   float sp=S(.88,.98,nh)*br*.36*band;
    for(int k=0;k<3;k++){float c=T[k]/255.f*(sh[k]*(1-band)+su[k]*band);c+=sky*(k==0?.42:k==1?.38:.36)+sp*(k==0?.75:k==1?.85:.9)*.6;c=c<0?0:c>1?1:c;out[3*(y*W+x)+k]=c*255;}
   }}
  // tinta

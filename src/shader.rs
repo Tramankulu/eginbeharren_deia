@@ -300,6 +300,10 @@ void main() {
     float ndl = dot(n, SunDir);
     if (mat > 13.5 && mat < 14.5) ndl = ndl * 0.6 + 0.35;
     float band = smoothstep(0.02, 0.14, ndl) * (0.80 + 0.20 * smoothstep(0.35, 0.5, ndl));
+#ifndef STATIC
+    // Las armas, a la aguada: la luz se funde con la sombra en vez de cortarse
+    if (mat > 18.5) band = mix(band, smoothstep(-0.35, 0.60, ndl), 0.65);
+#endif
     float direct = band * (mat > 17.5 ? color.r : mat > 16.5 ? 1.0 : nrm.w);
     if (direct > 0.0) direct *= shadow(p, n);
     vec3 sun = mix(vec3(1.12, 1.02, 0.89), vec3(1.20, 0.90, 0.70), Mood.x);
@@ -311,6 +315,10 @@ void main() {
         shade *= 1.38;
         sun *= 1.1;
     }
+#ifndef STATIC
+    // En las armas la sombra es gris templado: con la azul, el metal parece marino
+    if (mat > 18.5) shade *= vec3(1.24, 1.17, 0.99);
+#endif
     // Rincones: la oclusión se oscurece en dos escalones
     float occ = 0.62 + 0.38 * smoothstep(0.3, 0.85, ao);
     vec3 c = base * mix(shade * occ, sun, direct);
@@ -334,8 +342,8 @@ void main() {
         // A la sombra también se lee el volumen: medio tono hacia el cielo
         float side = dot(n, normalize(vec3(-SunDir.z * 0.4, 0.8, SunDir.x * 0.4) - vd * 0.6));
         c *= mix(0.80 + 0.34 * smoothstep(0.30, 0.42, side) + 0.16 * smoothstep(0.72, 0.80, side), 1.0, direct * 0.7);
-        c += vec3(0.42, 0.43, 0.46) * smoothstep(0.86, 0.96, side) * 0.34 * k;
-        c += vec3(0.90, 0.85, 0.75) * smoothstep(0.93, 0.965, dot(n, h)) * 0.30 * k * (0.25 + 0.75 * direct);
+        c += vec3(0.42, 0.43, 0.46) * smoothstep(0.74, 1.0, side) * 0.24 * k;
+        c += vec3(0.90, 0.85, 0.75) * smoothstep(0.88, 0.98, dot(n, h)) * 0.20 * k * (0.25 + 0.75 * direct);
     }
 
     // ---- Perspectiva aérea: polvo y calima ----

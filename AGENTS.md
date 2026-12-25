@@ -30,7 +30,8 @@ Usa siempre `--release`: sin optimizar, las pruebas con bots no llegan a tiempo.
   directos, que son libres ([LICENSE](LICENSE)). No
   metas nada GPL ni «no comercial» de terceros: impediría vender esas licencias.
 - El aspecto lo marcan `docs/referencias/` y `tools/laminas/`: formas redondeadas y suaves,
-  sombra en dos tonos, contorno de tinta.
+  sombra en dos tonos, contorno de tinta. El modelo es el dibujo a mano de las películas de Studio Ghibli,
+  en **forma y color** (volúmenes blandos, pintura de gouache, tonos naturales), sin copiar sus personajes ni escenas.
 - Las partidas por internet van cifradas (`src/tunel.rs`). No añadas nada que abra puertos o mande datos sin cifrar.
 
 ## Reglas del código
