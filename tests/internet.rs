@@ -5,7 +5,7 @@
 //!   DEIA_PAPEL=invitado  (igual, en otro equipo)
 
 use deia::client::{FrameInput, NetClient, Status};
-use deia::server::{Server, ServerConfig};
+use deia::server::{wait_until, Server, ServerConfig};
 use deia::tunel::{parse_code, State, Tunnel};
 use std::time::{Duration, Instant};
 
@@ -47,7 +47,7 @@ fn host(code: String) {
         if came >= guests && n == 0 && left.is_none() {
             left = Some(Instant::now());
         }
-        std::thread::sleep(FRAME.saturating_sub(frame.elapsed()));
+        wait_until(frame + FRAME);
     }
     assert!(came >= guests, "solo han entrado {came} de {guests}");
 }
@@ -69,6 +69,7 @@ fn guest(code: String) {
     let (begin, mut ticks, mut last) = (Instant::now(), 0, 0);
     // Un minuto entero, para que se quede con los demás a la vez
     while begin.elapsed().as_secs() < 60 {
+        let frame = Instant::now();
         c.update(&FrameInput { fwd: 1.0, ..Default::default() }, 1.0 / 60.0, &world);
         if let Some(s) = &c.snap {
             if s.tick != last {
@@ -76,13 +77,14 @@ fn guest(code: String) {
                 ticks += 1;
             }
         }
-        std::thread::sleep(FRAME);
+        wait_until(frame + FRAME);
     }
     assert_eq!(c.status, Status::Connected, "se ha cortado");
     let s = c.snap.as_ref().expect("sin datos de la partida");
     let me = s.players.iter().find(|p| p.id == c.my_id).expect("no estoy en la partida");
     println!("{} jugadores, {ticks} instantáneas en 60 s, {} ms", s.players.len(), me.ping);
-    assert!(s.players.len() >= 16 && ticks > 600, "llega a trompicones");
+    // Otro invitado puede acabar de irse, y su bot aún no ha vuelto
+    assert!(s.players.len() >= 14 && ticks > 1200, "llega a trompicones");
     c.disconnect();
     drop(t);
     std::thread::sleep(Duration::from_secs(1));
