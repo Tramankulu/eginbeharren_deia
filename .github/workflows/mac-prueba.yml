@@ -9,28 +9,31 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-14, macos-15-intel]
+        os: [macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with: { path: "/tmp/blando\n~/.cargo/registry", key: "blando-${{ matrix.os }}-${{ github.sha }}", restore-keys: "blando-${{ matrix.os }}-" }
       - name: Copia que dibuja sin tarjeta gráfica
         run: |
           cargo fetch
-          cp -R ~/.cargo/registry/src/*/miniquad-0.4.11 /tmp/mq
+          rm -rf /tmp/mq; cp -Rp ~/.cargo/registry/src/*/miniquad-0.4.11 /tmp/mq
           sed -i '' '/attrs.push(NSOpenGLPFAAccelerated as _);/d' /tmp/mq/src/native/macos.rs
-          cargo build --release --bin eginbeharraren-deia --config 'patch.crates-io.miniquad.path="/tmp/mq"' --target-dir /tmp/blando
+          cargo build --release --bin eginbeharraren-deia --config 'patch.crates-io.miniquad.path="/tmp/mq"' --target-dir /tmp/blando --config profile.release.strip=false
       - name: Fotos
         run: |
           mkdir -p fotos
           DEIA_CAPTURA=$PWD/fotos /tmp/blando/release/eginbeharraren-deia > fotos/salida.txt 2>&1 & p=$!
-          for i in $(seq 90); do sleep 10; kill -0 $p 2>/dev/null || break; done
+          for i in $(seq 60); do
+            sleep 10; kill -0 $p 2>/dev/null || break
+            case $i in 2|12|50) sample $p 3 -file fotos/muestra$i.txt > /dev/null || true; screencapture -x fotos/pantalla$i.png || true;; esac
+          done
           screencapture -x fotos/pantalla.png || true
           kill $p || true; cat fotos/salida.txt; ls fotos
           for f in fotos/*.png; do sips -s format jpeg -Z 900 "$f" --out "${f%.png}.jpg" > /dev/null; rm "$f"; done
           git switch --orphan "mac-fotos-${{ matrix.os }}"
           git add -f fotos; git -c user.name=Claude -c user.email=noreply@anthropic.com commit -qm "Fotos de la prueba en Mac"
           git push -f origin HEAD; git switch -f "${{ github.ref_name }}" || git checkout -f "$GITHUB_SHA"
-      - run: cargo test --release --lib
-        if: always()

@@ -1,7 +1,7 @@
 # Guía para quien contribuye (personas o IA)
 
-Shooter multijugador de la Segunda Guerra Mundial en Rust (macroquad), solo para
-**Windows y Ubuntu**, inspirado en Call of Duty 2 y con aspecto de lámina de anime.
+Shooter multijugador de la Segunda Guerra Mundial en Rust (macroquad), para
+**Windows, Mac y Ubuntu**, inspirado en Call of Duty 2 y con aspecto de lámina de anime.
 Qué hace el juego y qué hay en cada archivo: [README.md](README.md). Lo que falta:
 [docs/pendiente.md](docs/pendiente.md). Cómo mandar cambios: [CONTRIBUTING.md](CONTRIBUTING.md).
 

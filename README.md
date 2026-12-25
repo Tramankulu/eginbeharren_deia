@@ -3,7 +3,7 @@
 Shooter **multijugador en línea** de la Segunda Guerra Mundial, escrito en Rust e inspirado en
 los clásicos de 2005. Aliados contra Eje en Normandía, Túnez y Stalingrado.
 
-- **Windows y Ubuntu**, con instaladores de doble clic.
+- **Windows, Mac y Ubuntu**, con instaladores de doble clic.
 - **Siete mapas**: Carentan, de calles y casas; la granja, de campos abiertos entre setos; Túnez, de
   callejones y azoteas; Sainte-Mère-Église, con la plaza y su iglesia al amanecer; la estación de
   Stalingrado, nevada y llena de vagones; la batería de Brécourt, de trincheras y cañones; y un
@@ -117,6 +117,7 @@ Descarga el instalador de tu sistema desde la página **Releases** del repositor
 |---|---|---|
 | Windows | `EginbeharrarenDeia-…-Windows-Instalador.exe` | Crea accesos en el menú Inicio y el escritorio, y abre el cortafuegos para poder alojar partidas. También hay un `.zip` portable. |
 | Ubuntu | `eginbeharraren-deia_…_amd64.deb` | Doble clic abre el Centro de aplicaciones; tras instalar, aparece en el menú de aplicaciones. Desde terminal: `sudo apt install ./eginbeharraren-deia_…_amd64.deb`. |
+| Mac | `EginbeharrarenDeia-…-Mac.dmg` | macOS 11 o posterior, con procesador Apple o Intel. Ábrelo y arrastra el juego a *Aplicaciones*; no lo juegues desde el propio `.dmg`. |
 
 **Actualizar:** desde la 0.8.1, el menú principal avisa cuando hay una versión nueva y el botón
 *Eguneratu / Actualizar* la descarga e instala (en Ubuntu pide la contraseña en una ventana; en
@@ -132,12 +133,16 @@ pasar a mano a una versión nueva, en una terminal desde la carpeta de descargas
 Windows puede mostrar el aviso de SmartScreen porque el instalador no está firmado:
 pulsa *Más información › Ejecutar de todas formas*.
 
+En Mac pasa algo parecido, porque la aplicación no lleva firma de pago de Apple. La primera vez dirá que
+no se puede abrir: pulsa *Aceptar*, ve a *Ajustes del Sistema › Privacidad y seguridad*, baja hasta el aviso
+del juego y pulsa *Abrir igualmente*. Solo hace falta una vez.
+
 ## Jugar
 
 **En la misma red (casa, LAN party):** uno pulsa *Crear partida* y los demás entran en
 *Unirse a una partida*, donde aparece automáticamente.
 
-**Por internet:** quien aloja (en Windows o en Ubuntu) pulsa *Crear partida* › *Generar código* y ve un **código**, como
+**Por internet:** quien aloja (en Windows, Mac o Ubuntu) pulsa *Crear partida* › *Generar código* y ve un **código**, como
 `mendi-itsaso-haize-42`. Los demás lo escriben en *Unirse a una partida* y pueden empezar
 aunque quien aloja todavía no haya entrado. No hay que saber qué es
 una IP ni tocar el router. La conexión va cifrada de extremo a extremo; quien tenga el código puede
@@ -284,14 +289,14 @@ ejecutable al compilar). Las de bretón, sobre todo, conviene que las revise alg
 
 ## Cómo se generan los instaladores
 
-Los compila GitHub gratis en sus máquinas Windows y Ubuntu (flujo
+Los compila GitHub gratis en sus máquinas Windows, Mac y Ubuntu (flujo
 `.github/workflows/instaladores.yml`):
 
 1. Sube el número de `version` en `Cargo.toml` y llévalo a `main`.
 2. En *Actions › Instaladores › Run workflow*, lánzalo (o publica una etiqueta `v…`).
 3. En unos 10 minutos aparecen en la pestaña **Releases** y el juego avisa a quien ya lo tiene.
 
-El flujo `pruebas.yml` pasa las pruebas en Windows y Ubuntu en cada *pull request*.
+El flujo `pruebas.yml` pasa las pruebas en Windows, Mac y Ubuntu en cada *pull request*.
 
 ## Compilar desde el código
 
