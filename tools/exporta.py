@@ -49,15 +49,15 @@ def main():
                 d += pieza(m, k)
                 k += len(m)
         print(n, [sum(len(m.F) for q in s.p for m in q) for s in (cerca, lejos)])
+    piezas, pintura = manos.todas()
     for n in manos.POSTURAS:
-        m = manos.mano(n)
         for c in ("muneca", "brazo"):
             d += struct.pack("<3f", *(np.array(manos.POSTURAS[n][c]) / 100))
-        d += pieza([m])
+        d += pieza(piezas[n])
     for t in ("tela_us", "tela_uk", "tela_ru", "tela_de"):
         d += pieza([manos.manga(t)])
     open(os.path.join(V.RAIZ, "assets/figuras/armas.bin"), "wb").write(d)
-    cv2.imwrite(os.path.join(V.RAIZ, "assets/texturas/materiales.png"), V.materiales())
+    cv2.imwrite(os.path.join(V.RAIZ, "assets/texturas/materiales.png"), V.materiales(pintura))
     print(len(d) // 1024, "KB")
 
 

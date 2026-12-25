@@ -302,7 +302,8 @@ void main() {
     float band = smoothstep(0.02, 0.14, ndl) * (0.80 + 0.20 * smoothstep(0.35, 0.5, ndl));
 #ifndef STATIC
     // Las armas, a la aguada: la luz se funde con la sombra en vez de cortarse
-    if (mat > 18.5) band = mix(band, smoothstep(-0.35, 0.60, ndl), 0.65);
+    // (las manos, en la mitad de abajo de la textura, con el corte más marcado)
+    if (mat > 18.5) band = mix(band, smoothstep(-0.35, 0.60, ndl), nrm.w > 0.5 ? 0.30 : 0.65);
 #endif
     float direct = band * (mat > 17.5 ? color.r : mat > 16.5 ? 1.0 : nrm.w);
     if (direct > 0.0) direct *= shadow(p, n);
@@ -321,7 +322,7 @@ void main() {
     }
 #ifndef STATIC
     // En las armas la sombra es gris templado: con la azul, el metal parece marino
-    if (mat > 18.5) shade *= vec3(1.24, 1.17, 0.99);
+    if (mat > 18.5) shade *= nrm.w > 0.5 ? vec3(1.26, 1.06, 0.88) : vec3(1.24, 1.17, 0.99);
 #endif
     // Rincones: la oclusión se oscurece en dos escalones
     float occ = 0.62 + 0.38 * smoothstep(0.3, 0.85, ao);
@@ -341,7 +342,7 @@ void main() {
     // Aceros y maderas de las armas: reflejo del cielo en el lomo y un brillo
     // alargado, como en las láminas (las primeras franjas de materiales.png)
     if (mat > 18.5) {
-        float k = nrm.w < 0.1406 ? 1.0 : nrm.w < 0.1875 ? 0.0 : nrm.w < 0.375 ? 0.22 : 0.0;
+        float k = nrm.w < 0.0703 ? 1.0 : nrm.w < 0.09375 ? 0.0 : nrm.w < 0.1875 ? 0.22 : 0.0;
         vec3 h = normalize(SunDir - vd);
         // A la sombra también se lee el volumen: medio tono hacia el cielo
         float side = dot(n, normalize(vec3(-SunDir.z * 0.4, 0.8, SunDir.x * 0.4) - vd * 0.6));

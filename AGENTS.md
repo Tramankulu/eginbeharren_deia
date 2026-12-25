@@ -62,7 +62,7 @@ Son **archivos generados**: no edites a mano `assets/figuras/*.bin`, `soldados.j
 | Para cambiar | Edita | Ejecuta |
 |---|---|---|
 | Forma de un arma | `tools/arsenal.py` (medidas en cm; y = 0 es la línea de mira) | `python3 tools/exporta.py` |
-| Manos (también las de los soldados) y mangas | `tools/manos.py` | `python3 tools/exporta.py` |
+| Manos (también las de los soldados), su pintura y mangas | `tools/manos.py` | `python3 tools/exporta.py` |
 | Materiales de las armas | `MAT` en `tools/volumen.py` | `python3 tools/exporta.py` |
 | Cabezas, cascos, botas | `tools/figuras.py`; las tres caras de cada ejército, en `CARAS` | `python3 tools/figuras.py` |
 | Una lámina | `tools/laminas/` | `python3 tools/amplia.py PESOS.pth LÁMINA` y después `tools/figuras.py` |

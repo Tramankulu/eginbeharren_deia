@@ -64,12 +64,13 @@ def armas(nombres):
 def manos(armas_):
     """La mano izquierda bajo cada arma, como se ve en la partida, y por fuera."""
     import arsenal, exporta, manos as M, volumen
-    tex, filas = volumen.materiales(), []
+    piezas, pintura = M.todas()
+    tex, filas = volumen.materiales(pintura), []
     for n in armas_ or ["M1 Garand", "PPSh-41", "Kar98k"]:
         s, d = arsenal.ARMAS[n](False)
         z, y = d["apoyo"]
         ms = [(m.V, m.N, m.UV, np.full(len(m.V), exporta.IDS[k % len(exporta.IDS)]), m.F) for k, m in enumerate(m for q in s.p for m in q)]
-        m, p = M.mano("sosten"), M.POSTURAS["sosten"]
+        m, p = M.une_mallas(piezas["sosten"]), M.POSTURAS["sosten"]
         en, e = np.array([0, y + 2.6, z]), np.array([-1, 1, 1])
         ms.append((m.V * e + en, m.N * e, m.UV, m.ids, m.F))
         mu, br, t = np.array(p["muneca"]) * e + en, np.array(p["brazo"]) * e + en, M.manga("tela_us")

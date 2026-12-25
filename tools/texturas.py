@@ -537,41 +537,34 @@ def cielo():
 # ------------------------------------------------- Túnez: cal, arena y zoco
 def cal():
     """Encalado a brochazos sobre adobe."""
-    img = np.ones((N, N, 3), np.float32) * np.array([246, 236, 216], np.float32)
-    pinceladas(img, 0.035, 80)
-    pinceladas(img, 0.03, 24)
-    capa(img, (226, 204, 168), 0.6 * suave(0.55, 0.7, ruido(70, beta=2.6)))
-    # Donde ha saltado la cal se ve el adobe
-    m = suave(1.95, 2.0, ruido(80, beta=2.8) + 0.3 * ruido(12))
-    adobe = np.ones_like(img) * np.array([204, 156, 108], np.float32)
-    pinceladas(adobe, 0.08, 16)
+    img = np.ones((N, N, 3), np.float32) * np.array([246, 238, 220], np.float32)
+    pinceladas(img, 0.035, 120)
+    pinceladas(img, 0.03, 40)
+    capa(img, (234, 214, 182), 0.42 * suave(0.4, 1.7, ruido(120, beta=2.8)))
+    capa(img, (218, 200, 174), 0.24 * suave(0.7, 2.0, trazos(34, vertical=True)))
+    # Donde ha saltado la cal se ve el adobe: pocos claros, grandes y de borde blando
+    m = suave(1.9, 2.1, ruido(150, beta=3.0) + 0.08 * ruido(14))
+    adobe = np.ones_like(img) * np.array([216, 176, 128], np.float32)
+    pinceladas(adobe, 0.08, 26)
     img = img * (1 - m[..., None]) + adobe * m[..., None]
-    capa(img, (150, 116, 88), bordes(m) * 0.8)
-    # Grietas sueltas
-    for _ in range(9):
-        x, y = rng.random(2) * N
-        a = rng.uniform(0.6, 2.4)
-        p = [(x, y)]
-        for _ in range(14):
-            a += rng.normal(0, 0.45)
-            x, y = x + 13 * np.cos(a), y + 13 * np.sin(a)
-            p.append((x, y))
-        cv2.polylines(img, [np.array(p, np.int32)], False, (168, 140, 112), 2, cv2.LINE_AA)
+    capa(img, (176, 140, 108), np.clip(m - np.roll(np.roll(m, 6, 0), 3, 1), 0, 1) * 0.5)
     guardar("cal", img)
 
 
 def arena():
-    img = np.ones((N, N, 3), np.float32) * np.array([222, 186, 134], np.float32)
-    pinceladas(img, 0.05, 90)
+    img = np.ones((N, N, 3), np.float32) * np.array([228, 196, 146], np.float32)
+    pinceladas(img, 0.06, 120)
     # Ondas del viento
     f = 2 * np.pi * (Y * 14 + X * 3) / N + 1.5 * ruido(110, beta=2.8)
-    capa(img, (238, 208, 158), 0.45 * suave(0.45, 0.6, np.sin(f)) * suave(-0.3, 0.6, ruido(120)))
-    capa(img, (194, 154, 108), 0.4 * suave(0.75, 0.9, np.sin(f + 1.2)) * suave(-0.3, 0.6, ruido(120)))
+    z = suave(-0.5, 0.9, ruido(120))
+    capa(img, (242, 216, 170), 0.42 * suave(-0.1, 0.9, np.sin(f)) * z)
+    capa(img, (204, 166, 120), 0.32 * suave(0.2, 1.0, np.sin(f + 2.2)) * z)
+    # Alguna piedra suelta
     p = rng.random((420, 2)) * N
-    i, j, dx, dy = celdas(p, 1, 1.2, 1.5, 10)
-    s = suave(9, 11, j) * (rng.random(420) < 0.16)[i]
-    capa(img, (190, 156, 118), s)
-    capa(img, (120, 92, 70), bordes(s) * 0.6)
+    i, j, dx, dy = celdas(p, 1, 1.2, 2.5, 20)
+    s = suave(12, 15, j) * (rng.random(420) < 0.05)[i]
+    capa(img, (212, 184, 148), s)
+    capa(img, (156, 122, 92), np.clip(np.roll(np.roll(s, 3, 0), -2, 1) - s, 0, 1) * 0.6)
     guardar("arena", img)
 
 
@@ -595,16 +588,17 @@ def ladrillo():
     filas, cols = 32, 8
     a, l = N // filas, N // cols
     img = np.ones((N, N, 3), np.float32) * np.array([188, 172, 156], np.float32)
-    pal = np.array([[164, 92, 70], [150, 80, 62], [176, 104, 78], [138, 76, 62], [184, 118, 90]], np.float32)
+    pal = np.array([[178, 110, 86], [166, 98, 78], [188, 122, 94], [156, 96, 80], [194, 134, 104]], np.float32)
     for f in range(filas):
         for c in range(cols + 1):
             x = c * l - (l // 2 if f % 2 else 0)
             col = pal[(f * 7 + (c % cols) * 3 + (f * c) % 5) % 5] * (0.92 + 0.16 * ((f * 13 + (c % cols) * 29) % 7) / 7)
             cv2.rectangle(img, (x + 3, f * a + 3), (x + l - 4, f * a + a - 4), tuple(float(q) for q in col), -1)
-            cv2.rectangle(img, (x + 3, f * a + 3), (x + l - 4, f * a + a - 4), (74, 50, 46), 2, cv2.LINE_AA)
+            cv2.rectangle(img, (x + 3, f * a + 3), (x + l - 4, f * a + a - 4), tuple(float(q * 0.80) for q in col), 1, cv2.LINE_AA)
             cv2.line(img, (x + 6, f * a + 7), (x + l - 9, f * a + 7), tuple(float(min(q * 1.16, 255)) for q in col), 3)
-    pinceladas(img, 0.07, 60)
-    capa(img, (96, 78, 76), 0.4 * suave(0.9, 1.1, ruido(80, beta=2.6)))
+    img[:] = cv2.GaussianBlur(img, (0, 0), 1.1, borderType=cv2.BORDER_REPLICATE)
+    pinceladas(img, 0.08, 60)
+    capa(img, (140, 112, 104), 0.3 * suave(0.6, 1.8, ruido(100, beta=2.8)))
     guardar("ladrillo", img)
 
 
@@ -612,7 +606,7 @@ def ladrillo_fino():
     """El mismo ladrillo a la mitad de tamaño, para los bloques de pisos."""
     v = cv2.resize(np.array(Image.open(os.path.join(OUT, "ladrillo.jpg"))), (N // 2, N // 2), interpolation=cv2.INTER_AREA)
     # Anaranjado y claro, como el de los adosados del parque
-    v = np.clip(v.astype(np.float32).mean(-1, keepdims=True) * np.array([1.62, 0.92, 0.68]), 0, 255)
+    v = np.clip(v.astype(np.float32).mean(-1, keepdims=True) * np.array([1.46, 0.96, 0.75]), 0, 255)
     guardar("ladrillo_fino", np.tile(v, (2, 2, 1)))
 
 
@@ -634,7 +628,7 @@ def zigzag():
     img = np.where(roja[..., None], (176, 122, 112), (204, 188, 152)).astype(np.float32) * tono[f, c][..., None]
     pinceladas(img, 0.06, 18)
     capa(img, (236, 224, 194), 0.4 * suave(5, 9, j) * suave(0.0, 0.35, 0.35 - (v % h) / h))
-    capa(img, (92, 96, 62), 0.92 * (1 - suave(1.6, 4.2, j + 0.8 * ruido(20))))
+    capa(img, (134, 134, 90), 0.8 * (1 - suave(1.0, 5.5, j + 0.8 * ruido(24))))
     capa(img, (150, 150, 92), 0.35 * suave(1.0, 1.4, ruido(70, beta=2.6)))
     guardar("zigzag", img)
 
@@ -711,7 +705,7 @@ def tejas():
     """Tejado de Borgoña: tejas planas esmaltadas en rombos."""
     f, c = 32, 32
     a, l = N // f, N // c
-    pal = {"r": (164, 74, 50), "a": (222, 172, 74), "v": (74, 104, 72), "n": (62, 50, 56)}
+    pal = {"r": (180, 96, 68), "a": (226, 184, 96), "v": (96, 126, 90), "n": (98, 80, 82)}
     img = np.zeros((N, N, 3), np.float32)
     for y in range(f):
         for x in range(c + 1):
@@ -722,7 +716,7 @@ def tejas():
             x0 = x * l - (l // 2 if y % 2 else 0)
             cv2.rectangle(img, (x0, y * a), (x0 + l - 1, y * a + a - 1), tuple(float(v) for v in col), -1)
             cv2.rectangle(img, (x0 + 2, y * a + 2), (x0 + l - 4, y * a + 9), tuple(float(min(v * 1.16, 255)) for v in col), -1)
-            cv2.line(img, (x0, y * a + a - 2), (x0 + l, y * a + a - 2), tuple(float(v) for v in TINTA), 3)
+            cv2.line(img, (x0, y * a + a - 2), (x0 + l, y * a + a - 2), tuple(float(v * 0.62) for v in col), 3)
             cv2.line(img, (x0, y * a), (x0, y * a + a), tuple(float(v * 0.45) for v in col), 2)
     # Las del borde izquierdo son las mismas que asoman por el derecho
     img[:, : l // 2] = np.where((np.arange(N) // a % 2 == 1)[:, None, None], img[:, N - l // 2 :][:, ::1], img[:, : l // 2])
@@ -752,7 +746,7 @@ def teja():
     f, c = 16, 16
     a, l = N // f, N // c
     img = np.zeros((N, N, 3), np.float32)
-    pal = np.array([[186, 98, 64], [172, 84, 56], [200, 116, 76], [160, 78, 56], [208, 132, 92]], np.float32)
+    pal = np.array([[196, 118, 84], [184, 104, 74], [206, 132, 94], [174, 98, 76], [212, 146, 108]], np.float32)
     x = np.arange(l) / l
     # Media caña: canal en sombra y cobija a la luz
     onda = 0.62 + 0.5 * np.sin(np.pi * np.clip(x * 1.5, 0, 1)) ** 0.7
@@ -761,9 +755,9 @@ def teja():
             col = pal[rng.integers(0, 5)] * rng.uniform(0.92, 1.06)
             z = img[i * a : (i + 1) * a, j * l : (j + 1) * l]
             z[:] = col * onda[None, :, None]
-            z[-6:] *= 0.5
+            z[-6:] *= 0.66
             z[:8] *= 1.1
-            z[:, int(l * 0.67) : int(l * 0.67) + 3] = TINTA
+            z[:, int(l * 0.67) : int(l * 0.67) + 4] *= 0.62
     pinceladas(img, 0.07, 50)
     capa(img, (150, 146, 92), 0.45 * suave(1.2, 1.35, ruido(36, beta=2.6)))
     guardar("teja", img)

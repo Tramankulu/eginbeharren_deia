@@ -22,16 +22,18 @@ MAT = {
     "baquelita": (62, 74, 106), "oliva": (92, 132, 128), "arena": (134, 172, 192), "camo": (86, 116, 104), "laton": (98, 168, 208),
     "cacha": (56, 78, 114), "piel": (134, 172, 220),
     "tela_us": (76, 124, 136), "tela_uk": (80, 123, 141), "tela_ru": (76, 132, 157), "tela_de": (98, 108, 106), "tela_z": (74, 82, 80),
+    "una": (160, 188, 232),
 }
 FRANJA, ANCHO = 48, 1024
-ALTO = 1024
+ALTO = 2048  # la mitad de abajo es de las manos (`manos.py`)
+MANOS = 1024
 LARGO = 128.0  # cm que caben a lo ancho de la textura
 
 
-def materiales():
+def materiales(manos=None):
     """Franjas pintadas como a gouache: pinceladas anchas que cambian de tono, no solo de luz."""
     rng = np.random.default_rng(3)
-    t = np.zeros((ALTO, ANCHO, 3), np.uint8)
+    t = np.zeros((ALTO - MANOS, ANCHO, 3), np.uint8)
 
     def mancha(x, y):
         m = cv2.GaussianBlur(rng.normal(0, 1, (FRANJA, ANCHO)).astype(np.float32), (0, 0), sigmaX=x, sigmaY=y)
@@ -49,15 +51,22 @@ def materiales():
             m = mancha(16, 13)
             b[m > 0.5] = (92, 140, 158)
             b[m < -0.9] = (74, 92, 116)
+        elif n == "una":
+            # De la raíz, rosada, al borde libre, casi blanco
+            q = np.linspace(0, 1, FRANJA)[:, None, None]
+            b += (np.array((188, 210, 238), np.float32) - b) * np.clip((q - 0.74) / 0.08, 0, 1)
+            b += (np.array((174, 200, 236), np.float32) - b) * np.clip((0.24 - q) / 0.08, 0, 1)
         elif n.startswith("tela"):
             m = mancha(16, 5)
             b *= (1 - 0.10 * (m > 0.9))[..., None]
             # Arrugas: trazos curvos cruzados, más juntos cerca del puño
+            raya = np.zeros((FRANJA, ANCHO), np.uint8)
             for _ in range(70):
                 x, y, l = rng.uniform(0, ANCHO), rng.uniform(0, FRANJA), rng.uniform(8, 22)
                 q = np.array([[x, y], [x + rng.uniform(3, 7), y + l / 2], [x + rng.uniform(-2, 3), y + l]], np.float32)
-                cv2.polylines(b, [np.round(q * 8).astype(np.int32)], False, tuple(float(v * 0.66) for v in c), 1, cv2.LINE_AA, 3)
-        if not n.startswith(("tela", "piel")):
+                cv2.polylines(raya, [np.round(q * 8).astype(np.int32)], False, 255, 2, cv2.LINE_AA, 3)
+            b *= 1 - 0.34 * (cv2.GaussianBlur(raya, (0, 0), 1.3) / 255.0)[..., None]
+        if not n.startswith(("tela", "piel", "una")):
             # La aguada: unas zonas más cálidas y otras más frías, con el borde de la pincelada
             m = mancha(34, 9)
             b *= 1 + m[..., None] * np.array([-0.035, 0.004, 0.030], np.float32)
@@ -66,7 +75,8 @@ def materiales():
             if not madera and n != "negro":
                 b *= (1 + 0.16 * (mancha(5, 1.6) > 2.35))[..., None]
         t[k * FRANJA:(k + 1) * FRANJA] = np.clip(b, 0, 255)
-    return t
+    t = cv2.resize(t, (2 * MANOS, ALTO - MANOS), interpolation=cv2.INTER_LINEAR)
+    return np.vstack([t, np.zeros((MANOS, 2 * MANOS, 3), np.uint8) if manos is None else manos])
 
 
 def uv(mat, largo, vuelta):
