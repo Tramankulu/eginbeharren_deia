@@ -18,14 +18,40 @@ _hojas = {}
 
 def hoja(nombre, k=4):
     """Lámina ampliada por cuatro (`amplia.py`), con los colores del original."""
+    if nombre not in _hojas and nombre.endswith("@"):
+        # El brazo derecho de frente, girado hasta dejarlo colgando
+        d = MEDIDAS[nombre[:-1]]
+        (x, y), (a, b) = d["hombro"], d["puno"]
+        M = cv2.getRotationMatrix2D((x * 4, y * 4), -np.degrees(np.arctan2(x - a, b - y)) * -1, 1)
+        M[:, 2] += np.array([100 - x, 80 - y]) * 4
+        _hojas[nombre] = cv2.warpAffine(hoja(nombre[:-1]), M, (800, 1520), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
     if nombre not in _hojas:
         chica = cv2.imread(os.path.join(AQUI, nombre + ".png")).astype(np.float32)
         i = cv2.imread(os.path.join(AQUI, "x4", nombre + ".webp")).astype(np.float32)
         # Al ampliar se va un poco el tono: se corrige lo que cambia despacio
         d = chica - cv2.resize(i, chica.shape[1::-1], interpolation=cv2.INTER_AREA)
         i += cv2.resize(cv2.GaussianBlur(d, (0, 0), 3), i.shape[1::-1], interpolation=cv2.INTER_LINEAR)
-        _hojas[nombre] = np.clip(i[..., ::-1] / 255, 0, 1)
+        i = np.clip(i[..., ::-1] / 255, 0, 1)
+        if nombre in MEDIDAS:
+            # La tela sigue por fuera del contorno: así no asoman ni el papel ni la línea
+            m = cv2.resize(cv2.erode(dibujado(chica), np.ones((3, 3), np.uint8), iterations=5), i.shape[1::-1], interpolation=cv2.INTER_NEAREST)
+            _, lab = cv2.distanceTransformWithLabels(1 - m, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+            y, x = np.nonzero(m)
+            de = np.zeros(lab.max() + 1, np.int64)
+            de[lab[y, x]] = np.arange(len(y))
+            f = m == 0
+            q = de[lab[f]]
+            i[f] = i[y[q], x[q]]
+        _hojas[nombre] = i
     return _hojas[nombre]
+
+
+def dibujado(h):
+    """Dónde hay dibujo y no papel."""
+    h = h.astype(int)
+    fondo = np.median(h[:, :8].reshape(-1, 3), 0)
+    m = ((np.abs(h - fondo).sum(2) > 45) | (h.max(2) - h.min(2) > 18)).astype(np.uint8)
+    return cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
 
 
 def entona(img, c):
@@ -72,6 +98,8 @@ class Vista:
         p = np.clip(self.px(y), self.f[0, 0], self.f[-1, 0])
         # Donde la silueta va inclinada, la línea de tinta ocupa más a lo ancho
         def margen(col):
+            if self.img.rstrip("@") in MEDIDAS:
+                return self.dentro  # aquí la tela sigue por fuera del contorno
             q = np.arange(self.f[0, 0], self.f[-1, 0] + 1)
             m = self.dentro * np.minimum(np.hypot(1, np.gradient(np.interp(q, self.f[:, 0], self.f[:, col]))) * 1.25 - 0.25, 5)
             return np.interp(p, q, cv2.dilate(m.astype(np.float32)[:, None], np.ones((5, 1), np.uint8))[:, 0])
@@ -85,13 +113,14 @@ class Vista:
         return self.tinte(c) if self.tinte else c
 
 
-def pieza(ancho, fondo, delante, detras, y0, y1, esc, filas=30, cols=36, n=2.3, relieves=(), modo="fb", px=900, costados=(None, None), domo=None):
+def pieza(ancho, fondo, delante, detras, y0, y1, esc, filas=30, cols=36, n=2.3, relieves=(), modo="fb", px=900, costados=(None, None), domo=None, romo=0):
     """Malla (vértices, normales, uv, caras) y pintura de una pieza.
 
     ancho, fondo: vistas que dan la forma. delante, detras: vistas que la pintan
     (con modo "lados", por fuera y por dentro). relieves: (vista, x0, y0, x1, y1,
     alto) en píxeles del dibujo, para bolsas y mochilas. costados: vistas de perfil
-    para el lado -x y el +x. domo: altura a partir de la cual se redondea."""
+    para el lado -x y el +x. domo: altura a partir de la cual se redondea. romo: metros
+    en los que se cierra por arriba y por abajo, sin tapa a la vista."""
     ys = list(np.linspace(y1, y0, filas))
     # u: 0..1 cada mitad de la vuelta. Se da la vuelta empezando por -x
     us = list(np.linspace(0, 1, cols // 2 + 1))
@@ -125,6 +154,8 @@ def pieza(ancho, fondo, delante, detras, y0, y1, esc, filas=30, cols=36, n=2.3, 
                 r.append(x)
         return np.array(r)
 
+    if romo:
+        ys += [q for k in (0.03, 0.12, 0.35, 0.65) for q in (y0 + k * romo, y1 - k * romo)]
     ys = limpia([y for y in ys if min(y0, y1) <= y <= max(y0, y1)], 0.003)[::-1]
     V, U, F, base = [], [], [], 0
     lienzos = []
@@ -138,6 +169,9 @@ def pieza(ancho, fondo, delante, detras, y0, y1, esc, filas=30, cols=36, n=2.3, 
         if domo is not None:
             red = np.sqrt(np.clip(1 - (np.maximum(Y - domo, 0) / (y1 - domo + 1e-6)) ** 2, 0.02, 1))
             a, b = a * red, b * red
+        if romo:
+            q = np.clip(np.minimum(y1 - Y, Y - y0) / romo, 0, 1)
+            b = b * np.sqrt(np.clip(1 - (1 - q) ** 2, 0.002, 1))
         th = (W - 0.5) * np.pi if m == 0 else np.pi - (W - 0.5) * np.pi
         th = th + giro
         pot = lambda t: np.sign(t) * np.abs(t) ** (2 / n)
@@ -227,79 +261,138 @@ def monta(partes):
 
 
 # ---------------------------------------------------------------- Medidas
+# Las cuatro láminas tienen la misma disposición (frente, perfil mirando a la derecha y
+# espalda) y unos 965 px de soldado. Filas: (y, borde izquierdo, borde derecho).
+#   x: centro de cada vista      alto: coronilla y suela
+#   cuello, bajo: dónde empieza y acaba la guerrera
+#   bultos: cartucheras, de frente (f) y por detrás (d): vista, x0, y0, x1, y1, alto en metros
+#   hombro, puno: de dónde a dónde va el brazo derecho de frente (se endereza en `hoja`)
+#   tapa: filas del brazo de perfil que por dentro no se repiten (la bandera)
+MEDIDAS = {
+    "us": dict(
+        x=(304, 764, 1226), alto=(22, 988), cuello=168, bajo=500,
+        frente=[(168, 277, 336), (180, 262, 348), (190, 248, 362), (200, 226, 385), (215, 204, 407), (225, 203, 408), (260, 208, 404), (300, 213, 398), (335, 215, 395), (370, 217, 393), (377, 203, 405), (450, 203, 405), (500, 203, 408)],
+        espalda=[(165, 1190, 1262), (175, 1180, 1272), (190, 1172, 1281), (200, 1145, 1306), (215, 1120, 1331), (225, 1118, 1333), (260, 1126, 1326), (300, 1132, 1320), (370, 1136, 1314), (378, 1122, 1330), (450, 1122, 1330), (500, 1125, 1327)],
+        perfil=[(165, 722, 778), (180, 717, 790), (200, 707, 801), (220, 696, 811), (250, 693, 826), (290, 695, 838), (340, 699, 840), (370, 700, 840), (440, 695, 845), (500, 684, 852)],
+        bultos=[("f", 204, 378, 274, 447, .034), ("f", 277, 378, 302, 440, .018), ("f", 305, 378, 330, 440, .018), ("f", 332, 378, 404, 447, .034), ("d", 1122, 379, 1185, 460, .050), ("d", 1267, 379, 1330, 460, .050)],
+        hombro=(195, 240), puno=(90, 462),
+        brazo=[(55, 95, 125), (70, 90, 135), (100, 86, 145), (140, 83, 150), (170, 80, 152), (200, 76, 150), (230, 70, 146), (260, 67, 140), (290, 67, 130), (310, 68, 123), (328, 68, 118)],
+        manga=[(203, 735, 760), (210, 722, 773), (225, 710, 784), (250, 703, 789), (280, 702, 789), (320, 706, 785), (360, 706, 781), (390, 710, 782), (420, 717, 785), (445, 726, 786), (478, 730, 786)],
+        mochila=[(224, 1168, 1283), (230, 1160, 1292), (260, 1157, 1293), (300, 1152, 1298), (340, 1152, 1299), (365, 1155, 1296), (376, 1170, 1282)],
+        mochila_perfil=[(225, 660, 684), (235, 640, 690), (260, 633, 692), (300, 627, 693), (340, 628, 695), (370, 635, 697), (385, 650, 690)]),
+    "uk": dict(
+        x=(296, 762, 1234), alto=(17, 995), cuello=156, bajo=510, tapa=(218, 288),
+        frente=[(156, 268, 330), (165, 256, 338), (175, 240, 352), (185, 200, 392), (195, 188, 404), (210, 190, 402), (260, 196, 397), (310, 200, 392), (350, 203, 390), (372, 205, 388), (380, 186, 406), (460, 186, 406), (510, 181, 411)],
+        espalda=[(152, 1190, 1272), (165, 1175, 1290), (180, 1150, 1318), (192, 1126, 1341), (215, 1128, 1340), (300, 1138, 1330), (360, 1140, 1328), (380, 1125, 1343), (465, 1125, 1343), (510, 1120, 1347)],
+        perfil=[(150, 732, 786), (165, 722, 800), (185, 712, 812), (205, 702, 820), (230, 698, 828), (260, 697, 836), (300, 699, 838), (350, 702, 840), (400, 700, 842), (460, 682, 842), (505, 668, 848)],
+        bultos=[("f", 204, 284, 272, 369, .036), ("f", 321, 284, 389, 369, .036), ("f", 180, 374, 238, 470, .034), ("f", 356, 374, 412, 470, .034), ("d", 1120, 370, 1172, 470, .034), ("d", 1295, 370, 1348, 470, .034), ("d", 1181, 363, 1286, 427, .040)],
+        hombro=(182, 225), puno=(82, 440),
+        brazo=[(55, 92, 125), (80, 89, 135), (110, 86, 142), (150, 81, 150), (180, 75, 146), (200, 71, 145), (230, 69, 137), (260, 66, 132), (280, 63, 125), (300, 66, 117), (325, 66, 112)],
+        manga=[(198, 745, 775), (205, 730, 785), (225, 717, 796), (260, 713, 799), (300, 716, 795), (340, 714, 794), (400, 723, 792), (425, 733, 794), (450, 737, 794)],
+        mochila=[(170, 1160, 1308), (184, 1147, 1320), (200, 1145, 1323), (240, 1145, 1324), (300, 1138, 1331), (340, 1135, 1333), (355, 1142, 1326), (361, 1160, 1305)],
+        mochila_perfil=[(163, 660, 690), (175, 642, 704), (190, 640, 705), (210, 643, 703), (220, 648, 700), (232, 632, 700), (260, 617, 697), (300, 615, 697), (335, 620, 697), (350, 632, 696), (358, 645, 695)]),
+    "ru": dict(
+        x=(310, 757, 1221), alto=(23, 985), cuello=163, bajo=512,
+        frente=[(163, 282, 345), (175, 273, 352), (190, 262, 362), (200, 222, 398), (212, 204, 415), (225, 205, 414), (260, 211, 408), (300, 217, 403), (340, 219, 401), (358, 222, 397), (370, 215, 404), (420, 214, 405), (430, 212, 408), (500, 193, 426), (514, 197, 422)],
+        espalda=[(158, 1182, 1260), (170, 1177, 1265), (185, 1172, 1270), (200, 1135, 1305), (212, 1117, 1324), (225, 1118, 1322), (300, 1130, 1311), (340, 1132, 1309), (370, 1122, 1320), (420, 1122, 1320), (440, 1116, 1326), (500, 1101, 1339), (514, 1106, 1335)],
+        perfil=[(162, 724, 778), (180, 717, 792), (200, 704, 802), (220, 695, 808), (250, 684, 821), (300, 678, 832), (350, 683, 837), (370, 690, 834), (420, 692, 842), (440, 684, 845), (500, 661, 853), (515, 661, 855)],
+        bultos=[("f", 209, 365, 271, 423, .034), ("f", 355, 365, 411, 423, .034), ("f", 302, 377, 332, 410, .008)],
+        hombro=(197, 235), puno=(95, 455),
+        brazo=[(50, 98, 125), (70, 90, 132), (100, 88, 142), (140, 86, 150), (180, 82, 148), (220, 77, 146), (250, 71, 143), (280, 72, 138), (300, 75, 126), (328, 75, 121)],
+        manga=[(209, 735, 755), (220, 716, 769), (240, 704, 781), (265, 698, 786), (300, 693, 779), (340, 689, 769), (370, 688, 767), (400, 690, 767), (430, 697, 770), (455, 711, 770), (478, 718, 770)],
+        mochila=[(356, 1130, 1311), (365, 1123, 1318), (390, 1120, 1321), (420, 1123, 1318), (437, 1136, 1306)],
+        mochila_perfil=[(341, 655, 680), (350, 638, 688), (370, 629, 692), (395, 626, 692), (420, 636, 692), (436, 657, 690)]),
+    "de": dict(
+        x=(321, 764, 1219), alto=(15, 1005), cuello=157, bajo=510,
+        frente=[(157, 293, 350), (170, 283, 362), (185, 262, 378), (200, 222, 420), (212, 219, 423), (250, 225, 418), (300, 231, 411), (330, 233, 410), (352, 238, 406), (365, 223, 417), (425, 223, 421), (440, 219, 424), (512, 204, 438)],
+        espalda=[(150, 1180, 1257), (165, 1174, 1261), (190, 1140, 1300), (210, 1117, 1322), (250, 1123, 1316), (300, 1131, 1309), (345, 1133, 1303), (365, 1121, 1319), (428, 1119, 1321), (440, 1117, 1325), (512, 1102, 1338)],
+        perfil=[(157, 718, 774), (175, 712, 789), (190, 707, 802), (210, 702, 809), (240, 698, 823), (270, 700, 834), (330, 703, 838), (370, 700, 832), (430, 695, 836), (500, 681, 849), (513, 680, 849)],
+        bultos=[("f", 219, 366, 290, 425, .034), ("f", 357, 366, 421, 425, .034), ("f", 307, 372, 337, 404, .008), ("f", 221, 414, 296, 498, .010), ("f", 349, 414, 422, 498, .010), ("d", 1147, 365, 1183, 428, .032), ("d", 1252, 365, 1319, 428, .032), ("d", 1106, 400, 1149, 506, .045)],
+        hombro=(212, 232), puno=(137, 475),
+        brazo=[(55, 96, 125), (80, 91, 135), (110, 87, 143), (160, 81, 145), (200, 75, 140), (230, 71, 137), (260, 69, 133), (290, 69, 126), (300, 67, 127), (328, 65, 121)],
+        manga=[(203, 735, 765), (215, 719, 779), (240, 709, 788), (270, 707, 788), (320, 708, 783), (340, 707, 782), (370, 709, 780), (420, 717, 784), (450, 724, 786), (485, 733, 790)],
+        mochila=[(168, 1110, 1322), (178, 1098, 1334), (210, 1093, 1339), (240, 1096, 1336), (252, 1112, 1322)],
+        mochila_perfil=[(175, 645, 690), (185, 632, 701), (205, 622, 706), (225, 620, 707), (245, 624, 706), (260, 637, 700), (268, 655, 690)]),
+}
+
+
+def silueta(nac, x0, x1, ys):
+    """Bordes de lo dibujado entre dos columnas, fila a fila."""
+    m = dibujado(cv2.imread(os.path.join(AQUI, nac + ".png")))
+    r = [(y, np.flatnonzero(m[y, x0:x1])) for y in ys]
+    return [(y, x0 + int(q[0]), x0 + int(q[-1]) + 1) for y, q in r if len(q)]
+
+
 def cuerpo(nac):
-    """Torso, pierna, brazo y (si la hay) mochila de un ejército."""
-    if nac in ("us", "uk"):
-        e = 0.00382
-        Y = ((282, 0.0), (502, -0.84))
-        tf = Vista(nac, [(122, 117, 150), (130, 108, 158), (137, 95, 168), (143, 88, 178), (150, 87, 183), (160, 86, 182), (180, 85, 181), (200, 84, 181), (228, 83, 181), (262, 84, 188), (300, 82, 187)], Y, -1, ((122, 135), (300, 135)))
-        tb = Vista(nac, [(122, 592, 628), (130, 585, 636), (137, 573, 647), (143, 565, 656), (150, 561, 661), (180, 560, 662), (228, 562, 662), (262, 556, 672), (296, 562, 672)], Y, 1, ((122, 610), (300, 610)))
-        ts = Vista(nac, [(122, 294, 322), (130, 288, 324), (140, 282, 328), (150, 276, 331), (160, 269, 331), (180, 265, 331), (200, 260, 331), (228, 261, 331), (265, 262, 331), (300, 256, 333)], Y, -1, ((122, 297), (300, 297)))
-        torso = dict(ancho=tf, fondo=ts, delante=tf, detras=tb, y0=-0.066, y1=0.608, esc=e, filas=24, cols=40, relieves=[
-            (tf, 84, 225, 106, 260, 0.036), (tf, 106.5, 225, 131, 260, 0.040), (tf, 150, 225, 174, 260, 0.040), (tf, 174.5, 225, 187, 260, 0.036),
-            *([(tf, 156, 176, 176, 222, 0.024)] if nac == "us" else [(tf, 92, 181, 127, 219, 0.036), (tf, 143, 181, 178, 219, 0.036)]), (tb, 563, 230, 600.5, 280, 0.055), (tb, 601.5, 230, 670, 280, 0.070)])
-        lf = Vista(nac, [(282, 78, 134), (300, 76, 134), (320, 66, 134), (340, 64, 133), (360, 63, 130), (372, 72, 127), (390, 71, 121), (400, 62, 119), (410, 59, 121), (420, 62, 119), (430, 60, 112), (440, 56, 111), (448, 59, 112), (455, 66, 106), (460, 65, 101), (480, 63, 96), (490, 66, 94), (500, 64, 92)], Y, -1, ((282, 102), (502, 79)))
-        lb = Vista(nac, [(296, 612, 670), (320, 612, 672), (340, 611, 674), (360, 613, 674), (374, 616, 667), (390, 619, 667), (400, 616, 668), (410, 615, 676), (420, 621, 679), (430, 617, 675), (440, 616, 674), (449, 626, 668), (455, 630, 665), (480, 636, 664), (500, 637, 664)], Y, 1, ((282, 640), (502, 651)), arreglo=refleja(300))
-        ls = Vista(nac, [(282, 411, 474), (320, 412, 474), (340, 413, 474), (360, 415, 473), (380, 411, 472), (400, 412, 468), (412, 404, 463), (420, 401, 457), (430, 401, 458), (440, 405, 460), (449, 411, 450), (460, 412, 447), (480, 414, 444), (501, 415, 447)], Y, 1, ((282, 443), (502, 431)), arreglo=lambda x, p: (x, np.where(p < 328, 328 + (328 - p) * 0.8, p)))
-        pierna = dict(ancho=lf, fondo=ls, delante=lf, detras=lb, costados=(None, ls), y0=-0.862, y1=0.02, esc=e, filas=34, cols=22)
-        A = ((166, 0.0), (281, -0.535))
-        af = Vista(nac, [(142, 172, 180), (147, 168, 186), (155, 168, 190), (166, 169, 193), (180, 171, 197), (200, 174, 202), (220, 178, 210), (240, 185, 213), (255, 189, 217), (262, 192, 219), (270, 195, 215), (291, 198, 214)], A, 1, ((166, 181), (291, 206)))
-        as_ = Vista(nac, [(142, 301, 322), (146, 296, 326), (155, 292, 329), (166, 290, 330), (200, 289, 331), (220, 288, 331), (240, 286, 329), (255, 283, 325), (265, 284, 322), (270, 285, 319), (280, 283, 314), (291, 283, 309)], A, -1, ((166, 310), (291, 296)))
-        brazo = dict(ancho=af, fondo=as_, delante=as_, detras=as_, modo="lados", y0=-0.535, y1=0.088, domo=0.01, esc=e, filas=26, cols=22)
-        mb = Vista(nac, [(141, 581, 643), (146, 578, 647), (160, 572, 649), (180, 569, 652), (200, 570, 651), (208, 575, 646), (215, 584, 637)], Y, 1, ((140, 610), (217, 610)))
-        ms = Vista(nac, [(160, 390, 408), (166, 384, 409), (180, 379, 409), (195, 376, 409), (207, 375, 409), (215, 378, 409), (221, 384, 407)], ((159, 0.541), (222, 0.249)), 1, ((140, 437), (217, 437)), dentro=1.2)
-        mochila = dict(ancho=mb, fondo=ms, delante=mb, detras=mb, costados=(ms, ms), y0=0.249, y1=0.541, esc=e, filas=14, cols=24, n=4.0)
-        return dict(torso=torso, pierna=pierna, brazo=brazo, mochila=mochila)
-    if nac == "ru":
-        e = 0.00376
-        Y = ((309, 0.0), (532, -0.84))
-        tf = Vista("ru", [(152, 147, 180), (158, 144, 182), (165, 134, 187), (169, 120, 203), (173, 114, 210), (180, 112, 212), (200, 113, 212), (220, 115, 212), (240, 115, 213), (262, 114, 216), (290, 113, 217), (318, 114, 218)], Y, -1, ((152, 164), (318, 165)), arreglo=lambda x, p: (np.where((p > 262) & (x < 165), 331.5 - x, x), p))
-        tb = Vista("ru", [(150, 475, 503), (158, 468, 507), (165, 458, 518), (172, 455, 528), (180, 454, 531), (200, 459, 532), (220, 459, 532), (240, 459, 533), (260, 458, 540), (280, 452, 547), (300, 446, 539), (322, 442, 539)], ((152, 0.590), (322, -0.034)), 1, ((150, 494), (322, 494)))
-        ts = Vista("ru", [(152, 318, 348), (158, 312, 351), (165, 307, 355), (180, 302, 360), (200, 294, 361), (220, 291, 361), (245, 289, 361), (262, 291, 360), (290, 286, 367), (318, 281, 371)], Y, -1, ((152, 326), (318, 326)))
-        torso = dict(ancho=tf, fondo=ts, delante=tf, detras=tb, y0=-0.034, y1=0.590, esc=e, filas=24, cols=40, relieves=[
-            (tf, 187, 244, 219, 280, 0.038), (tf, 116, 244, 148, 280, 0.038), (tb, 460, 246, 491, 270, 0.028), (tb, 509, 248, 545, 302, 0.055)])
-        lf = Vista("ru", [(309, 165, 220), (325, 165, 219), (340, 164, 221), (360, 161, 227), (380, 163, 230), (390, 165, 228), (400, 170, 221), (410, 173, 217), (420, 171, 219), (430, 168, 219), (437, 172, 216), (443, 176, 213), (460, 176, 212), (480, 179, 212), (500, 180, 212), (512, 180, 212), (540, 181, 212)], Y, 1, ((309, 194), (532, 196)))
-        lb = Vista("ru", [(334, 641, 683), (340, 641, 684), (360, 641, 685), (390, 639, 688), (400, 639, 687), (415, 641, 677), (430, 639, 679), (437, 642, 676), (444, 638, 670), (460, 638, 670), (480, 639, 669), (500, 639, 668), (540, 640, 667)], Y, 1, ((309, 660), (532, 654)), arreglo=refleja(338))
-        ls = Vista("ru", [(309, 298, 370), (335, 297, 369), (360, 302, 370), (385, 304, 373), (400, 306, 369), (415, 313, 363), (430, 313, 371), (440, 319, 367), (447, 330, 368), (470, 331, 368), (490, 334, 366), (505, 335, 366), (520, 336, 367), (540, 336, 367)], Y, -1, ((309, 334), (532, 351)), arreglo=lambda x, p: (x, np.where(p < 374, 374 + (374 - p) * 0.5, p)))
-        pierna = dict(ancho=lf, fondo=ls, delante=lf, detras=lb, costados=(None, ls), y0=-0.862, y1=0.02, esc=e, filas=34, cols=22)
-        A = ((190, 0.0), (314, -0.535))
-        af = Vista("ru", [(165, 200, 214), (175, 200, 218), (190, 201, 222), (207, 203, 228), (220, 206, 231), (240, 209, 237), (260, 212, 242), (280, 216, 245), (300, 220, 248), (308, 222, 246), (325, 225, 245)], A, 1, ((190, 211), (314, 235)))
-        as_ = Vista("ru", [(165, 326, 352), (175, 322, 359), (190, 317, 363), (220, 315, 362), (250, 312, 359), (280, 308, 351), (300, 307, 341), (304, 307, 338), (318, 305, 334)], A, -1, ((190, 339), (314, 321)))
-        brazo = dict(ancho=af, fondo=as_, delante=as_, detras=as_, modo="lados", y0=-0.535, y1=0.098, domo=0.01, esc=e, filas=26, cols=22)
-        mb = Vista("ru", [(174, 614, 668), (179, 612, 670), (200, 612, 674), (220, 609, 676), (240, 608, 676), (249, 611, 673), (253, 615, 669)], Y, 1, ((172, 642), (254, 642)))
-        ms = Vista("ru", [(189, 366, 378), (194, 366, 386), (205, 366, 394), (218, 365, 397), (240, 364, 398), (252, 366, 393), (259, 370, 386)], ((188, 0.515), (260, 0.207)), -1, ((172, 330), (254, 330)), dentro=1.2)
-        mochila = dict(ancho=mb, fondo=ms, delante=mb, detras=mb, costados=(ms, ms), y0=0.207, y1=0.515, esc=e, filas=14, cols=24, n=4.0)
-        return dict(torso=torso, pierna=pierna, brazo=brazo, mochila=mochila)
-    # Alemán: no hay perfil de cuerpo entero, así que el fondo es el de los otros
-    e = 0.00228
-    Y = ((376, 0.0), (744, -0.84))
-    d = -560
-    q = lambda filas: [(y, a + d, b + d) for y, a, b in filas]
-    ej = lambda a, b, c, f: ((a, b + d), (c, f + d))
-    otro = cuerpo("us")
-    ruso = cuerpo("ru")
+    """Torso, pierna, brazo y equipo de espalda de un ejército."""
+    d = MEDIDAS[nac]
+    xf, xs, xb = d["x"]
+    e = 1.819 / (d["alto"][1] - d["alto"][0])
+    medio = round(0.095 / e)  # de la cadera al centro de cada pierna
+    recto = lambda x: ((0, x), (1000, x))
+    v = lambda filas, y, s, eje, **k: Vista(nac, filas, y, s, eje, **dict(dict(dentro=4), **k))
 
-    class Fondo:
-        def __init__(self, v, esc, k=1.0):
-            self.v, self.esc, self.k = v, esc, k
+    Y = ((d["cuello"], 0.608), (d["bajo"], -0.078))
+    def hombros(filas):
+        """Hasta los hombros manda el contorno; más abajo, donde ya está el brazo, las medidas."""
+        a, b = min(q[1] for q in filas[:7]), max(q[2] for q in filas[:7])
+        y = next(q[0] for q in filas if q[1] < a + 8)
+        f = np.array(silueta(nac, a - 40, b + 40, range(filas[0][0], y, 2)), float)
+        for k in (1, 2):
+            q = np.pad(f[:, k], 4, mode="edge")
+            f[:, k] = np.convolve(q, np.hanning(11)[1:-1] / np.hanning(11).sum(), "valid")
+        return [(k, max(p, a), min(q, b)) for k, p, q in f] + [q for q in filas if q[0] >= y]
+    if nac != "de":  # al alemán le asoma la manta por detrás
+        d = dict(d, frente=hombros(d["frente"]), espalda=hombros(d["espalda"]))
+    # La manta del soviético es una pieza aparte: debajo sigue la guerrera
+    detras_ = (lambda x, p: (x, np.where((p > 350) & (p < 442), 350 - (p - 350) * 0.6, p))) if nac == "ru" else None
+    tf, tb, ts = v(d["frente"], Y, -1, recto(xf)), v(d["espalda"], Y, 1, recto(xb), arreglo=detras_), v(d["perfil"], Y, 1, recto(xs))
+    torso = dict(ancho=tf, fondo=ts, delante=tf, detras=tb, y0=-0.078, y1=0.602, esc=e, filas=26, cols=40, relieves=[({"f": tf, "d": tb}[q[0]], *q[1:]) for q in d["bultos"]])
 
-        def medida(self, y, _):
-            a, c = self.v.medida(y, self.esc)
-            return a * self.k, c
+    # La pierna derecha: de frente está a la izquierda y por detrás, a la derecha
+    cadera = d["alto"][1] - 0.932 / e
+    Y = ((cadera, 0.0), (cadera + 0.84 / e, -0.84))
+    ys = [*range(round(cadera) + 26, 905, 6), 905]
+    def pierna_(x0, x1, dentro_, s, alza=0.0, x_cadera=None):
+        f = silueta(nac, x0, x1, ys)
+        # Donde las dos se tocan, parte por la mitad
+        f = [(y, max(a, x0 + 3) if dentro_ > 0 else a, min(b, x1 - 3) if dentro_ < 0 else b) for y, a, b in f]
+        # Bajo la chaqueta, más estrecha: si no, asoma por encima al andar
+        f = [(y, a + q * (dentro_ <= 0), b - q * (dentro_ >= 0)) for y, a, b in f for q in [max(0, (20 if dentro_ else 32) * (1 - (y - f[0][0]) / (75 if dentro_ else 110)))]]
+        pie = (f[-1][1] + f[-1][2]) / 2
+        c = x_cadera if x_cadera else (f[0][1] + f[0][2]) / 2
+        corte = d["bajo"] + 14 + alza
+        return v([(round(cadera) - 12, *f[0][1:])] + f, Y, s, ((cadera, c), (905, pie)), dentro=5.5, arreglo=refleja(corte))
+    lf = pierna_(xf - 160, xf, -1, -1, x_cadera=xf - medio)
+    lb = pierna_(xb, xb + 165, 1, 1, x_cadera=xb + medio)
+    ls = pierna_(640, 880, 0, 1, alza=80, x_cadera=xs)
+    pierna = dict(ancho=lf, fondo=ls, delante=lf, detras=lb, costados=(None, ls), y0=-0.862, y1=0.02, esc=e, filas=40, cols=24)
 
-    YF = ((103, 0.608), (402, -0.075))
-    tf = Vista("de", q([(103, 704, 756), (110, 700, 764), (118, 693, 784), (125, 682, 802), (135, 667, 810), (150, 658, 813), (170, 655, 811), (200, 653, 807), (240, 653, 810), (280, 653, 812), (310, 652, 812), (350, 653, 822), (380, 650, 828), (402, 651, 831)]), YF, -1, ej(103, 733, 402, 740), dentro=3)
-    tb = Vista("de", q([(105, 1034, 1082), (112, 1024, 1090), (120, 1016, 1097), (130, 1003, 1106), (140, 990, 1125), (150, 988, 1136), (170, 991, 1139), (200, 993, 1141), (270, 994, 1143), (300, 990, 1146), (380, 986, 1147), (425, 982, 1146)]), ((105, 0.608), (425, -0.075)), 1, ej(105, 1062, 425, 1064), dentro=3)
-    torso = dict(ancho=tf, fondo=Fondo(otro["torso"]["fondo"], 0.00382, 1.08), delante=tf, detras=tb, y0=-0.075, y1=0.600, esc=e, filas=26, cols=40, relieves=[
-        (tf, 654, 250, 699, 309, 0.036), (tf, 746, 250, 806, 311, 0.036), (tf, 709, 274, 731, 294, 0.010), (tf, 764, 318, 820, 371, 0.022), (tb, 996, 272, 1046, 390, 0.050)])
-    lf = Vista("de", q([(376, 652, 733), (400, 653, 733), (440, 648, 734), (480, 643, 725), (500, 641, 721), (540, 640, 719), (560, 635, 712), (580, 632, 718), (595, 637, 716), (615, 639, 709), (628, 646, 706), (640, 652, 699), (660, 653, 699), (680, 655, 697), (700, 655, 695), (715, 656, 696), (735, 652, 696), (750, 650, 696)]), Y, -1, ej(376, 693, 744, 675), dentro=6)
-    lb = Vista("de", q([(430, 1063, 1143), (460, 1061, 1143), (480, 1057, 1143), (500, 1054, 1144), (520, 1056, 1143), (540, 1063, 1143), (560, 1067, 1144), (580, 1066, 1146), (600, 1075, 1147), (615, 1071, 1149), (630, 1073, 1149), (641, 1083, 1143), (650, 1088, 1135), (680, 1093, 1133), (715, 1095, 1135), (750, 1095, 1135)]), Y, 1, ej(376, 1100, 744, 1115), dentro=6, arreglo=refleja(445))
-    pierna = dict(ancho=lf, fondo=Fondo(ruso["pierna"]["fondo"], 0.00376, 0.9), delante=lf, detras=lb, y0=-0.862, y1=0.02, esc=e, filas=34, cols=22)
-    A = ((183, 0.0), (374, -0.535))
-    af = Vista("de", q([(140, 812, 836), (150, 812, 846), (170, 813, 850), (200, 813, 856), (240, 817, 865), (260, 829, 869), (300, 838, 873), (330, 840, 879), (345, 840, 884), (374, 845, 882)]), A, 1, ej(183, 832, 374, 862), dentro=6)
-    ab = Vista("de", q([(148, 966, 984), (160, 957, 985), (180, 951, 987), (220, 943, 988), (260, 933, 988), (300, 928, 978), (340, 925, 973), (370, 925, 962), (396, 928, 958)]), ((183, 0.0), (396, -0.535)), -1, ej(183, 968, 396, 943), dentro=7)
-    brazo = dict(ancho=af, fondo=Fondo(otro["brazo"]["fondo"], 0.00382, 0.92), delante=af, detras=ab, y0=-0.535, y1=0.088, domo=0.01, esc=e, filas=26, cols=22)
-    return dict(torso=torso, pierna=pierna, brazo=brazo)
+    f = d["brazo"]
+    Y = ((f[0][0], 0.088), (f[-1][0], -0.535))
+    af = Vista(nac + "@", f, Y, -1, ((94, 118), (328, 94)), dentro=4)
+    f = d["manga"]
+    Y = ((f[0][0], 0.088), (f[-1][0], -0.535))
+    eje = ((f[2][0], (f[2][1] + f[2][2]) / 2), (f[-1][0], (f[-1][1] + f[-1][2]) / 2))
+    as_ = v(f, Y, 1, eje)
+    a, b = d.get("tapa", (0, 0))
+    dentro_ = v(f, Y, 1, eje, arreglo=lambda x, p: (x, np.where((p > a) & (p < b), 2 * b - p, p)))
+
+    class Ancho:
+        """La manga cuelga más ceñida que con el brazo abierto de la lámina."""
+
+        def medida(self, y, esc):
+            return tuple(q * 0.86 for q in af.medida(y, esc))
+    brazo = dict(ancho=Ancho(), fondo=as_, delante=as_, detras=dentro_, modo="lados", y0=-0.535, y1=0.088, domo=0.01, esc=e, filas=30, cols=24)
+
+    Y = ((d["cuello"], 0.608), (d["bajo"], -0.078))
+    f, p = d["mochila"], d["mochila_perfil"]
+    alto = lambda y: 0.608 - (y - d["cuello"]) * 0.686 / (d["bajo"] - d["cuello"])
+    y1, y0 = alto(f[0][0]), alto(f[-1][0])
+    mb = v(f, Y, 1, recto(xb))
+    ms = v(p, ((p[0][0], y1), (p[-1][0], y0)), 1, recto(xs), dentro=3)
+    mochila = dict(ancho=mb, fondo=ms, delante=mb, detras=mb, costados=(ms, ms), y0=y0, y1=y1, esc=e, filas=22, cols=24, n=4.0, romo=0.05 if nac in ("ru", "de") else 0.03)
+    return dict(torso=torso, pierna=pierna, brazo=brazo, mochila=mochila)
 
 
 def abrigo(nac):
@@ -309,14 +402,14 @@ def abrigo(nac):
     # Medio cuerpo del dibujo (el otro lo tapa el fusil) y su reflejo
     der = [(85, 466), (95, 471), (105, 480), (115, 498), (125, 508), (150, 510), (175, 500), (200, 493), (215, 504), (240, 511), (262, 511), (285, 511), (300, 516), (320, 521), (350, 531), (380, 541), (400, 546), (430, 554), (452, 557)]
     v1 = Vista("abrigo_de", f([(y, 874 - x, x) for y, x in der], 310, 70), ((15, 0.608), (382, -0.40)), -1, ((15, 127), (382, 127)), dentro=2.5,
-               arreglo=lambda x, p: (np.where(x < 127, 254 - x, x), p), tinte=tono(1.25, 1.08, 0.78) if nac == "ru" else None)
+               arreglo=lambda x, p: (np.where(x < 127, 254 - x, x), p), tinte=tono(1.46, 1.32, 0.92) if nac == "ru" else None)
     v2 = Vista("abrigo_ru", f([(104, 876, 932), (110, 870, 937), (120, 864, 943), (130, 862, 953), (150, 865, 963), (200, 868, 966), (240, 864, 978), (300, 864, 980), (345, 844, 976), (380, 840, 984), (400, 836, 990), (430, 830, 1000), (455, 828, 1000)], 800, 90), ((14, 0.608), (365, -0.40)), 1, ((14, 110), (365, 113)), dentro=2.5,
-               tinte=tono(0.88, 1.0, 1.28) if nac == "de" else tono(1.1, 1.06, 0.92))
-    t = cuerpo("us")["torso"]["fondo"]
+               tinte=tono(0.88, 1.0, 1.28) if nac == "de" else tono(1.30, 1.38, 1.25))
+    t = cuerpo(nac)["torso"]
 
     class Fondo:
         def medida(self, y, _):
-            a, c = t.medida(np.maximum(y, -0.06), 0.00382)
+            a, c = t["fondo"].medida(np.maximum(y, -0.06), t["esc"])
             return a + np.clip(-0.02 - y, 0, 1) * 0.17, c * np.clip((y + 0.4) / 0.3, 0, 1)
 
     class Ancho:
@@ -344,26 +437,10 @@ def parche_us():
     nn = np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]])
     t[nn[:, 0] < 0] = t[nn[:, 0] < 0][:, ::-1]
     # u = 0 es la parte de delante: en el dibujo mira a la derecha
-    H = hoja("us")[int(157.5 * 4):int(180.5 * 4), int(427 * 4):int(455 * 4)]
+    H = cv2.imread(os.path.join(AQUI, "parche_us.png"))[..., ::-1].astype(np.float32) / 255
     uv = np.stack([1 - u, v], -1).reshape(-1, 2)
     return p, n, uv, np.zeros(len(p), int), t.astype(np.uint32), [cv2.resize(H, (150, 124), interpolation=cv2.INTER_AREA)]
 
 
-# ---------------------------------------------------------------- Espalda y piel
-def muestra(img, x, y, k=4):
-    H = hoja(img, k)
-    # remap no admite filas de más de 32767 puntos
-    m = -(-len(x) // 1024) * 1024
-    q = [np.resize((v + 0.5) * k - 0.5, m).reshape(-1, 1024).astype(np.float32) for v in (x, y)]
-    return cv2.remap(H, *q, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE).reshape(-1, 3)[:len(x)]
-
-
-def espalda(nac, p):
-    """El dibujo de la espalda, de plano, sobre lo que sobresale de ella."""
-    v = cuerpo(nac)["torso"]["detras"]
-    x = v.eje[0][1] + p[:, 0] / 0.00228
-    return entona(nac, muestra(nac, x, v.px(p[:, 1]))), 1.0
-
-
 def piel():
-    return np.median(hoja("ru")[130 * 4:145 * 4, 778 * 4:795 * 4].reshape(-1, 3), 0)
+    return np.array([253, 183, 146], np.float32) / 255

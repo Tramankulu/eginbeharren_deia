@@ -40,10 +40,10 @@ def hexa(s):
 # Colores por ejército, sacados de las láminas
 COMUN = dict(piel="f0b886", pelo="2b1e1a", suela="2c211d", metal="8b8a84", acero="4b4d50", madera="8a5a33", blanco="e4dcc4", rojo="b13a28", negro="26221f", boca="8a4634")
 PAL = {
-    "us": dict(COMUN, guerrera="8a7947", camisa="6f6138", pantalon="857648", polaina="ab9661", bota="5a3f2e", correa="6e5031", funda="a18c55", mochila="9a8650", casco="5a5434", red="c0b07a", granada="5a5a34"),
-    "uk": dict(COMUN, guerrera="98804e", camisa="7a6639", pantalon="947d4e", polaina="b09a66", bota="4c372b", correa="ab9562", funda="b19b67", mochila="a8935f", casco="80714a", red="463b24"),
-    "ru": dict(COMUN, guerrera="917a48", camisa="6f5c36", pantalon="897448", polaina="3d3633", bota="3d3633", correa="744a2e", funda="83482c", mochila="8a7a50", casco="626a3a", piel_gorro="75706e", hombrera="a8432e", lona="b39c60"),
-    "de": dict(COMUN, guerrera="6e6e59", camisa="504f42", pantalon="706f59", polaina="463933", bota="463933", correa="4e3a30", funda="43342d", mochila="7c6d4a", casco="5e6054", cuello="505443", hombrera="555644", lona="8c7748"),
+    "us": dict(COMUN, suela="4c382d", guerrera="8a7947", camisa="6f6138", pantalon="857648", polaina="ab9661", bota="584338", correa="58412f", funda="a18c55", mochila="9a8650", casco="7b6946", red="2e2419", granada="5a5a34"),
+    "uk": dict(COMUN, suela="4d3d2c", guerrera="98804e", camisa="7a6639", pantalon="947d4e", polaina="b09a66", bota="67533d", correa="58432f", funda="b19b67", mochila="a8935f", casco="5e4e3a", red="b0925f"),
+    "ru": dict(COMUN, suela="3a302b", guerrera="917a48", camisa="6f5c36", pantalon="897448", polaina="3d3633", bota="4c403a", correa="55402f", funda="83482c", mochila="8a7a50", casco="6d6539", piel_gorro="75706e", hombrera="a8432e", lona="b39c60"),
+    "de": dict(COMUN, suela="36302e", guerrera="6e6e59", camisa="504f42", pantalon="706f59", polaina="463933", bota="48403d", correa="4a3a30", funda="43342d", mochila="7c6d4a", casco="625e58", cuello="505443", hombrera="555644", lona="8c7748"),
 }
 for p in PAL.values():
     for k in p:
@@ -244,33 +244,6 @@ def letras(txt, x, y, alto):
     e = h / alto
     i, j = np.clip(48 - y * e, 0, 95).astype(int), np.clip(160 + x * e, 0, 319).astype(int)
     return im[i, j] / 255.0
-
-
-# ---------------------------------------------------------------- Equipo a la espalda del alemán
-def equipo_aleman():
-    """Manta enrollada y bote de la máscara antigás, donde los pone la lámina."""
-    manta = lambda p, r: capsula(p, (-0.04, 0.392, -0.175), (0.16, 0.392, -0.175), r)
-    P = [Parte(lambda p: np.maximum(manta(p, 0.066), np.abs(p[..., 0] - 0.058) - 0.120), "lona"),
-         Parte(lambda p: np.maximum(manta(p, 0.070), np.abs(np.abs(p[..., 0] - 0.058) - 0.050) - 0.010), "correa")]
-    a, b = np.array([-0.082, 0.145, -0.170]), np.array([0.196, 0.250, -0.170])
-    e = (b - a) / np.linalg.norm(b - a)
-    def bote(p, r=0.060):
-        t = (p - a) @ e
-        return np.maximum(np.linalg.norm(p - a - t[..., None] * e, axis=-1) - r, entre(t, 0, np.linalg.norm(b - a)))
-    P += [Parte(bote, "metal"), Parte(lambda p: np.maximum(bote(p, 0.064), np.minimum(entre((p - a) @ e, 0.0, 0.018), entre((p - a) @ e, 0.225, 0.250))), "metal")]
-
-    def pinta(L, p, n, reg, pal):
-        x, y, z = p.T
-        ro, an = np.hypot(y - 0.392, z + 0.175), np.arctan2(y - 0.392, z + 0.175) / (2 * np.pi)
-        L.linea(trazo(((ro / 0.014 - an) % 1 - 0.5) * 0.014, 0.0014) * (np.abs(x - 0.058) > 0.112) * (reg == "lona"))
-        L.tono((reg == "metal") * 1.0, 0.75)
-        # Por detrás, el dibujo
-        c, m = laminas.espalda("de", p)
-        m = m * paso(0.25, 0.4, -n[:, 2])
-        L.pinta(m, c)
-        L.tinta *= 1 - m
-        L.dibujo = m
-    return P, pinta, (-0.16, 0.05, -0.26), (0.28, 0.48, -0.08), 700, 1.0
 
 
 # ---------------------------------------------------------------- Cabeza
@@ -518,22 +491,17 @@ def casco(nac, gorro=""):
             r = np.maximum(np.hypot(x, q[:, 2]), 1e-6)
             g = np.stack([s * x / r, s * q[:, 2] / r], -1)
             w = np.stack([ruido(p, 26), ruido(p + 5, 26)], -1) - 0.5
-            g = (g @ np.array([[0.77, -0.64], [0.64, 0.77]]) + 0.016 * w) / (0.0235 if nac == "us" else 0.0185)
+            g = (g @ np.array([[0.77, -0.64], [0.64, 0.77]]) + 0.016 * w) / (0.0330 if nac == "us" else 0.0235)
             h = np.abs((g + 0.5) % 1 - 0.5).min(-1) * 0.02
             h2 = np.abs((g + 0.43) % 1 - 0.5).min(-1) * 0.02
             L.tono(dentro(h2 - 0.0016) * fuera, 0.62)
-            L.pinta(dentro(h - 0.0011) * fuera * (0.95 if nac == "us" else 0.7), pal["red"] if nac == "us" else pal["casco"] * 1.45)
+            L.pinta(dentro(h - 0.0011) * fuera * 0.9, pal["red"])
             L.tono(paso(0.62, 0.65, ruido(p, 30)) * fuera * dentro(0.0011 - h), 0.86)
         else:
             L.tono(paso(0.74, 0.76, ruido(p, 60)) * fuera * 0.6, 1.14)
-        if nac == "ru":
-            m = (z > 0.06) * fuera
-            d = estrella(x, y - 0.238, 0.019)
-            L.pinta(dentro(d) * m, pal["rojo"] * 1.12)
-            L.linea(trazo(d, 0.0011) * m)
-        if nac == "de":
-            # Remaches y respiradero
-            for cy, cz in ((0.222, 0.030), (0.212, 0.044), (0.212, -0.085)):
+        if nac in ("de", "ru"):
+            # Remaches
+            for cy, cz in ((0.222, 0.030), (0.212, -0.085)):
                 d = np.hypot(q[:, 1] - cy, q[:, 2] - cz) - 0.0036
                 L.tono(dentro(d) * fuera, 1.25)
                 L.linea(trazo(d, 0.0008) * fuera)
@@ -550,24 +518,27 @@ def bota(nac):
         z = p[..., 2]
         w = np.interp(z, [-0.08, -0.03, 0.03, 0.12, 0.19], [0.040, 0.046, 0.043, 0.058, 0.040])
         return np.maximum(np.maximum(np.abs(p[..., 0]) - w, entre(z, -0.072, 0.188 - 0.5 * np.clip(np.abs(p[..., 0]) - 0.02, 0, 1))), np.maximum(entre(p[..., 1], -0.092, -0.064), np.where(entre(z, -0.005, 0.03) < 0, -0.080 - p[..., 1], -1)))
-    P = [Parte(empeine, "bota"), Parte(suela, "suela")]
+    # De la puntera hacia delante, más larga que alta
+    larga = lambda f: lambda p: f(V(p[..., 0], p[..., 1], np.where(p[..., 2] > 0, p[..., 2] / 1.14, p[..., 2])))
+    P = [Parte(larga(empeine), "bota"), Parte(larga(suela), "suela")]
 
     def pinta(L, p, n, reg, pal):
         x, y, z = p.T
         b = (reg == "bota") * 1.0
         L.linea(trazo(z - 0.120 - 0.0 * x + 0.25 * np.abs(x), 0.0013) * b * (y > -0.062))
         L.linea(trazo(z + 0.018 - y * 0.2, 0.0012) * b)
-        if nac in ("us", "uk"):
+        if nac == "uk":
             m = b * (n[:, 1] > 0.05) * (z > 0.0) * (z < 0.105)
             for k in np.arange(0.012, 0.10, 0.017):
                 L.linea(np.maximum(trazo(seg(x, z, (-0.017, k), (0.017, k + 0.010)), 0.0016), trazo(seg(x, z, (0.017, k), (-0.017, k + 0.010)), 0.0016)) * m)
             L.linea(trazo(np.abs(x) - 0.023, 0.0010) * m)
-        L.tono(b * paso(0.58, 0.61, ruido(p * np.array([14, 20, 26]))) * (n[:, 1] > -0.1), 1.35)
-        L.tono(b * paso(0.64, 0.66, ruido(p + 2, 30)), 0.72)
+        L.tono(b * paso(0.58, 0.61, ruido(p * np.array([14, 20, 26]))) * (n[:, 1] > -0.1), 1.14)
+        L.tono(b * paso(0.64, 0.66, ruido(p + 2, 30)), 0.84)
         s = (reg == "suela") * 1.0
         L.linea(trazo(((z / 0.014) % 1 - 0.5) * 0.014, 0.0014) * s * (y < -0.082))
-        manchas(L, p, b, 1.35, 0.8)
-    return P, pinta, (-0.08, -0.10, -0.09), (0.08, 0.075, 0.21), 560, 1.1
+        if nac == "uk":
+            manchas(L, p, b, 1.35, 0.8)
+    return P, pinta, (-0.08, -0.10, -0.09), (0.08, 0.075, 0.24), 620, 1.3
 
 
 def mano(nac):
@@ -720,7 +691,7 @@ def coloca(tiras):
 def ejercito(nac):
     pal = PAL[nac]
     dib = laminas.cuerpo(nac)
-    orden = [dib["torso"], dib.get("mochila") or equipo_aleman(), cabeza(nac), casco(nac), dib["pierna"], bota(nac), dib["brazo"], mano(nac)]
+    orden = [dib["torso"], dib["mochila"], cabeza(nac), casco(nac), dib["pierna"], bota(nac), dib["brazo"], mano(nac)]
     orden += [cabeza(nac, True), apoyo(nac)]
     orden += {"ru": lambda: [casco(nac, "ushanka"), casco(nac, "pilotka"), laminas.abrigo(nac)], "de": lambda: [laminas.abrigo(nac)], "us": lambda: [None]}.get(nac, list)()
     # Las otras dos caras, al final: tranquila y gritando
