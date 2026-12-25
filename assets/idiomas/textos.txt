@@ -372,3 +372,32 @@ Av Pág | Orri behera | Page Down | Page suiv. | Bild ab | Page Down | Av Pàg |
 Ratón izq. | Sagua ezk. | Left mouse | Souris gauche | Linke Maustaste | Левая кнопка мыши | Ratolí esq. | Rato esq. | | Logodenn kleiz
 Ratón der. | Sagua esk. | Right mouse | Souris droite | Rechte Maustaste | Правая кнопка мыши | Ratolí dret | Rato der. | | Logodenn dehou
 Ratón central | Saguaren erdikoa | Middle mouse | Souris milieu | Mittlere Maustaste | Средняя кнопка мыши | Ratolí central | Rato central | | Logodenn kreiz
+
+# Ajustes y menús
+Jugar ya | Jokatu orain | Play now | Jouer | Jetzt spielen | Играть сразу | Juga ara | Xogar xa | | C'hoari diouzhtu
+Juego | Jokoa | Game | Jeu | Spiel | Игра | Joc | Xogo | | C'hoari
+Imagen | Irudia | Video | Image | Bild | Изображение | Imatge | Imaxe | | Skeudenn
+Sonido | Soinua | Sound | Son | Ton | Звук | So | Son | | Son
+Blanca | Zuria | White | Blanc | Weiß | Белый | Blanca | Branca | | Gwenn
+Verde | Berdea | Green | Vert | Grün | Зелёный | Verda | Verde | | Gwer
+Amarilla | Horia | Yellow | Jaune | Gelb | Жёлтый | Groga | Amarela | | Melen
+Azul claro | Urdin argia | Light blue | Bleu clair | Hellblau | Голубой | Blau clar | Azul claro | | Glas sklaer
+Sin mira | Mirarik gabe | No crosshair | Sans viseur | Kein Fadenkreuz | Без прицела | Sense mira | Sen mira | | Hep biz
+Automática | Automatikoa | Automatic | Automatique | Automatisch | Автоматически | Automàtica | Automática | | Emgefreek
+Alta | Altua | High | Haute | Hoch | Высокое | Alta | Alta | | Uhel
+Media | Ertaina | Medium | Moyenne | Mittel | Среднее | Mitjana | Media | | Krenn
+Baja | Baxua | Low | Basse | Niedrig | Низкое | Baixa | Baixa | | Izel
+Pulsar | Sakatu | Press once | Appuyer | Drücken | Нажать | Prémer | Premer | | Pouezañ
+Mantener | Eutsi | Hold | Maintenir | Halten | Удерживать | Mantenir | Manter | | Derc'hel
+Sensibilidad al apuntar | Sentikortasuna apuntatzean | Aiming sensitivity | Sensibilité en visée | Empfindlichkeit beim Zielen | Чувствительность при прицеливании | Sensibilitat en apuntar | Sensibilidade ao apuntar | | Kizidigezh pa vizer
+Tecla de apuntar | Apuntatzeko tekla | Aim key | Touche pour viser | Taste zum Zielen | Клавиша прицеливания | Tecla d'apuntar | Tecla de apuntar | | Stokell bizañ
+Tecla de agacharse | Makurtzeko tekla | Crouch key | Touche pour s'accroupir | Taste zum Ducken | Клавиша приседания | Tecla d'ajupir-se | Tecla de agacharse | | Stokell soublañ
+Tecla de correr | Korrika egiteko tekla | Sprint key | Touche pour courir | Taste zum Rennen | Клавиша бега | Tecla de córrer | Tecla de correr | | Stokell redek
+Pantalla completa (F11) | Pantaila osoa (F11) | Full screen (F11) | Plein écran (F11) | Vollbild (F11) | Во весь экран (F11) | Pantalla completa (F11) | Pantalla completa (F11) | | Skramm leun (F11)
+Calidad de imagen | Irudiaren kalitatea | Image quality | Qualité d'image | Bildqualität | Качество изображения | Qualitat d'imatge | Calidade de imaxe | | Perzhded ar skeudenn
+Colores para daltónicos | Daltonikoentzako koloreak | Colour-blind colours | Couleurs pour daltoniens | Farben für Farbenblinde | Цвета для дальтоников | Colors per a daltònics | Cores para daltónicos | | Livioù evit an dud dallivour
+Letra grande | Letra handia | Large text | Grands caractères | Große Schrift | Крупный шрифт | Lletra gran | Letra grande | | Lizherennoù bras
+Color de la mira | Miraren kolorea | Crosshair colour | Couleur du viseur | Farbe des Fadenkreuzes | Цвет прицела | Color de la mira | Cor da mira | | Liv ar biz
+Tamaño de la mira | Miraren tamaina | Crosshair size | Taille du viseur | Größe des Fadenkreuzes | Размер прицела | Mida de la mira | Tamaño da mira | | Ment ar biz
+Probar | Probatu | Test | Essayer | Testen | Проверить | Provar | Probar | | Esaeañ
+Esa tecla ya se usaba. {} pasa a {} | Tekla hori erabilita zegoen. {}: orain {} | That key was in use. {} is now {} | Cette touche était déjà utilisée. {} passe à {} | Die Taste war belegt. {} liegt jetzt auf {} | Клавиша была занята. {}: теперь {} | Aquesta tecla ja s'usava. {} passa a {} | Esa tecla xa se usaba. {} pasa a {} | | Implijet e oa ar stokell-se. {} zo bremañ war {}

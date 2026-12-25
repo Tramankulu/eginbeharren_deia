@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-15-intel]
+        os: [macos-15-intel, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
@@ -27,7 +27,7 @@ jobs:
       - name: Fotos
         run: |
           mkdir -p fotos
-          DEIA_CAPTURA=$PWD/fotos /tmp/blando/release/eginbeharraren-deia > fotos/salida.txt 2>&1 & p=$!
+          DEIA_BANCO=1 DEIA_CAPTURA=$PWD/fotos /tmp/blando/release/eginbeharraren-deia > fotos/salida.txt 2>&1 & p=$!
           for i in $(seq 72); do
             sleep 10; kill -0 $p 2>/dev/null || break
             case $i in 3|20|60) sample $p 3 -file fotos/muestra$i.txt > /dev/null || true;; esac

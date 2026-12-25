@@ -13,6 +13,23 @@ pub struct Settings {
     pub fov: f32,
     /// Filtro de pintura sobre la imagen (se puede quitar en equipos lentos).
     pub paint: bool,
+    /// Escalón de imagen: 0 automático, 1 alto, 2 medio, 3 bajo
+    pub quality: u8,
+    pub fullscreen: bool,
+    /// Sensibilidad mientras se apunta, respecto a la normal
+    pub aim_sensitivity: f32,
+    /// Con una pulsación (si no, mientras se mantenga la tecla)
+    pub aim_press: bool,
+    pub crouch_press: bool,
+    pub sprint_press: bool,
+    /// Colores de equipo para daltónicos
+    pub safe_colors: bool,
+    pub big_letters: bool,
+    /// Color y tamaño de la mira
+    pub sight: u8,
+    pub sight_size: f32,
+    /// Lo último que se jugó: «partida», «entreno:modo» o «unir:código»
+    pub last_play: String,
     pub last_address: String,
     pub host_name: String,
     pub host_port: u16,
@@ -52,6 +69,17 @@ impl Default for Settings {
             music: 0.5,
             fov: 70.0,
             paint: true,
+            quality: 0,
+            fullscreen: false,
+            aim_sensitivity: 1.0,
+            aim_press: false,
+            crouch_press: true,
+            sprint_press: false,
+            safe_colors: false,
+            big_letters: false,
+            sight: 0,
+            sight_size: 1.0,
+            last_play: String::new(),
             last_address: String::new(),
             host_name: "Partida de Eginbeharraren deia".into(),
             host_port: crate::net::DEFAULT_PORT,
@@ -102,6 +130,17 @@ impl Settings {
                 "volumen" => s.volume = v.parse().unwrap_or(s.volume),
                 "campo_vision" => s.fov = v.parse().unwrap_or(s.fov),
                 "pintura" => s.paint = v != "no",
+                "calidad" => s.quality = v.parse().unwrap_or(0).min(3),
+                "pantalla_completa" => s.fullscreen = v == "si",
+                "sensibilidad_apuntar" => s.aim_sensitivity = v.parse().unwrap_or(1.0),
+                "apuntar_pulsando" => s.aim_press = v == "si",
+                "agacharse_pulsando" => s.crouch_press = v != "no",
+                "correr_pulsando" => s.sprint_press = v == "si",
+                "daltonicos" => s.safe_colors = v == "si",
+                "letra_grande" => s.big_letters = v == "si",
+                "mira_color" => s.sight = v.parse().unwrap_or(0).min(4),
+                "mira_tamano" => s.sight_size = v.parse().unwrap_or(1.0),
+                "ultima_partida" => s.last_play = v.to_string(),
                 "ultima_direccion" => s.last_address = v.to_string(),
                 "servidor_nombre" => s.host_name = crate::net::clean_name(v, 32),
                 "servidor_puerto" => s.host_port = v.parse().unwrap_or(s.host_port),
@@ -141,6 +180,8 @@ impl Settings {
         s.class = s.class.min(crate::sim::CLASSES.len() as u8 - 1);
         s.perk = s.perk.min(crate::sim::perk::COUNT - 1);
         s.sensitivity = s.sensitivity.clamp(0.2, 10.0);
+        s.aim_sensitivity = s.aim_sensitivity.clamp(0.2, 2.0);
+        s.sight_size = s.sight_size.clamp(0.5, 2.0);
         s.volume = s.volume.clamp(0.0, 1.0);
         s.fov = s.fov.clamp(60.0, 90.0);
         s.host_max = s.host_max.clamp(2, crate::net::MAX_PLAYERS as u8);
@@ -163,6 +204,21 @@ impl Settings {
             self.secondary,
             crate::sim::nation_short(self.army),
             self.lang
+        ));
+        let yes = |b: bool| if b { "si" } else { "no" };
+        t.push_str(&format!(
+            "calidad={}\npantalla_completa={}\nsensibilidad_apuntar={:.2}\napuntar_pulsando={}\nagacharse_pulsando={}\ncorrer_pulsando={}\ndaltonicos={}\nletra_grande={}\nmira_color={}\nmira_tamano={:.1}\nultima_partida={}\n",
+            self.quality,
+            yes(self.fullscreen),
+            self.aim_sensitivity,
+            yes(self.aim_press),
+            yes(self.crouch_press),
+            yes(self.sprint_press),
+            yes(self.safe_colors),
+            yes(self.big_letters),
+            self.sight,
+            self.sight_size,
+            self.last_play
         ));
         for (a, k) in &self.keys {
             t.push_str(&format!("tecla_{a}={k}\n"));
