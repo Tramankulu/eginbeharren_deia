@@ -1,0 +1,10 @@
+escenario: 917049 vértices, 831629 triángulos, 1706 bloques, 676 puntos de paso
+escenario preparado en 7.99 s
+captura: /Users/runner/work/eginbeharren_deia/eginbeharren_deia/fotos/menu.png
+captura: /Users/runner/work/eginbeharren_deia/eginbeharren_deia/fotos/pueblo.png
+captura: /Users/runner/work/eginbeharren_deia/eginbeharren_deia/fotos/puente.png
+captura: /Users/runner/work/eginbeharren_deia/eginbeharren_deia/fotos/soldados.png
+captura: /Users/runner/work/eginbeharren_deia/eginbeharren_deia/fotos/primera_persona.png
+captura: /Users/runner/work/eginbeharren_deia/eginbeharren_deia/fotos/tejados.png
+captura: /Users/runner/work/eginbeharren_deia/eginbeharren_deia/fotos/iglesia.png
+captura: /Users/runner/work/eginbeharren_deia/eginbeharren_deia/fotos/modelos_0.png
