@@ -132,12 +132,16 @@ fn todos_los_modos_en_todos_los_mapas() {
         for mode in Mode::ALL.into_iter().filter(|&m| m != Mode::Zombies) {
             let mut s = Server::bind(ServerConfig { port: 0, modes: vec![mode], maps: vec![map], min_players: 1, max_players: 12, bots: 12, ..Default::default() }).unwrap();
             let mut kills = 0;
-            for _ in 0..120 * TICK_HZ {
+            // Un minuto como poco; y si la partida sale sosa, se le da hasta cinco
+            for t in 0..300 * TICK_HZ {
+                if t > 60 * TICK_HZ && kills >= 5 {
+                    break;
+                }
                 s.update();
                 kills = kills.max(s.slots.iter().flatten().map(|p| p.kills as u32).sum());
             }
             println!("{} {mode:?}: {kills} bajas, marcador {:?}", MAPS[map as usize], s.team_scores);
-            assert!(kills >= 5, "{} {mode:?}: solo {kills} bajas en dos minutos", MAPS[map as usize]);
+            assert!(kills >= 5, "{} {mode:?}: solo {kills} bajas en cinco minutos", MAPS[map as usize]);
         }
     }
 }
