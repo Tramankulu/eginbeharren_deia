@@ -240,3 +240,18 @@ fn se_corre_el_encierro() {
 fn pamplona_kiosk() -> V3 {
     deia::pamplona::KIOSK + V3::UP * 1.08
 }
+
+/// Quien usa una ametralladora fija gira con ella sin meterse en los sacos ni en las paredes.
+#[test]
+fn el_tirador_gira_con_la_ametralladora() {
+    for map in 0..MAPS.len() as u32 {
+        let w = World::load_map(map);
+        for t in &w.turrets {
+            for k in -9..=9 {
+                let p = w.gunner_spot(t, t.yaw + k as f32 / 9.0 * MOUNT_ARC);
+                assert!(w.body_free(p, 0.3, STAND_H), "{}: dentro de algo en {p:?}", MAPS[map as usize]);
+                assert!(p.dist_flat(t.pos) < 0.9, "{}: a {} m del arma", MAPS[map as usize], p.dist_flat(t.pos));
+            }
+        }
+    }
+}

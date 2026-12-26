@@ -464,6 +464,26 @@ impl World {
             && !self.blocks.iter().any(|b| b.b.overlaps(&bb))
     }
 
+    /// Dónde está quien dispara una ametralladora mirando a `yaw`: detrás de las asas, y gira con
+    /// ella hasta donde le dejan el parapeto o las paredes.
+    pub fn gunner_spot(&self, t: &Turret, yaw: f32) -> V3 {
+        let rel = wrap_angle(yaw - t.yaw);
+        let at = |k: f32| V3 { y: t.stand.y, ..t.pos - V3::from_yaw(t.yaw + rel * k) * 0.80 };
+        let free = |p: V3| self.body_free(p, crate::sim::PLAYER_R, crate::sim::STAND_H);
+        if free(at(1.0)) {
+            return at(1.0);
+        }
+        if !free(at(0.0)) {
+            return t.stand;
+        }
+        let (mut a, mut b) = (0.0, 1.0);
+        for _ in 0..7 {
+            let m = (a + b) * 0.5;
+            if free(at(m)) { a = m } else { b = m }
+        }
+        at(a)
+    }
+
     /// Dónde quedaría una ametralladora que se fija desde `pos` mirando a `yaw`: sobre un
     /// parapeto o un alféizar si lo hay, o en el suelo. `None` si no cabe.
     pub fn turret_spot(&self, pos: V3, yaw: f32) -> Option<Turret> {

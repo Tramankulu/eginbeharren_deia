@@ -771,6 +771,7 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
     }
     // Levantarla para llevársela a otro sitio
     if cmd.has(btn::RELOAD) && p.is_mounted() && !p.busy {
+        p.pos = world.turrets.get(p.mounted as usize).map_or(p.pos, |t| t.stand);
         p.carrying = std::mem::replace(&mut p.mounted, NO_TURRET);
         p.switch_t = LIFT_TIME;
         p.ads = 0.0;
@@ -778,13 +779,13 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
     }
     if let Some(t) = world.turrets.get(p.mounted as usize).copied() {
         // Quieto detrás del arma, con el giro limitado
-        p.pos = t.stand;
         p.vel = V3::ZERO;
         p.grounded = true;
         p.sprinting = false;
         p.crouch = approach(p.crouch, 0.0, dt * 7.0);
         let rel = wrap_angle(p.yaw - t.yaw).clamp(-MOUNT_ARC, MOUNT_ARC);
         p.yaw = wrap_angle(t.yaw + rel);
+        p.pos = world.gunner_spot(&t, p.yaw);
         p.pitch = p.pitch.clamp(-0.5, 0.45);
         p.ads = approach(p.ads, if cmd.has(btn::ADS) { 1.0 } else { 0.0 }, dt * 6.0);
         p.moving = 0.0;

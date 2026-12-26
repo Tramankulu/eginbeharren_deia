@@ -3002,9 +3002,12 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let right = cam.fwd.cross(cam.up).norm();
         let up = right.cross(cam.fwd).norm();
         for p in c.remotes().iter().filter(|p| p.alive && visible(cam, &Aabb::cs(p.pos + V3::UP * 0.9, v3(2.4, 2.4, 2.4)), 400.0)) {
+            // En una fija se agarra la que hay en el trípode, sea del ejército que sea
+            let nest = self.world.turrets.get(p.mounted as usize);
+            let nest_gun = nest.map(|t| mounted_gun(if t.side == 1 { nation::DE } else { snap.map_or(nation::US, |s| s.allied_nation) }));
             let look = SoldierLook {
                 nation: p.nation,
-                gun: p.gun,
+                gun: nest_gun.unwrap_or(p.gun),
                 crouch: p.crouch,
                 pitch: p.pitch,
                 has_flag: if p.has_flag { flag_of(p.id) } else { None },
@@ -3015,6 +3018,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 reload: self.reloading.get(&p.id).filter(|r| r.0 == p.gun && r.1 < 1.0).map(|r| r.1),
                 flinch: self.flinch.get(&p.id).map_or(0.0, |t| (t / 0.05).min(1.0) * (1.0 - t / 0.40).max(0.0)),
                 spare: [None; 2],
+                mounted: nest.map(|t| t.pos),
                 size: if p.nation == nation::ZOMBIE { zkind::size(p.level) } else { 1.0 },
                 salute: 0.0,
             fine: false,
@@ -3045,7 +3049,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             }
         }
         for k in self.corpses.iter().filter(|k| visible(cam, &Aabb::cs(k.pos, v3(4.4, 2.4, 4.4)), 400.0)) {
-            let look = SoldierLook { nation: k.nation, gun: k.gun, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k.id, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, size: k.size, fine: false };
+            let look = SoldierLook { nation: k.nation, gun: k.gun, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k.id, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, mounted: None, size: k.size, fine: false };
             let sun = sun_vis(&self.world, k.pos + V3::UP * 0.4);
             let pose = arte::SoldierPose { pos: k.pos, yaw: k.yaw, pitch: 0.0, moving: 0.0, sprint: false, crouch: 0.0, time: 0.0, dead: Some(k.t), sun };
             if k.nation == nation::ZOMBIE || !self.r.art.draw_soldier(k.side, false, &pose) {
@@ -3085,6 +3089,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                     spare: [None; 2],
                     salute: 0.0,
                     size: 1.0,
+                    mounted: None,
                     fine: false,
                 };
                 let yaw = if view == 1 { 1.9 } else { -1.15 } + if view == 3 { 0.8 } else { 0.0 };
@@ -4046,6 +4051,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             reload,
             spare,
             salute,
+            mounted: None,
             size: 1.0,
             fine: true,
         };
@@ -5009,7 +5015,7 @@ async fn main() {
             next_frame().await;
         }
         // Lo que cuesta al procesador preparar veinte soldados, y cómo se ven a varias distancias
-        let look = |k: u8| SoldierLook { nation: k % 4, gun: deia::sim::nation_gun(k % 4, GunKind::Rifle), crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, size: 1.0, fine: false };
+        let look = |k: u8| SoldierLook { nation: k % 4, gun: deia::sim::nation_gun(k % 4, GunKind::Rifle), crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, mounted: None, size: 1.0, fine: false };
         let cam = Cam { eye: v3(0.0, 1.7, -60.0), fwd: V3::Z, up: V3::UP, fov: 70.0 };
         for far in [6.0f32, 14.0, 24.0, 40.0, 70.0] {
             let (mut g, mut best) = (Geo::new(), [f64::MAX; 2]);

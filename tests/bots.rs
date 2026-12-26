@@ -656,7 +656,7 @@ fn la_ametralladora_se_lleva_a_otro_sitio() {
     // Hacia atrás, disparando y queriendo correr
     c.view_yaw = home.yaw;
     let back = || FrameInput { fwd: -1.0, fire: true, sprint: true, jump: true, ..idle() };
-    let from = s.slots[me].as_ref().unwrap().ps.pos;
+    let from = home.stand;
     run(&mut s, &mut c, 1.0, FrameInput { reload: true, ..idle() }, back());
     let ps = |s: &Server| s.slots[me].as_ref().unwrap().ps.clone();
     assert!(ps(&s).is_carrying() && ps(&s).pos.dist(from) < 0.05, "se levanta sin esfuerzo");

@@ -225,6 +225,8 @@ pub struct SoldierLook {
     pub fine: bool,
     /// Saludo militar, sin arma: 0 firmes, 0,45 la mano pasa por el cinturón, 1 en la visera
     pub salute: f32,
+    /// Ametralladora fija que maneja, por donde se sujeta al trípode: la dibuja `turret`
+    pub mounted: Option<V3>,
     /// Tamaño (hay zombis más grandes que una persona)
     pub size: f32,
 }
@@ -369,7 +371,14 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
     };
     let hang = |s: f32| open(on(0.25 * s, -0.165, 0.03), -tu + tf * 0.12, -tr * s, s);
     let mut hands = [hang(1.0), hang(-1.0)];
-    if armed {
+    if let Some(at) = look.mounted.filter(|_| !dead) {
+        // El arma ya está en el trípode: de `gun_held` solo interesan las manos
+        let (base, ax) = on_tripod(at, yaw, look.pitch);
+        let (nv, ni) = (g.v.len(), g.i.len());
+        hands = gun_held(g, look.gun, base, ax, &Motion::default(), false, None).hands;
+        g.v.truncate(nv);
+        g.i.truncate(ni);
+    } else if armed {
         let kind = gun(look.gun).kind;
         let pistol = kind == K::Pistol;
         // La pistola, a brazo tendido
@@ -649,20 +658,27 @@ pub fn dropped_gun(g: &mut Geo, pos: V3, yaw: f32, idx: u8) {
     gun_model(g, idx, pos + V3::UP * 0.03 + r * 0.06, [V3::UP, -r, f], &Motion::default(), false);
 }
 
+/// Dónde va el arma sobre el trípode de `pos`, y sus ejes.
+fn on_tripod(pos: V3, yaw: f32, pitch: f32) -> (V3, [V3; 3]) {
+    let r = V3::right_of_yaw(yaw);
+    let f = (V3::from_yaw(yaw) * pitch.cos() + V3::UP * pitch.sin()).norm();
+    let u = r.cross(f).norm();
+    let u = if u.y < 0.0 { -u } else { u };
+    (pos + u * 0.23 - f * 0.05, [r, u, f])
+}
+
 /// Ametralladora pesada sobre su trípode; `legs`, a qué altura queda de donde se apoya.
 pub fn turret(g: &mut Geo, pos: V3, yaw: f32, pitch: f32, idx: u8, legs: f32, belt: f32) {
     let f0 = V3::from_yaw(yaw);
-    let r = V3::right_of_yaw(yaw);
-    let f = (f0 * pitch.cos() + V3::UP * pitch.sin()).norm();
-    let u = r.cross(f).norm();
-    let u = if u.y < 0.0 { -u } else { u };
+    let (base, ax) = on_tripod(pos, yaw, pitch);
+    let [r, u, f] = ax;
     g.set(m::GUN);
     let open = 1.0 + (legs - 0.14).max(0.0) * 0.3;
     for (dx, dz) in [(-0.35f32, -0.35f32), (0.35, -0.35), (0.0, 0.4)] {
         g.cylinder(pos + V3::UP * 0.05, pos + (r * dx + f0 * dz) * open - V3::UP * legs, 0.022, 0.018, 8, STEEL, false);
     }
     g.cylinder(pos - V3::UP * 0.02, pos + V3::UP * 0.12, 0.05, 0.04, 12, STEEL, true);
-    gun_model(g, idx, pos + u * 0.23 - f * 0.05, [r, u, f], &Motion { belt, ..Default::default() }, g.lod == 0);
+    gun_model(g, idx, base, ax, &Motion { belt, ..Default::default() }, g.lod == 0);
     if legs > 0.3 {
         // Sin parapeto debajo, la caja de munición cuelga de un brazo
         g.cylinder(pos + V3::UP * 0.03, pos - r * 0.185 + f * 0.04 - u * 0.11, 0.014, 0.014, 8, STEEL, false);
@@ -672,6 +688,27 @@ pub fn turret(g: &mut Geo, pos: V3, yaw: f32, pitch: f32, idx: u8, legs: f32, be
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Quien maneja una ametralladora fija no lleva otra igual en las manos, y llega a las asas.
+    #[test]
+    fn la_ametralladora_fija_no_sale_doble() {
+        let w = crate::world::World::load_map(0);
+        let t = w.turrets[0];
+        for idx in [30u8, 31, 32, 33] {
+            let mut look = SoldierLook { nation: na::US, gun: idx, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: 1, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, mounted: Some(t.pos), size: 1.0, fine: false };
+            let draw = |look: &SoldierLook| {
+                let mut g = Geo::new();
+                let miss = soldier(&mut g, w.gunner_spot(&t, t.yaw), t.yaw, None, 0.0, 0.0, look);
+                (g.v.iter().filter(|v| v.m != m::SOLDIER).count(), miss)
+            };
+            let (fixed, miss) = draw(&look);
+            look.mounted = None;
+            let mut only = Geo::new();
+            gun_model(&mut only, idx, V3::ZERO, [V3::X, V3::UP, V3::Z], &Motion::default(), false);
+            assert_eq!(draw(&look).0 - fixed, only.v.len(), "{idx}: el arma sale en las manos");
+            assert!(miss.iter().all(|m| *m < 0.08), "{idx}: no llega a las asas {miss:?}");
+        }
+    }
 
     /// De lejos se dibuja con menos puntos, pero la silueta no puede cambiar.
     #[test]
@@ -701,7 +738,7 @@ mod tests {
         for idx in 0..crate::sim::GUNS.len() as u8 {
             for nation in [na::US, na::UK, na::RU, na::DE, na::ZOMBIE] {
                 g.clear();
-                let look = SoldierLook { nation, gun: idx, crouch: 0.5, pitch: 0.3, has_flag: None, aim: 0.5, variant: idx, shout: idx % 2 == 0, melee: idx as f32 / 50.0, flinch: 0.5, reload: Some(nation as f32 * 0.24), spare: [None; 2], salute: 0.0, size: 1.0, fine: false };
+                let look = SoldierLook { nation, gun: idx, crouch: 0.5, pitch: 0.3, has_flag: None, aim: 0.5, variant: idx, shout: idx % 2 == 0, melee: idx as f32 / 50.0, flinch: 0.5, reload: Some(nation as f32 * 0.24), spare: [None; 2], salute: 0.0, mounted: None, size: 1.0, fine: false };
                 soldier(&mut g, V3::ZERO, 0.4, None, 1.0, 1.0, &look);
                 for v in &g.v {
                     assert!(v.p.len().is_finite() && v.p.len() < 3.0, "arma {idx}: vértice en {:?}", v.p);
@@ -719,7 +756,7 @@ mod tests {
             let mut worst = [0.0f32; 2];
             for t in 0..=42 {
                 let (reload, aim) = if t <= 40 { (Some(t as f32 / 40.0), 0.0) } else { (None, (t - 41) as f32) };
-                let look = SoldierLook { nation: d.nation, gun: idx as u8, crouch: 0.0, pitch: 0.0, has_flag: None, aim, variant: 0, shout: false, melee: 0.0, flinch: 0.0, reload, spare: [None; 2], salute: 0.0, size: 1.0, fine: false };
+                let look = SoldierLook { nation: d.nation, gun: idx as u8, crouch: 0.0, pitch: 0.0, has_flag: None, aim, variant: 0, shout: false, melee: 0.0, flinch: 0.0, reload, spare: [None; 2], salute: 0.0, mounted: None, size: 1.0, fine: false };
                 let mut g = Geo::new();
                 g.lod = 3;
                 let miss = soldier(&mut g, V3::ZERO, 0.0, None, 0.0, 0.0, &look);
@@ -751,7 +788,7 @@ mod tests {
         for _ in 0..50 {
             g.clear();
             for k in 0..20u8 {
-                let look = SoldierLook { nation: k % 4, gun: k % 8, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 0.0, variant: k, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, size: 1.0, fine: false };
+                let look = SoldierLook { nation: k % 4, gun: k % 8, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 0.0, variant: k, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, mounted: None, size: 1.0, fine: false };
                 soldier(&mut g, V3::ZERO, 0.4, None, 1.0, 1.0, &look);
             }
         }
