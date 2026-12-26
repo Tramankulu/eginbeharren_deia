@@ -240,10 +240,52 @@ fn los_caidos_dejan_su_arma() {
         }
         prev = ids;
     }
+    assert!(s.drops.iter().any(|d| d.0.gun == deia::sim::AMMO_POUCH), "los caídos no dejan cartuchera");
     println!("armas en el suelo: hasta {most}, recogida alguna: {picked}");
     assert!(most >= 3);
     println!("segundos tumbados entre todos: {}", prone as u32 / TICK_HZ);
     assert!(prone > 0, "ningún bot se tumba nunca");
+}
+
+/// La cartuchera de un caído sirve para cualquiera, y con F su arma pasa a la mano.
+#[test]
+fn se_coge_la_municion_y_el_arma_del_caido() {
+    use deia::sim::AMMO_POUCH;
+    let mut s = server(vec![Mode::Tdm], 0, None);
+    s.cfg.min_players = 1;
+    let addr: SocketAddr = format!("127.0.0.1:{}", s.local_port()).parse().unwrap();
+    let world = World::village();
+    let mut c = NetClient::connect(addr, "Vivo").unwrap();
+    c.ready = true;
+    let mut run = |s: &mut Server, secs: u32, use_key: bool| {
+        for _ in 0..secs * TICK_HZ {
+            c.update(&FrameInput { use_key, ..Default::default() }, DT, &world);
+            s.update();
+        }
+    };
+    run(&mut s, 12, false);
+    let me = |s: &Server| s.slots.iter().flatten().find(|p| !p.is_bot()).map(|p| (p.alive, p.ps.pos, p.ps.guns, p.ps.ammo.iter().map(|a| a.reserve).collect::<Vec<_>>(), p.ps.slot, p.ps.grenades)).unwrap();
+    let (alive, pos, guns, before, ..) = me(&s);
+    assert!(alive);
+    let drop = |s: &mut Server, id: u16, gun: u8, mag: u32| s.drops.push((DropInfo { id, pos, yaw: 0.0, gun }, mag, 30, 40.0));
+    let grenades = me(&s).5;
+    drop(&mut s, 900, AMMO_POUCH, 0);
+    run(&mut s, 1, false);
+    let (_, _, _, after, _, g) = me(&s);
+    for k in 0..3 {
+        assert_eq!(after[k], before[k] + gun(guns[k]).mag, "arma {k}");
+    }
+    assert!(s.drops.is_empty() && g == grenades, "la cartuchera no da granadas y se gasta");
+    // Un arma que no lleva nadie de su bando
+    let other = deia::sim::GUNS.iter().position(|d| d.name == "PPSh-41").unwrap() as u8;
+    assert!(!guns.contains(&other));
+    drop(&mut s, 901, other, 7);
+    run(&mut s, 1, false);
+    assert!(!me(&s).2.contains(&other), "se ha cambiado sin pulsar");
+    run(&mut s, 1, true);
+    let (_, _, now, _, slot, _) = me(&s);
+    assert_eq!(now[slot as usize], other, "no la lleva en la mano");
+    assert!(s.drops.iter().any(|d| d.0.gun == guns[slot as usize]), "la suya no se queda en el suelo");
 }
 
 #[test]
@@ -336,15 +378,23 @@ fn morir_a_solas_no_acaba_la_partida() {
         let mut c = NetClient::connect(addr, "Solo").unwrap();
         c.ready = true;
         let (mut deaths, mut back, mut was) = (0, 0, false);
-        for _ in 0..90 * TICK_HZ {
+        for tick in 0..90 * TICK_HZ {
             c.update(&FrameInput::default(), DT, &world);
             s.update();
             assert_ne!(s.phase, Phase::Intermission, "{mode:?}: la partida ha acabado al morir");
             let Some(me) = s.slots.iter_mut().flatten().find(|p| !p.is_bot()) else { continue };
             if me.alive && s.phase == Phase::Playing {
-                // A tiro de cualquiera
+                // Un tiro basta, y cada segundo delante de un bot: que lo maten no depende de la suerte
                 me.health = me.health.min(1.0);
+                let team = me.team;
+                if tick % TICK_HZ == 0 {
+                    let foe = s.slots.iter().flatten().find(|p| p.is_bot() && p.alive && (mode == Mode::Dm || p.team != team)).map(|p| p.ps.pos + deia::math::V3::from_yaw(p.ps.yaw) * 3.0);
+                    if let (Some(at), Some(me)) = (foe, s.slots.iter_mut().flatten().find(|p| !p.is_bot())) {
+                        me.ps.pos = at;
+                    }
+                }
             }
+            let Some(me) = s.slots.iter().flatten().find(|p| !p.is_bot()) else { continue };
             deaths += (was && !me.alive) as u32;
             back += (deaths > 0 && !was && me.alive) as u32;
             was = me.alive;
@@ -481,6 +531,164 @@ fn se_elige_el_ejercito() {
         assert_eq!(gun(me.ps.guns[0]).nation, want);
         if mode.teams() {
             assert_eq!(me.team, team - 1);
+        }
+    }
+}
+
+/// Jugador de verdad en la primera ametralladora del mapa y un enemigo quieto delante,
+/// a `dist` metros y `angle` radianes a un lado. Devuelve (balas que dan, balas tiradas).
+fn rafaga(nat: u8, dist: f32, angle: f32, extra: f32, secs: f32) -> (u32, u32) {
+    use deia::math::*;
+    let mut s = server(vec![Mode::Tdm], 2, None);
+    let addr: SocketAddr = format!("127.0.0.1:{}", s.local_port()).parse().unwrap();
+    let world = World::village();
+    let t = world.turrets[0];
+    let mut c = NetClient::connect(addr, "Sirviente").unwrap();
+    c.ready = true;
+    for _ in 0..12 * TICK_HZ {
+        c.update(&FrameInput::default(), DT, &world);
+        s.update();
+    }
+    let me = s.slots.iter().position(|p| p.as_ref().is_some_and(|p| !p.is_bot())).unwrap();
+    let team = s.slots[me].as_ref().unwrap().team;
+    let foe = s.slots.iter().position(|p| p.as_ref().is_some_and(|p| p.is_bot() && p.team != team)).unwrap();
+    let target = t.stand + V3::from_yaw(t.yaw + angle) * dist;
+    let (mut hits, mut last) = (0, 0.0);
+    for k in 0..(2.0 * TICK_HZ as f32 + secs * TICK_HZ as f32) as u32 {
+        let firing = k >= 2 * TICK_HZ;
+        for (id, p) in s.slots.iter_mut().enumerate() {
+            let Some(p) = p else { continue };
+            if id == me {
+                p.health = 100.0;
+                p.ps.nation = nat;
+                if k == 0 {
+                    p.ps.pos = t.stand;
+                    p.ps.vel = V3::ZERO;
+                }
+            } else {
+                // Los demás, quietos y sin disparar
+                p.alive = id == foe;
+                p.respawn_t = 9.0;
+                p.ps.pos = if id == foe { target } else { v3(0.0, 0.0, 60.0) };
+                p.ps.busy = true;
+                p.ps.crouch = 0.0;
+                p.ps.switch_t = 1.0;
+                p.health = 100.0;
+            }
+        }
+        if k == 90 {
+            // Al centro del pecho desde el ojo; `extra` es lo que el ratón se pasa del tope
+            let d = target + V3::UP * 1.1 - (t.stand + V3::UP * STAND_EYE);
+            c.view_yaw = d.yaw();
+            c.view_pitch = d.norm().y.asin();
+        }
+        let look_yaw = if k == 95 { extra } else if k == 100 { -extra } else { 0.0 };
+        c.update(&FrameInput { mount: k == 30, fire: firing, look_yaw, ..Default::default() }, DT, &world);
+        s.update();
+        let h = s.slots[foe].as_ref().unwrap().health;
+        hits += (h < 100.0) as u32;
+        last = c.pred.as_ref().map_or(last, |p| p.heat);
+    }
+    assert!(c.pred.as_ref().unwrap().is_mounted() && last > 0.0);
+    (hits, (secs / gun(mounted_gun(nat)).interval) as u32)
+}
+
+/// Apuntando al pecho y con el gatillo apretado, la mayoría de las balas tienen que dar.
+#[test]
+fn la_ametralladora_da_donde_se_mira() {
+    for nat in [nation::US, nation::DE, nation::UK, nation::RU] {
+        for (dist, min) in [(12.0, 0.85), (25.0, 0.6)] {
+            let (hits, shots) = rafaga(nat, dist, 0.0, 0.0, 2.0);
+            println!("{} a {dist} m: {hits} de {shots}", gun(mounted_gun(nat)).name);
+            assert!(hits as f32 >= shots as f32 * min, "{} a {dist} m: {hits} de {shots}", gun(mounted_gun(nat)).name);
+        }
+    }
+}
+
+/// Gira 180 grados en total, y en el tope las balas siguen yendo adonde se mira.
+#[test]
+fn la_ametralladora_cubre_media_vuelta() {
+    use deia::math::*;
+    let w = World::village();
+    let t = w.turrets[0];
+    let mut c = PState::equip(t.stand, t.yaw, ALLIES, nation::US, &Loadout::default());
+    let mut rng = Rng::new(1);
+    step(&w, &mut c, &Cmd { yaw: t.yaw, buttons: btn::MOUNT, ..Default::default() }, &mut rng);
+    for (want, got) in [(1.5, 1.5), (-1.5, -1.5), (2.4, MOUNT_ARC), (-2.4, -MOUNT_ARC)] {
+        step(&w, &mut c, &Cmd { yaw: t.yaw + want, ..Default::default() }, &mut rng);
+        assert!((wrap_angle(c.yaw - t.yaw) - got).abs() < 1e-3, "{want}");
+    }
+    // El ratón se pasa medio radián del tope: la vista se queda con el arma y vuelve con ella
+    let (hits, shots) = rafaga(nation::US, 12.0, 0.0, 2.4, 2.0);
+    println!("tras pasarse del tope: {hits} de {shots}");
+    assert!(hits <= shots / 4, "la vista ha seguido girando sola");
+}
+
+/// Se levanta con esfuerzo, se anda despacio sin poder disparar y se fija en otro sitio.
+#[test]
+fn la_ametralladora_se_lleva_a_otro_sitio() {
+    let mut s = server(vec![Mode::Tdm], 0, None);
+    s.cfg.min_players = 1;
+    let addr: SocketAddr = format!("127.0.0.1:{}", s.local_port()).parse().unwrap();
+    let mut world = World::village();
+    let home = world.turrets[0];
+    let mut c = NetClient::connect(addr, "Forzudo").unwrap();
+    c.ready = true;
+    let mut run = |s: &mut Server, c: &mut NetClient, secs: f32, first: FrameInput, rest: FrameInput| {
+        for k in 0..(secs * TICK_HZ as f32) as u32 {
+            c.update(if k == 0 { &first } else { &rest }, DT, &world);
+            if let Some(n) = c.snap.as_ref() {
+                world.turrets.clone_from(&n.turrets);
+            }
+            s.update();
+        }
+    };
+    let idle = FrameInput::default;
+    run(&mut s, &mut c, 12.0, idle(), idle());
+    let me = s.slots.iter().position(|p| p.as_ref().is_some_and(|p| !p.is_bot())).unwrap();
+    s.slots[me].as_mut().unwrap().ps.pos = home.stand;
+    run(&mut s, &mut c, 0.5, idle(), idle());
+    run(&mut s, &mut c, 0.5, FrameInput { mount: true, ..idle() }, idle());
+    assert!(c.pred.as_ref().unwrap().is_mounted());
+    // Hacia atrás, disparando y queriendo correr
+    c.view_yaw = home.yaw;
+    let back = || FrameInput { fwd: -1.0, fire: true, sprint: true, jump: true, ..idle() };
+    let from = s.slots[me].as_ref().unwrap().ps.pos;
+    run(&mut s, &mut c, 1.0, FrameInput { reload: true, ..idle() }, back());
+    let ps = |s: &Server| s.slots[me].as_ref().unwrap().ps.clone();
+    assert!(ps(&s).is_carrying() && ps(&s).pos.dist(from) < 0.05, "se levanta sin esfuerzo");
+    assert!(s.world.turrets[0].carried && c.snap.as_ref().unwrap().turrets[0].carried);
+    run(&mut s, &mut c, 4.0, back(), back());
+    let gone = ps(&s).pos.dist(from);
+    assert!((3.0..6.0).contains(&gone), "ha andado {gone} m en 4 s");
+    assert!(ps(&s).heat == 0.0, "ha disparado con ella a cuestas");
+    // Fijarla y volver a usarla allí
+    run(&mut s, &mut c, 0.7, FrameInput { mount: true, ..idle() }, idle());
+    let t = s.world.turrets[0];
+    assert!(!t.carried && !ps(&s).is_carrying() && t.stand.dist(home.stand) > 3.0, "{t:?}");
+    run(&mut s, &mut c, 0.5, FrameInput { mount: true, ..idle() }, idle());
+    assert!(ps(&s).is_mounted() && c.pred.as_ref().unwrap().is_mounted());
+    // Otra vez en brazos; si cae, la ametralladora se queda allí y no desaparece
+    run(&mut s, &mut c, 1.5, FrameInput { reload: true, ..idle() }, idle());
+    assert!(s.world.turrets[0].carried);
+    s.slots[me].as_mut().unwrap().alive = false;
+    run(&mut s, &mut c, 0.2, idle(), idle());
+    assert!(!s.world.turrets[0].carried && s.world.turrets[0].stand.dist(t.stand) < 0.5);
+}
+
+/// No se puede fijar dentro de una pared, pegada a otra ni en el aire, y en su nido sí.
+#[test]
+fn la_ametralladora_solo_se_fija_donde_cabe() {
+    use deia::math::*;
+    for map in 0..9 {
+        let w = World::load_map(map);
+        for (k, t) in w.turrets.iter().enumerate() {
+            let mut w = World::load_map(map);
+            assert!(w.turret_spot(t.stand, t.yaw).is_none(), "mapa {map}: dos en el mismo sitio");
+            w.turrets[k].carried = true;
+            let spot = w.turret_spot(t.stand, t.yaw).unwrap_or_else(|| panic!("mapa {map}: no cabe en su nido {k}"));
+            assert!(spot.pos.dist(t.pos) < 0.15, "mapa {map}, nido {k}: {:?} y era {:?}", spot.pos, t.pos);
+            assert!(w.turret_spot(t.stand + V3::UP * 8.0, t.yaw).is_none(), "en el aire");
         }
     }
 }

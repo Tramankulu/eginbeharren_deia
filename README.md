@@ -208,11 +208,14 @@ ejército, y ventaja; el soldado sale al lado, sobre una peana giratoria: saluda
 | Ametralladora montada | M1919 Browning | Vickers | Maxim | MG42 |
 
 **Ametralladoras montadas:** en los nidos tras los sacos terreros de cada bando. Acércate y pulsa
-**F** para usarla (y otra vez F o salta para soltarla): gira hasta unos 60° a cada lado, no se
-acaba la munición pero el cañón se recalienta si disparas demasiado seguido. En los escenarios de
+**F** para usarla (y otra vez F o salta para soltarla): cubre media vuelta (180°)
+hacia delante, no se acaba la munición pero el cañón se recalienta si disparas demasiado seguido. Con
+**R** la levantas para llevártela: se anda despacio, sin disparar ni correr, y con **F** se fija donde
+estés, sobre un parapeto, un alféizar o en el suelo. Si caes con ella, ahí se queda. En los escenarios de
 Blender se colocan con objetos llamados `AMETRALLADORA_ALIADOS` o `AMETRALLADORA_EJE`.
 
-**Armas en el suelo:** quien cae deja el arma que llevaba en la mano con su munición. Pasando
+**Armas en el suelo:** quien cae deja el arma que llevaba en la mano con su munición, y una
+cartuchera que da un cargador para cada una de tus armas al pasar por encima. Pasando
 por encima de un arma igual a una de las tuyas coges su munición; con **F** cambias la tuya del
 mismo tipo (corta, larga o pistola) por la del suelo.
 
@@ -260,6 +263,7 @@ Son las de serie; se cambian en *Ajustes → Teclas*.
 | V, E o botón central | Culatazo |
 | H o 4 | Granada de humo |
 | F junto a un nido | Usar / soltar la ametralladora montada |
+| R usándola | Levantarla para llevarla a otro sitio (F la fija) |
 | Shift con la mira telescópica | Aguantar la respiración |
 | C o Ctrl | Agacharse · Espacio salta · Shift corre |
 | Z | Tumbarse: eres un blanco más pequeño y disparas con más pulso, pero solo puedes reptar |

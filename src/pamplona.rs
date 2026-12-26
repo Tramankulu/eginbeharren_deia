@@ -265,8 +265,8 @@ impl World {
         }
         w.tank(v3(17.0, 0.0, -11.5));
         // Una enfila la Chapitela; la otra, la plaza Consistorial
-        w.turrets.push(Turret { pos: v3(-12.5, 1.17, -44.0), stand: v3(-12.5, 0.0, -45.15), yaw: FRAC_PI_2, side: 0 });
-        w.turrets.push(Turret { pos: v3(15.0, 1.17, 37.5), stand: v3(15.0, 0.0, 38.65), yaw: -FRAC_PI_2, side: 1 });
+        w.turrets.push(Turret { pos: v3(-12.5, 1.17, -44.0), stand: v3(-12.5, 0.0, -45.15), yaw: FRAC_PI_2, side: 0, carried: false });
+        w.turrets.push(Turret { pos: v3(15.0, 1.17, 37.5), stand: v3(15.0, 0.0, 38.65), yaw: -FRAC_PI_2, side: 1, carried: false });
 
         // ---- Rótulos y carteles
         for (p, n, kind, size) in [

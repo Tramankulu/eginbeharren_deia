@@ -935,6 +935,21 @@ pub fn grenade_of(g: &mut Geo, pos: V3, spin: f32, nation: u8, smoke: bool) {
 }
 
 
+/// Cartuchera de lona con dos bolsillos, tirada en el suelo.
+pub fn ammo_pouch(g: &mut Geo, pos: V3, yaw: f32) {
+    let ax = [V3::right_of_yaw(yaw), V3::UP, V3::from_yaw(yaw)];
+    let at = |x: f32, y: f32, z: f32| pos + ax[0] * x + V3::UP * y + ax[2] * z;
+    g.set(m::PLAIN);
+    g.obox(at(0.0, -0.035, 0.0), ax, [0.24, 0.008, 0.035], [0.42, 0.34, 0.22, 1.0]);
+    for x in [-0.085, 0.085] {
+        g.next_id();
+        g.obox(at(x, 0.005, 0.0), ax, [0.070, 0.042, 0.055], [0.62, 0.55, 0.36, 1.0]);
+        g.next_id();
+        g.obox(at(x, 0.047, 0.006), ax, [0.074, 0.008, 0.062], [0.54, 0.47, 0.30, 1.0]);
+        g.obox(at(x, 0.020, 0.060), ax, [0.012, 0.030, 0.006], [0.38, 0.26, 0.16, 1.0]);
+    }
+}
+
 /// Caja de munición (la dejan los zombis).
 pub fn ammo_box(g: &mut Geo, pos: V3, yaw: f32) {
     let f = V3::from_yaw(yaw);

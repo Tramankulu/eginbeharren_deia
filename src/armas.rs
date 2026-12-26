@@ -257,6 +257,8 @@ pub struct Motion {
     pub cock: f32,
     /// Sacudida del arma al encajar algo
     pub jolt: f32,
+    /// Balas de la cinta que se ha tragado ya una ametralladora montada
+    pub belt: f32,
 }
 
 /// De 0 a 1, suave, mientras `t` va de `a` a `b`.
@@ -578,6 +580,37 @@ pub fn cartridge(g: &mut Geo, p: V3, d: V3, (rad, len, shell): (f32, f32, bool),
     }
 }
 
+/// Cinta de una ametralladora montada: sube de la caja y entra en el arma, una bala por
+/// disparo (`fed`). Una de cada cinco es trazadora, y por ella se nota que corre.
+fn feed_belt(g: &mut Geo, at: impl Fn(V3) -> V3, ax: [V3; 3], fed: f32, cloth: bool) {
+    const STEP: f32 = 0.0150;
+    // De la boca de alimentación al interior de la caja, en arco
+    let curve = |t: f32| v3(-0.026, -0.064, 0.082) * ((1.0 - t) * (1.0 - t)) + v3(-0.180, -0.050, 0.082) * (2.0 * t * (1.0 - t)) + v3(-0.180, -0.245, 0.082) * (t * t);
+    let first = fed.floor();
+    let mut next = STEP * (1.0 - (fed - first));
+    let (mut n, mut run, mut last) = (first as u32, 0.0, curve(0.0));
+    for k in 1..=60 {
+        let q = curve(k as f32 / 60.0);
+        run += q.dist(last);
+        if run >= next {
+            let way = (q - last).norm();
+            let way = (at(way) - at(V3::ZERO)).norm();
+            cartridge(g, at(q), ax[2], (0.0062, 0.055, false), true);
+            if n % 5 == 0 {
+                g.cylinder(at(q + V3::Z * 0.036), at(q + V3::Z * 0.0495), 0.0044, 0.0012, 7, [0.80, 0.16, 0.10, 1.0], true);
+                g.cylinder(at(q - V3::Z * 0.0290), at(q - V3::Z * 0.0270), 0.0052, 0.0064, 8, [0.80, 0.16, 0.10, 1.0], true);
+            }
+            let (long, tint) = if cloth { (0.017, [0.76, 0.69, 0.50, 1.0]) } else { (0.008, STEEL) };
+            g.set(if cloth { m::PLAIN } else { m::GUN });
+            g.obox(at(q - V3::Z * 0.006), [way, ax[2].cross(way).norm(), ax[2]], [STEP * 0.5, 0.0068, long], tint);
+            next += STEP;
+            n += 1;
+        }
+        last = q;
+    }
+    g.set(m::PLAIN);
+}
+
 /// Un peine con `n` balas (una sola va sin él), centrado en el origen de `at`. Han bajado
 /// `sunk`, y las que quedan por debajo de `floor` ya están dentro del arma.
 #[allow(clippy::too_many_arguments)]
@@ -706,6 +739,9 @@ pub fn gun_held(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3], mo: &Motion, near: 
     let from = |side: usize, unseen: V3| belt.map_or(unseen, |b| v3((b[side] - base).dot(r), (b[side] - base).dot(u), (b[side] - base).dot(f)));
 
     place(g, BODY, V3::ZERO);
+    if def.kind == K::Mounted {
+        feed_belt(g, |q| base + turn(q), ax, mo.belt, def.name != "MG42");
+    }
     if def.kind == K::Sniper {
         for p in &kit().guns["mira"].parts[!near as usize][..1] {
             put(g, p, |q, n| (base + turn(q), turn(n)));
@@ -899,6 +935,19 @@ pub fn gun_held(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3], mo: &Motion, near: 
 mod tests {
     use super::*;
     use crate::sim::GUNS;
+
+    /// La cinta avanza hacia el arma, y a las cinco balas (de una trazadora a otra) está como al principio.
+    #[test]
+    fn la_cinta_corre_con_los_disparos() {
+        let draw = |fed: f32| {
+            let mut g = Geo::new();
+            feed_belt(&mut g, |q| q, [V3::X, V3::UP, V3::Z], fed, true);
+            g.v.iter().map(|v| v.p).collect::<Vec<_>>()
+        };
+        let (still, half, again) = (draw(0.0), draw(0.5), draw(5.0));
+        assert_eq!(still, again);
+        assert!(half[0].x > still[0].x, "la cinta va hacia la caja");
+    }
 
     #[test]
     fn todas_tienen_dibujo() {

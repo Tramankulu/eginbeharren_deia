@@ -2,8 +2,9 @@
 
 use crate::math::*;
 use crate::sim::{Ammo, Cmd, PState};
+use crate::world::Turret;
 
-pub const PROTOCOL: u16 = 23;
+pub const PROTOCOL: u16 = 24;
 pub const DEFAULT_PORT: u16 = 28960;
 pub const MAGIC: [u8; 2] = *b"ED";
 /// Una instantánea cada 2 ticks = 30 por segundo.
@@ -598,6 +599,7 @@ pub fn write_pstate(w: &mut W, p: &PState) {
     w.u8(p.smokes);
     w.f32(p.melee_t);
     w.u8(p.mounted);
+    w.u8(p.carrying);
     w.f32(p.heat);
     w.bool(p.overheated);
     w.u8(p.slot);
@@ -633,6 +635,7 @@ pub fn read_pstate(r: &mut R) -> Option<PState> {
     let smokes = r.u8()?;
     let melee_t = r.f32()?;
     let mounted = r.u8()?;
+    let carrying = r.u8()?;
     let heat = r.f32()?;
     let overheated = r.bool()?;
     Some(PState {
@@ -642,6 +645,7 @@ pub fn read_pstate(r: &mut R) -> Option<PState> {
         smokes,
         melee_t,
         mounted,
+        carrying,
         heat,
         overheated,
         pos,
@@ -827,6 +831,8 @@ pub struct Snapshot {
     pub my_alive: bool,
     pub respawn_in: f32,
     pub health: f32,
+    /// Dónde está cada ametralladora: se pueden cambiar de sitio
+    pub turrets: Vec<Turret>,
     pub me: Option<PState>,
     pub players: Vec<PlayerInfo>,
     pub grenades: Vec<GrenadeInfo>,
@@ -969,6 +975,14 @@ impl Snapshot {
         w.bool(self.my_alive);
         w.f32(self.respawn_in);
         w.f32(self.health);
+        w.u8(self.turrets.len() as u8);
+        for t in &self.turrets {
+            w.v3(t.pos);
+            w.v3(t.stand);
+            w.f32(t.yaw);
+            w.u8(t.side);
+            w.bool(t.carried);
+        }
         w.u8(self.players.len() as u8);
         for p in &self.players {
             p.write(w);
@@ -1036,6 +1050,11 @@ impl Snapshot {
         let my_alive = r.bool()?;
         let respawn_in = r.f32()?;
         let health = r.f32()?;
+        let nt = r.u8()? as usize;
+        let mut turrets = Vec::with_capacity(nt);
+        for _ in 0..nt {
+            turrets.push(Turret { pos: r.v3()?, stand: r.v3()?, yaw: r.f32()?, side: r.u8()?, carried: r.bool()? });
+        }
         let np = r.u8()? as usize;
         let mut players = Vec::with_capacity(np);
         for _ in 0..np {
@@ -1084,6 +1103,7 @@ impl Snapshot {
             my_alive,
             respawn_in,
             health,
+            turrets,
             me,
             players,
             grenades,

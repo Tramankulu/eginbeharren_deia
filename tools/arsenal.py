@@ -974,12 +974,9 @@ def mira(L):
 
 
 def pesada(L):
-    """Lo común a las montadas: asas, cinta, caja de munición y miras."""
+    """Lo común a las montadas: asas, caja de munición y miras. La cinta se mueve: `feed_belt()` en src/armas.rs."""
     s = Arma(L)
     s.ancho = 1.1
-    for k in range(4 if L else 9):
-        s.tubo(5.5, 11.0, 0.62, -6.2 - 0.22 * k * k, "laton", -5.4 - 1.45 * k)
-        s.tubo(11.0, 13.4, 0.40, -6.2 - 0.22 * k * k, "acero_claro", -5.4 - 1.45 * k, r1=0.15, fino=True)
     s.caja(-1, 19, -35.5, -22.6, 7.2, "oliva", 8, 0.6, x=-18.5)
     s.caja(-1.6, 19.6, -23.4, -22.0, 7.7, "oliva", 8, 0.4, x=-18.5)
     for l in (-1, 1):

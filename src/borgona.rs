@@ -184,7 +184,7 @@ impl World {
                     w.sandbags(v3(x * s - 1.5, 0.0, z * s - 0.4), v3(x * s + 1.5, 1.05, z * s + 0.4));
                 }
                 if mounted {
-                    w.turrets.push(Turret { pos: v3(x * s, 1.17, z * s), stand: v3(x * s, 0.0, z * s - s * 1.15), yaw: s * FRAC_PI_2, side });
+                    w.turrets.push(Turret { pos: v3(x * s, 1.17, z * s), stand: v3(x * s, 0.0, z * s - s * 1.15), yaw: s * FRAC_PI_2, side, carried: false });
                 }
             }
             let cart = v3(53.0 * s, 0.0, -24.0 * s);

@@ -134,7 +134,7 @@ impl World {
         for (x, z, side) in [(10.5f32, -25.0f32, 0u8), (-10.5, 25.0, 1), (-25.0, -26.0, 0), (25.0, 26.0, 1)] {
             let s = if side == 0 { 1.0 } else { -1.0 };
             w.sandbags(v3(x - 1.5, 0.0, z - 0.4), v3(x + 1.5, 1.05, z + 0.4));
-            w.turrets.push(Turret { pos: v3(x, 1.17, z), stand: v3(x, 0.0, z - s * 1.15), yaw: s * FRAC_PI_2, side });
+            w.turrets.push(Turret { pos: v3(x, 1.17, z), stand: v3(x, 0.0, z - s * 1.15), yaw: s * FRAC_PI_2, side, carried: false });
         }
         for s in [1.0f32, -1.0] {
             for (x, z, along) in [(-4.5, -24.0, true), (20.0, -19.0, true), (-26.0, -8.0, false), (25.5, -10.0, false), (-20.0, 11.0, true), (47.0, -17.0, true), (-47.5, -25.0, true), (-3.0, -42.0, true), (40.0, -47.8, true), (-14.0, -48.5, true), (47.0, 3.0, false)] {

@@ -1201,6 +1201,8 @@ struct App {
     walk: HashMap<u8, (V3, f32)>,
     fired: HashMap<u8, f32>,
     flash: HashMap<u8, f32>,
+    /// Balas que se ha tragado cada ametralladora: (las que se ven entrar, las disparadas)
+    belts: HashMap<u8, (f32, f32)>,
     /// Cuánto tiene encarada el arma cada soldado (0..1)
     aim: HashMap<u8, f32>,
     /// Tiempo desde el último culatazo de cada uno
@@ -1316,6 +1318,7 @@ impl App {
             walk: HashMap::new(),
             fired: HashMap::new(),
             flash: HashMap::new(),
+            belts: HashMap::new(),
             aim: HashMap::new(),
             bash: HashMap::new(),
             rocket_dir: HashMap::new(),
@@ -2222,6 +2225,10 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
         let mut client = self.client.take().unwrap();
         client.update(&inp, dt, &self.world);
+        // Las ametralladoras cambian de sitio: manda el servidor
+        if let Some(s) = client.snap.as_ref().filter(|s| s.turrets.len() == self.world.turrets.len()) {
+            self.world.turrets.clone_from(&s.turrets);
+        }
         if let Status::Failed(why) = client.status.clone() {
             self.client = Some(client);
             self.leave(Some(why));
@@ -2359,6 +2366,9 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                     self.sounds.play(grabado::tiro(g).map_or(&self.sounds.rocket, |k| &self.sounds.guns[k][take]), 0.85);
                     self.shot_age = 0.0;
                     self.ejected = false;
+                    if let Some(p) = c.pred.as_ref().filter(|p| p.is_mounted()) {
+                        self.belts.entry(p.mounted).or_default().1 += 1.0;
+                    }
                 }
                 LocalFx::Reload { .. } => {}
                 LocalFx::Ping => {
@@ -2422,6 +2432,9 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                     if *shooter != me {
                         self.flash.insert(*shooter, 0.05);
                         self.fired.insert(*shooter, 0.0);
+                        if let Some(o) = snap.and_then(|s| s.players.iter().find(|p| p.id == *shooter && p.mounted != NO_TURRET)) {
+                            self.belts.entry(o.mounted).or_default().1 += 1.0;
+                        }
                         self.reloading.remove(shooter);
                         let d = from.dist(ear);
                         if let Some(wait) = armas::eject_delay(*gun).filter(|_| d < 18.0) {
@@ -2580,6 +2593,8 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                         self.sounds.part(if *weapon { Pieza::CogeArma } else { Pieza::Municion }, 0.7);
                         let t = if *g == deia::sim::AMMO_BOX {
                             "Munición y una granada".to_string()
+                        } else if *g == deia::sim::AMMO_POUCH {
+                            "Munición".to_string()
                         } else if *weapon {
                             format!("Has cogido un {}", gun(*g).name)
                         } else {
@@ -2739,6 +2754,10 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         self.jolt.0 = (self.jolt.0 - dt * 2.6).max(0.0);
         for t in self.flinch.values_mut() {
             *t += dt;
+        }
+        // La cinta va detrás de los disparos: a tirones, pero sin saltos
+        for b in self.belts.values_mut() {
+            b.0 += (b.1 - b.0) * (1.0 - (-22.0 * dt).exp());
         }
         for (g, t) in self.reloading.values_mut() {
             *t += dt / deia::sim::reload_secs(gun(*g), 4, false);
@@ -2976,16 +2995,17 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
         // Ametralladoras montadas (la propia se ve en primera persona)
         if let Some(s) = snap {
-            let my_turret = c.pred.as_ref().map(|p| p.mounted).unwrap_or(NO_TURRET);
+            let mine = c.pred.as_ref().map(|p| [p.mounted, p.carrying]).unwrap_or([NO_TURRET; 2]);
             for (k, t) in self.world.turrets.iter().enumerate() {
-                if k as u8 == my_turret {
+                if t.carried || mine.contains(&(k as u8)) {
                     continue;
                 }
                 let user = c.remotes().into_iter().find(|p| p.alive && p.mounted as usize == k);
                 let (yaw, pitch) = user.map(|p| (p.yaw, p.pitch)).unwrap_or((t.yaw, -0.05));
                 let nat = if t.side == 1 { nation::DE } else { s.allied_nation };
                 dg.lod = self.r.lod(cam, t.pos);
-                figura::turret(&mut dg, t.pos, yaw, pitch, mounted_gun(nat));
+                let legs = self.world.raycast(t.pos, -V3::UP, 2.0).map_or(0.14, |h| h.t);
+                figura::turret(&mut dg, t.pos, yaw, pitch, mounted_gun(nat), legs, self.belts.get(&(k as u8)).map_or(0.0, |b| b.0));
             }
             // Humo: bolas grises que crecen y se deshacen
             for (k, (sp, age)) in s.smokes.iter().enumerate() {
@@ -3010,8 +3030,15 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 dg.lod = self.r.lod(cam, d.pos);
                 if d.gun == deia::sim::AMMO_BOX {
                     geo::ammo_box(&mut dg, d.pos, d.yaw);
+                } else if d.gun == deia::sim::AMMO_POUCH {
+                    geo::ammo_pouch(&mut dg, d.pos, d.yaw);
                 } else {
                     figura::dropped_gun(&mut dg, d.pos, d.yaw, d.gun);
+                }
+                // De cerca brilla un poco, para que se vea entre los escombros
+                if d.pos.dist(cam.eye) < 14.0 {
+                    pg.set(geo::m::SOFT);
+                    pg.billboard(d.pos + V3::UP * 0.12, right, up, 0.55, [1.0, 0.90, 0.50, 0.34 + 0.14 * (self.clock * 3.0).sin()], 0.0);
                 }
             }
         }
@@ -3070,7 +3097,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 recoil: c.recoil,
                 lowered: p.lowered(),
                 sprint: p.sprinting,
-                motion: armas::motion(p.gun_id(), self.shot_age, if p.reloading().is_some() { self.reload_seen.1 } else { p.ammo[p.slot as usize].mag == 0 }, p.reloading(), p.rounds()),
+                motion: if p.is_mounted() { armas::Motion { belt: self.belts.get(&p.mounted).map_or(0.0, |b| b.0), ..Default::default() } } else { armas::motion(p.gun_id(), self.shot_age, if p.reloading().is_some() { self.reload_seen.1 } else { p.ammo[p.slot as usize].mag == 0 }, p.reloading(), p.rounds()) },
             };
             let due = !self.ejected && armas::eject_delay(p.gun_id()).is_some_and(|t| self.shot_age >= t);
             let mut port = cam.eye + cam.fwd * 0.35 + right * 0.08 - up * 0.08;
@@ -3326,6 +3353,14 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                     txt_c("¡Cañón recalentado!", cx, cy + 70.0, 22.0, col);
                 }
                 txt_c(&format!("{use_k} o salto: soltar la ametralladora"), cx, sh - 40.0, 16.0, DIM);
+                txt_c(&format!("{}: levantarla para llevarla a otro sitio", self.keys.label(Action::Reload)), cx, sh - 62.0, 16.0, DIM);
+            } else if p.is_carrying() {
+                txt_r(def.name, sw - 24.0, sh - 34.0, 18.0, CREAM);
+                if self.world.turret_spot(p.pos, p.yaw).is_some() {
+                    txt_c(&format!("Pulsa {use_k} para fijar aquí la ametralladora"), cx, cy + 150.0, 22.0, GOLD);
+                } else {
+                    txt_c("Aquí no cabe la ametralladora", cx, cy + 150.0, 20.0, Color::new(1.0, 0.6, 0.4, 1.0));
+                }
             } else {
                 hud_ammo(sw, sh, a.mag, a.reserve, def.mag, p.grenades, (&self.r.town.weapon, p.gun_id()), def.name);
                 if p.smokes > 0 {
@@ -3333,11 +3368,11 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 }
                 // Nido de ametralladora libre cerca
                 let near_turret = self.world.turrets.iter().enumerate().find(|(k, t)| {
-                    t.stand.dist_flat(p.pos) < MOUNT_RANGE && !c.remotes().iter().any(|o| o.alive && o.mounted as usize == *k)
+                    !t.carried && t.stand.dist_flat(p.pos) < MOUNT_RANGE && !c.remotes().iter().any(|o| o.alive && o.mounted as usize == *k)
                 });
                 // Arma en el suelo
                 if near_turret.is_none() {
-                    if let Some(d) = s.drops.iter().filter(|d| d.pos.dist_flat(p.pos) < 1.4 && d.gun != deia::sim::AMMO_BOX && !p.guns.contains(&d.gun)).min_by(|a, b| a.pos.dist_flat(p.pos).partial_cmp(&b.pos.dist_flat(p.pos)).unwrap()) {
+                    if let Some(d) = s.drops.iter().filter(|d| d.pos.dist_flat(p.pos) < 1.4 && !matches!(d.gun, deia::sim::AMMO_BOX | deia::sim::AMMO_POUCH) && !p.guns.contains(&d.gun)).min_by(|a, b| a.pos.dist_flat(p.pos).partial_cmp(&b.pos.dist_flat(p.pos)).unwrap()) {
                         txt_c(&format!("Pulsa {use_k} para cambiar tu {} por el {}", gun(p.guns[slot_of(gun(d.gun).kind)]).name, gun(d.gun).name), cx, cy + 150.0, 22.0, GOLD);
                     }
                 }

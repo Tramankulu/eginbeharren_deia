@@ -491,7 +491,7 @@ impl NetClient {
             if let Some(p) = self.pred.as_ref() {
                 let cur = (self.slot as usize).min(2);
                 let empty = |a: &Ammo| a.mag == 0 && a.reserve == 0;
-                if !p.is_mounted() && empty(&p.ammo[cur]) {
+                if !p.is_mounted() && !p.is_carrying() && empty(&p.ammo[cur]) {
                     self.slot = (1..3).map(|k| (cur + k) % 3).find(|&k| !empty(&p.ammo[k])).unwrap_or(cur) as u8;
                 }
             }
@@ -510,9 +510,14 @@ impl NetClient {
                 let side_kick = p.gun().kick_side * (1.0 - 0.4 * p.ads);
                 let out = step(world, p, &cmd, &mut self.rng);
                 let gun_after = p.gun_id();
+                if p.is_mounted() {
+                    // La vista se para donde se para el arma: si no, se mira a un lado y se dispara a otro
+                    (self.view_yaw, self.view_pitch) = (p.yaw, p.pitch);
+                }
                 if out.shot.is_some() {
                     self.view_pitch = (self.view_pitch + out.kick).clamp(-1.45, 1.45);
-                    self.kick_back += out.kick * 0.6;
+                    // Sobre el trípode vuelve sola a su sitio; a pulso, solo en parte
+                    self.kick_back += out.kick * if p.is_mounted() { 1.0 } else { 0.6 };
                     // Cada arma tira hacia un lado distinto
                     self.view_yaw += (self.rng.range(-1.0, 1.0) + 0.35) * side_kick;
                     self.recoil = 1.0;

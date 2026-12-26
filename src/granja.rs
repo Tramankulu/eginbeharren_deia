@@ -72,7 +72,7 @@ impl World {
         let s = if side == 0 { 1.0 } else { -1.0 };
         let sb = 1.05;
         self.sandbags(v3(x - 1.5, 0.0, z - 0.4), v3(x + 1.5, sb, z + 0.4));
-        self.turrets.push(Turret { pos: v3(x, sb + 0.12, z), stand: v3(x, 0.0, z - s * 1.15), yaw: s * FRAC_PI_2, side });
+        self.turrets.push(Turret { pos: v3(x, sb + 0.12, z), stand: v3(x, 0.0, z - s * 1.15), yaw: s * FRAC_PI_2, side, carried: false });
     }
 
     /// Granero: nave de piedra de lado a lado, con altillo al fondo.

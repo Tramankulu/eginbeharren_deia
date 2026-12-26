@@ -628,19 +628,24 @@ pub fn dropped_gun(g: &mut Geo, pos: V3, yaw: f32, idx: u8) {
     gun_model(g, idx, pos + V3::UP * 0.03 + r * 0.06, [V3::UP, -r, f], &Motion::default(), false);
 }
 
-/// Ametralladora pesada sobre su trípode.
-pub fn turret(g: &mut Geo, pos: V3, yaw: f32, pitch: f32, idx: u8) {
+/// Ametralladora pesada sobre su trípode; `legs`, a qué altura queda de donde se apoya.
+pub fn turret(g: &mut Geo, pos: V3, yaw: f32, pitch: f32, idx: u8, legs: f32, belt: f32) {
     let f0 = V3::from_yaw(yaw);
     let r = V3::right_of_yaw(yaw);
     let f = (f0 * pitch.cos() + V3::UP * pitch.sin()).norm();
     let u = r.cross(f).norm();
     let u = if u.y < 0.0 { -u } else { u };
     g.set(m::GUN);
+    let open = 1.0 + (legs - 0.14).max(0.0) * 0.3;
     for (dx, dz) in [(-0.35f32, -0.35f32), (0.35, -0.35), (0.0, 0.4)] {
-        g.cylinder(pos + V3::UP * 0.05, pos + r * dx + f0 * dz - V3::UP * 0.14, 0.022, 0.018, 8, STEEL, false);
+        g.cylinder(pos + V3::UP * 0.05, pos + (r * dx + f0 * dz) * open - V3::UP * legs, 0.022, 0.018, 8, STEEL, false);
     }
     g.cylinder(pos - V3::UP * 0.02, pos + V3::UP * 0.12, 0.05, 0.04, 12, STEEL, true);
-    gun_model(g, idx, pos + u * 0.23 - f * 0.05, [r, u, f], &Motion::default(), false);
+    gun_model(g, idx, pos + u * 0.23 - f * 0.05, [r, u, f], &Motion { belt, ..Default::default() }, g.lod == 0);
+    if legs > 0.3 {
+        // Sin parapeto debajo, la caja de munición cuelga de un brazo
+        g.cylinder(pos + V3::UP * 0.03, pos - r * 0.185 + f * 0.04 - u * 0.11, 0.014, 0.014, 8, STEEL, false);
+    }
 }
 
 #[cfg(test)]

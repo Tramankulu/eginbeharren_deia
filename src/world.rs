@@ -410,6 +410,8 @@ pub struct Turret {
     pub yaw: f32,
     /// Bando al que pertenece el nido (decide el modelo)
     pub side: u8,
+    /// Alguien se la está llevando: ni se ve ni se puede usar
+    pub carried: bool,
 }
 
 /// Distancia máxima entre puntos de paso vecinos
@@ -460,6 +462,20 @@ impl World {
         pos.x.abs() < self.half - r
             && pos.z.abs() < self.half - r
             && !self.blocks.iter().any(|b| b.b.overlaps(&bb))
+    }
+
+    /// Dónde quedaría una ametralladora que se fija desde `pos` mirando a `yaw`: sobre un
+    /// parapeto o un alféizar si lo hay, o en el suelo. `None` si no cabe.
+    pub fn turret_spot(&self, pos: V3, yaw: f32) -> Option<Turret> {
+        let f = V3::from_yaw(yaw);
+        let top = pos + f * 1.15 + V3::UP * 1.35;
+        let near = self.turrets.iter().any(|t| !t.carried && t.stand.dist(pos) < crate::sim::MOUNT_RANGE * 2.0);
+        if near || !self.los(pos + V3::UP * 1.35, top + f * 0.3) {
+            return None;
+        }
+        let rest = top.y - self.raycast(top, -V3::UP, 1.6)?.t - pos.y;
+        let h = if rest > 0.6 { rest + 0.12 } else { 1.17 };
+        (rest < 1.15).then_some(Turret { pos: pos + f * 1.15 + V3::UP * h, stand: pos, yaw, side: 0, carried: false })
     }
 
     /// Altura del terreno (sin contar bloques).
@@ -1019,9 +1035,9 @@ impl World {
         let sb = 1.05;
         for x in [-3.1f32, 3.1] {
             w.sandbags(v3(x - 1.5, 0.0, -28.8), v3(x + 1.5, sb, -28.0));
-            w.turrets.push(Turret { pos: v3(x, sb + 0.12, -28.4), stand: v3(x, 0.0, -29.55), yaw: std::f32::consts::FRAC_PI_2, side: 0 });
+            w.turrets.push(Turret { pos: v3(x, sb + 0.12, -28.4), stand: v3(x, 0.0, -29.55), yaw: std::f32::consts::FRAC_PI_2, side: 0, carried: false });
             w.sandbags(v3(x - 1.5, 0.0, -7.6), v3(x + 1.5, sb, -6.8));
-            w.turrets.push(Turret { pos: v3(x, sb + 0.12, -7.2), stand: v3(x, 0.0, -6.05), yaw: -std::f32::consts::FRAC_PI_2, side: 1 });
+            w.turrets.push(Turret { pos: v3(x, sb + 0.12, -7.2), stand: v3(x, 0.0, -6.05), yaw: -std::f32::consts::FRAC_PI_2, side: 1, carried: false });
         }
         for (a, b) in [
             ((-12.0, -26.6), (-8.0, -25.8)),
@@ -1496,7 +1512,7 @@ impl World {
                 let f = v3(m[8], 0.0, m[10]).norm();
                 let yaw = f.yaw();
                 let side = if name.contains("EJE") { 1 } else { 0 };
-                w.turrets.push(Turret { pos: p, stand: v3(p.x, 0.0, p.z) - f * 1.15, yaw, side });
+                w.turrets.push(Turret { pos: p, stand: v3(p.x, 0.0, p.z) - f * 1.15, yaw, side, carried: false });
             } else if name.starts_with("PASO") {
                 w.waypoints.push(v3(p.x, p.y.max(0.0), p.z));
             } else if name.starts_with("LIMITE") {

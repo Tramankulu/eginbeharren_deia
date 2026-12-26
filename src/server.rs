@@ -6,7 +6,7 @@ use crate::math::*;
 use crate::net::*;
 use crate::sim::*;
 use crate::mapas::{self, Info};
-use crate::world::{builtin, World, STATION};
+use crate::world::{builtin, Turret, World, STATION};
 use std::collections::VecDeque;
 use std::io::ErrorKind;
 use std::net::{SocketAddr, UdpSocket};
@@ -196,6 +196,8 @@ pub struct Server {
     pub sock: UdpSocket,
     pub cfg: ServerConfig,
     pub world: World,
+    /// Las ametralladoras en su sitio de siempre: cada partida empieza así
+    nests: Vec<Turret>,
     pub slots: Vec<Option<Slot>>,
     pub tick: u32,
     pub rng: Rng,
@@ -268,6 +270,7 @@ impl Server {
             map_file: map_file(&world),
             map_queue: VecDeque::new(),
             secret: Default::default(),
+            nests: world.turrets.clone(),
             world,
             slots: (0..MAX_PLAYERS).map(|_| None).collect(),
             tick: 0,
@@ -730,7 +733,7 @@ impl Server {
             let s = self.slots[id].as_mut().unwrap();
             let new = Loadout { class: class.min(CLASSES.len() as u8 - 1), perk: perk_id.min(perk::COUNT - 1), guns: [short, long, pistol] };
             let training = self.cfg.training;
-            if (new != s.loadout || changed) && s.alive && (s.fresh > 0.0 || training) && !s.ps.is_mounted() {
+            if (new != s.loadout || changed) && s.alive && (s.fresh > 0.0 || training) && !s.ps.is_mounted() && !s.ps.is_carrying() {
                 // Aún no ha entrado en combate: cambiar de armas ya
                 let (pos, yaw, pitch) = (s.ps.pos, s.ps.yaw, s.ps.pitch);
                 s.ps = PState::equip(pos, yaw, side, nat, &new);
@@ -842,7 +845,7 @@ impl Server {
         // F junto a un arma del suelo (y lejos de las ametralladoras): cogerla
         let near_turret = {
             let p = self.slots[id].as_ref().unwrap().ps.pos;
-            self.world.turrets.iter().any(|t| t.stand.dist_flat(p) < MOUNT_RANGE)
+            self.world.turrets.iter().any(|t| !t.carried && t.stand.dist_flat(p) < MOUNT_RANGE)
         };
         if pressed_use && !near_turret && self.pickup_weapon(id) {
             let s = self.slots[id].as_mut().unwrap();
@@ -853,10 +856,10 @@ impl Server {
         let mut cmd = *cmd;
         if cmd.has(btn::MOUNT) {
             let me = &self.slots[id].as_ref().unwrap().ps;
-            if !me.is_mounted() {
+            if !me.is_mounted() && !me.is_carrying() {
                 let pos = me.pos;
                 let taken = |k: usize| self.slots.iter().enumerate().any(|(i, o)| i != id && o.as_ref().map(|o| o.alive && o.ps.mounted as usize == k).unwrap_or(false));
-                let free = self.world.turrets.iter().enumerate().any(|(k, t)| t.stand.dist_flat(pos) < MOUNT_RANGE && !taken(k));
+                let free = self.world.turrets.iter().enumerate().any(|(k, t)| !t.carried && t.stand.dist_flat(pos) < MOUNT_RANGE && !taken(k));
                 if !free || self.slots[id].as_ref().unwrap().zombie {
                     cmd.buttons &= !btn::MOUNT;
                 }
@@ -873,6 +876,19 @@ impl Server {
             }
             step(&self.world, &mut s.ps, cmd, &mut self.rng)
         };
+        // La que se lleva a cuestas va anotando el último sitio donde cabe, por si cae quien la lleva
+        let ps = &self.slots[id].as_ref().unwrap().ps;
+        let moved = out.place.or_else(|| (ps.is_carrying() && ps.grounded).then(|| self.world.turret_spot(ps.pos, ps.yaw)).flatten().map(|t| (ps.carrying, t)));
+        if ps.is_carrying() {
+            if let Some(t) = self.world.turrets.get_mut(ps.carrying as usize) {
+                t.carried = true;
+            }
+        }
+        if let Some((k, spot)) = moved {
+            if let Some(t) = self.world.turrets.get_mut(k as usize) {
+                *t = Turret { side: t.side, carried: out.place.is_none(), ..spot };
+            }
+        }
         let s = self.slots[id].as_ref().unwrap();
         let (pos, side, gun_id, nat) = (s.ps.pos, s.ps.side, s.ps.gun_id(), s.ps.nation);
         if out.shot.is_some() || out.throw.is_some() || out.melee.is_some() {
@@ -1080,18 +1096,21 @@ impl Server {
         }
     }
 
+    fn push_drop(&mut self, pos: V3, yaw: f32, gun: u8, mag: u32, reserve: u32) {
+        let id = self.next_drop;
+        self.next_drop = self.next_drop.wrapping_add(1).max(1);
+        self.drops.push((DropInfo { id, pos: v3(pos.x, pos.y + 0.06, pos.z), yaw, gun }, mag, reserve, DROP_TIME));
+        while self.drops.len() > 32 {
+            self.drops.remove(0);
+        }
+    }
+
     /// Deja en el suelo un arma con su munición.
     fn drop_gun(&mut self, pos: V3, yaw: f32, gun: u8, mag: u32, reserve: u32) {
         if matches!(crate::sim::gun(gun).kind, GunKind::Mounted | GunKind::Melee) || mag + reserve == 0 {
             return;
         }
-        let id = self.next_drop;
-        self.next_drop = self.next_drop.wrapping_add(1).max(1);
-        let p = v3(pos.x, pos.y + 0.06, pos.z);
-        self.drops.push((DropInfo { id, pos: p, yaw, gun }, mag, reserve, DROP_TIME));
-        while self.drops.len() > 32 {
-            self.drops.remove(0);
-        }
+        self.push_drop(pos, yaw, gun, mag, reserve);
     }
 
     /// Munición del suelo al pasar por encima (si es de un arma que se lleva)
@@ -1110,19 +1129,20 @@ impl Server {
                 if !s.alive || s.zombie || s.ps.pos.dist_flat(info.pos) > 1.0 || (s.ps.pos.y - info.pos.y).abs() > 1.2 {
                     continue;
                 }
-                if info.gun == AMMO_BOX {
-                    // Caja de munición: un cargador más para cada arma
+                if matches!(info.gun, AMMO_BOX | AMMO_POUCH) {
+                    // La cartuchera da un cargador para cada arma; la caja, dos y una granada
+                    let mags = if info.gun == AMMO_BOX { 2 } else { 1 };
                     let mut got = false;
                     for slot in 0..3 {
                         let def = crate::sim::gun(s.ps.guns[slot]);
                         let cap = def.start_reserve * 2;
                         let a = &mut s.ps.ammo[slot];
                         if a.reserve < cap {
-                            a.reserve = (a.reserve + def.mag * 2).min(cap);
+                            a.reserve = (a.reserve + def.mag * mags).min(cap);
                             got = true;
                         }
                     }
-                    if s.ps.grenades < 3 {
+                    if info.gun == AMMO_BOX && s.ps.grenades < 3 {
                         s.ps.grenades += 1;
                         got = true;
                     }
@@ -1161,7 +1181,7 @@ impl Server {
     /// Cambia el arma del mismo tipo (corta, larga o pistola) por la del suelo más cercana.
     fn pickup_weapon(&mut self, id: usize) -> bool {
         let Some(s) = self.slots[id].as_ref() else { return false };
-        if s.zombie || s.ps.busy || s.ps.is_mounted() {
+        if s.zombie || s.ps.busy || s.ps.is_mounted() || s.ps.is_carrying() {
             return false;
         }
         let pos = s.ps.pos;
@@ -1169,7 +1189,7 @@ impl Server {
             .drops
             .iter()
             .enumerate()
-            .filter(|(_, d)| d.0.pos.dist_flat(pos) < 1.4 && d.0.gun != AMMO_BOX && !s.ps.guns.contains(&d.0.gun))
+            .filter(|(_, d)| d.0.pos.dist_flat(pos) < 1.4 && !matches!(d.0.gun, AMMO_BOX | AMMO_POUCH) && !s.ps.guns.contains(&d.0.gun))
             .min_by(|a, b| a.1 .0.pos.dist_flat(pos).partial_cmp(&b.1 .0.pos.dist_flat(pos)).unwrap_or(std::cmp::Ordering::Equal))
             .map(|(k, _)| k)
         else {
@@ -1193,22 +1213,18 @@ impl Server {
 
     fn kill(&mut self, victim: usize, attacker: Option<usize>, weapon: u8, head: bool) {
         self.drop_flag(victim);
-        // El caído deja el arma que llevaba en la mano, con su munición
+        // El caído deja el arma que llevaba en la mano, y su cartuchera, que vale para cualquiera
         if let Some(v) = self.slots[victim].as_ref() {
             if !v.zombie && v.alive {
                 let slot = (v.ps.slot as usize).min(2);
                 let (pos, yaw, g, a) = (v.ps.pos, v.ps.yaw, v.ps.guns[slot], v.ps.ammo[slot]);
                 self.drop_gun(pos, yaw, g, a.mag, a.reserve);
+                self.push_drop(pos + V3::right_of_yaw(yaw) * 0.45, yaw, AMMO_POUCH, 0, 0);
             } else if v.zombie && v.alive {
                 // Los zombis dejan a veces una caja de munición
                 let (pos, yaw) = (v.ps.pos, v.ps.yaw);
                 if self.rng.chance(0.45) {
-                    let id = self.next_drop;
-                    self.next_drop = self.next_drop.wrapping_add(1).max(1);
-                    self.drops.push((DropInfo { id, pos: v3(pos.x, pos.y + 0.06, pos.z), yaw, gun: AMMO_BOX }, 0, 0, DROP_TIME));
-                    while self.drops.len() > 32 {
-                        self.drops.remove(0);
-                    }
+                    self.push_drop(pos, yaw, AMMO_BOX, 0, 0);
                 }
             }
         }
@@ -1589,6 +1605,7 @@ impl Server {
     fn set_map(&mut self, map: u32) {
         if self.world.scene.is_none() && self.world.map_id != map {
             self.world = World::load_map(map);
+            self.nests = self.world.turrets.clone();
             self.hq_spots = hq_spots(&self.world);
             self.hq_idx = 0;
         }
@@ -1603,6 +1620,7 @@ impl Server {
 
     fn start_mode(&mut self, mode: Mode) {
         self.mode = mode;
+        self.world.turrets.clone_from(&self.nests);
         self.setup_mode();
         self.announce(format!("Siguiente partida: {}", mode.name()), tone::NEUTRAL);
     }
@@ -1944,6 +1962,11 @@ impl Server {
             self.remove(i, "ha perdido la conexión");
         }
 
+        // Si cae o se va quien llevaba una ametralladora, se queda en el último sitio donde cabía
+        for (k, t) in self.world.turrets.iter_mut().enumerate().filter(|(_, t)| t.carried) {
+            t.carried = self.slots.iter().flatten().any(|s| s.alive && s.ps.carrying as usize == k);
+        }
+
         let can_respawn = matches!(self.phase, Phase::Warmup | Phase::Playing) && (!matches!(self.mode, Mode::Sd | Mode::Zombies) || self.phase == Phase::Warmup);
         let waiting = self.waiting_for_humans();
         let mut to_spawn = Vec::new();
@@ -2092,6 +2115,7 @@ impl Server {
                 my_alive: s.alive,
                 respawn_in: if s.alive { 0.0 } else { s.respawn_t.max(0.0) },
                 health: s.health.max(0.0),
+                turrets: self.world.turrets.clone(),
                 me: if s.alive { Some(s.ps.clone()) } else { None },
                 players: players.clone(),
                 grenades: grenades.clone(),

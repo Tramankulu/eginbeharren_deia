@@ -304,7 +304,7 @@ impl World {
                 let side = if s > 0.0 { 0u8 } else { 1 };
                 let p = v3(x * s, 0.0, z * s);
                 w.sandbags(p + v3(-1.5, 0.0, -0.4), p + v3(1.5, 1.05, 0.4));
-                w.turrets.push(Turret { pos: p + V3::UP * 1.17, stand: p - V3::Z * (s * 1.15), yaw: s * FRAC_PI_2, side });
+                w.turrets.push(Turret { pos: p + V3::UP * 1.17, stand: p - V3::Z * (s * 1.15), yaw: s * FRAC_PI_2, side, carried: false });
             }
             for (x, z, along) in [(9.0f32, -20.0f32, true), (-22.0, -21.0, true), (39.0, -22.6, true), (-38.0, -20.0, true), (46.5, -24.0, false), (-46.6, -30.0, false), (8.0, -46.5, true), (-9.0, -46.5, true), (26.0, -36.0, false), (-26.0, -46.0, true), (47.0, -7.0, false), (-47.0, -7.0, false)] {
                 let (hx, hz) = if along { (1.5, 0.4) } else { (0.4, 1.5) };

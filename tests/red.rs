@@ -113,6 +113,7 @@ fn serializacion_ida_y_vuelta() {
         my_team: 1,
         my_alive: true,
         respawn_in: 0.0,
+        turrets: deia::world::World::village().turrets,
         health: 80.0,
         me: Some(ps.clone()),
         players: vec![PlayerInfo {

@@ -600,8 +600,8 @@ let p = c.lerp(p, 0.97);
                 w.sandbags(v3(p.x - 1.4, BED, p.z - 0.4), v3(p.x + 1.4, 0.45, p.z + 0.4));
             }
         }
-        w.turrets.push(Turret { pos: v3(6.0, 1.17, -26.5), stand: v3(6.0, 0.0, -27.65), yaw: FRAC_PI_2, side: 0 });
-        w.turrets.push(Turret { pos: v3(-4.0, 1.17, 26.5), stand: v3(-4.0, 0.0, 27.65), yaw: -FRAC_PI_2, side: 1 });
+        w.turrets.push(Turret { pos: v3(6.0, 1.17, -26.5), stand: v3(6.0, 0.0, -27.65), yaw: FRAC_PI_2, side: 0, carried: false });
+        w.turrets.push(Turret { pos: v3(-4.0, 1.17, 26.5), stand: v3(-4.0, 0.0, 27.65), yaw: -FRAC_PI_2, side: 1, carried: false });
         w.sandbags(v3(4.5, 0.0, -26.9), v3(7.5, 1.05, -26.1));
         w.sandbags(v3(-5.5, 0.0, 26.1), v3(-2.5, 1.05, 26.9));
         w.tank(v3(-58.2, 0.0, -20.0));

@@ -448,7 +448,7 @@ impl World {
         for (x, z, side) in [(9.5f32, -17.5f32, 0u8), (-9.5, 17.5, 1), (-36.0, -20.5, 0), (36.0, 20.5, 1)] {
             let s = if side == 0 { 1.0 } else { -1.0 };
             w.sandbags(v3(x - 1.5, 0.0, z - 0.4), v3(x + 1.5, 1.05, z + 0.4));
-            w.turrets.push(Turret { pos: v3(x, 1.17, z), stand: v3(x, 0.0, z - s * 1.15), yaw: s * FRAC_PI_2, side });
+            w.turrets.push(Turret { pos: v3(x, 1.17, z), stand: v3(x, 0.0, z - s * 1.15), yaw: s * FRAC_PI_2, side, carried: false });
         }
         for s in [1.0f32, -1.0] {
             for (x, z, along) in [(-30.0, -20.5, true), (44.0, -20.5, true), (28.0, -42.5, false), (-21.5, -42.5, true), (4.0, -26.0, true), (-22.5, -9.0, false), (52.0, -23.5, true), (-58.5, -21.0, true), (11.0, -43.0, true), (-47.0, -42.6, true)] {

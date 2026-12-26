@@ -199,10 +199,10 @@ pub const GUNS: [GunDef; 43] = [
     gun!("PPS-43", Smg, RU, mag 35, res 140, int 0.086, auto true, dmg 30.0, head 2.1, hip 0.04, ads 0.012, mov 0.025, bloom 0.004, kick 0.011, side 0.010, rel 2.4, rele 2.8, fall 0.68, fov 55.0, lvl 4),
     gun!("FG 42", Support, DE, mag 20, res 100, int 0.08, auto true, dmg 46.0, head 2.0, hip 0.058, ads 0.009, mov 0.04, bloom 0.007, kick 0.028, side 0.016, rel 2.7, rele 3.1, fall 0.85, fov 48.0, lvl 8),
     gun!("M1903 Springfield", Rifle, US, mag 5, res 30, int 1.1, auto false, dmg 125.0, head 2.0, hip 0.06, ads 0.0008, mov 0.035, bloom 0.0, kick 0.07, side 0.014, rel 2.4, rele 2.8, fall 1.0, fov 40.0, lvl 2),
-    gun!("MG42", Mounted, DE, mag 999, res 0, int 0.05, auto true, dmg 46.0, head 2.0, hip 0.014, ads 0.008, mov 0.0, bloom 0.002, kick 0.006, side 0.008, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
-    gun!("M1919 Browning", Mounted, US, mag 999, res 0, int 0.11, auto true, dmg 46.0, head 2.0, hip 0.012, ads 0.007, mov 0.0, bloom 0.002, kick 0.005, side 0.006, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
-    gun!("Vickers", Mounted, UK, mag 999, res 0, int 0.12, auto true, dmg 46.0, head 2.0, hip 0.012, ads 0.007, mov 0.0, bloom 0.002, kick 0.005, side 0.006, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
-    gun!("Maxim", Mounted, RU, mag 999, res 0, int 0.1, auto true, dmg 46.0, head 2.0, hip 0.012, ads 0.007, mov 0.0, bloom 0.002, kick 0.005, side 0.006, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
+    gun!("MG42", Mounted, DE, mag 999, res 0, int 0.05, auto true, dmg 46.0, head 2.0, hip 0.007, ads 0.004, mov 0.0, bloom 0.002, kick 0.0018, side 0.0005, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
+    gun!("M1919 Browning", Mounted, US, mag 999, res 0, int 0.11, auto true, dmg 46.0, head 2.0, hip 0.006, ads 0.003, mov 0.0, bloom 0.002, kick 0.0015, side 0.0005, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
+    gun!("Vickers", Mounted, UK, mag 999, res 0, int 0.12, auto true, dmg 46.0, head 2.0, hip 0.006, ads 0.003, mov 0.0, bloom 0.002, kick 0.0015, side 0.0005, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
+    gun!("Maxim", Mounted, RU, mag 999, res 0, int 0.1, auto true, dmg 46.0, head 2.0, hip 0.006, ads 0.003, mov 0.0, bloom 0.002, kick 0.0015, side 0.0005, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
     gun!("Nagant M1895", Pistol, RU, mag 7, res 28, int 0.27, auto false, dmg 40.0, head 2.0, hip 0.033, ads 0.010, mov 0.02, bloom 0.006, kick 0.034, side 0.012, rel 2.8, rele 3.0, fall 0.6, fov 62.0, lvl 1),
     gun!("Winchester M1897", Shotgun, US, mag 6, res 24, int 0.85, auto false, dmg 21.0, head 1.5, hip 0.012, ads 0.004, mov 0.012, bloom 0.0, kick 0.085, side 0.016, rel 2.8, rele 3.4, fall 0.35, fov 58.0, lvl 1),
     gun!("Winchester M1897", Shotgun, UK, mag 6, res 24, int 0.85, auto false, dmg 21.0, head 1.5, hip 0.012, ads 0.004, mov 0.012, bloom 0.0, kick 0.085, side 0.016, rel 2.8, rele 3.4, fall 0.35, fov 58.0, lvl 1),
@@ -217,6 +217,8 @@ pub const GUNS: [GunDef; 43] = [
 /// Ametralladora montada de cada nación.
 /// «Arma» especial de las cajas de munición que dejan los zombis.
 pub const AMMO_BOX: u8 = 254;
+/// Cartuchera que deja cada caído: un cargador para cada arma de quien la coge.
+pub const AMMO_POUCH: u8 = 253;
 
 pub fn mounted_gun(n: u8) -> u8 {
     nation_gun(if n == nation::ZOMBIE { nation::DE } else { n }, GunKind::Mounted)
@@ -227,7 +229,10 @@ pub const MOUNT_RANGE: f32 = 1.4;
 pub const MELEE_RANGE: f32 = 2.3;
 pub const MELEE_DAMAGE: f32 = 135.0;
 /// Giro máximo de una ametralladora montada a cada lado (radianes)
-pub const MOUNT_ARC: f32 = 1.05;
+pub const MOUNT_ARC: f32 = std::f32::consts::FRAC_PI_2;
+/// Lo que se tarda en levantarla en vilo y lo que se anda con ella a cuestas (m/s)
+pub const LIFT_TIME: f32 = 1.2;
+pub const CARRY_SPEED: f32 = 1.4;
 
 pub const CLAWS: u8 = 23;
 
@@ -508,6 +513,8 @@ pub struct PState {
     pub melee_t: f32,
     /// Ametralladora montada que se está usando (255 = ninguna)
     pub mounted: u8,
+    /// Ametralladora que se lleva a cuestas (255 = ninguna)
+    pub carrying: u8,
     /// Calor del cañón de la ametralladora montada (1 = recalentada)
     pub heat: f32,
     pub overheated: bool,
@@ -581,6 +588,7 @@ impl PState {
             smokes: if nat == nation::ZOMBIE { 0 } else { 1 },
             melee_t: 0.0,
             mounted: NO_TURRET,
+            carrying: NO_TURRET,
             heat: 0.0,
             overheated: false,
             ads: 0.0,
@@ -591,13 +599,16 @@ impl PState {
         }
     }
     pub fn gun_id(&self) -> u8 {
-        if self.mounted != NO_TURRET {
+        if self.mounted != NO_TURRET || self.is_carrying() {
             return mounted_gun(self.nation);
         }
         self.guns[(self.slot as usize).min(2)]
     }
     pub fn is_mounted(&self) -> bool {
         self.mounted != NO_TURRET
+    }
+    pub fn is_carrying(&self) -> bool {
+        self.carrying != NO_TURRET
     }
     pub fn max_stamina(&self) -> f32 {
         if self.perk == perk::LUNGS {
@@ -649,6 +660,9 @@ impl PState {
         (self.reload_t > 0.0).then(|| 1.0 - self.reload_t / self.reload_total)
     }
     pub fn lowered(&self) -> f32 {
+        if self.is_carrying() {
+            return 0.25 + 0.75 * (self.switch_t / LIFT_TIME).min(1.0);
+        }
         let mut l = 0.0f32;
         if self.switch_t > 0.0 {
             l = l.max((self.switch_t / 0.5 * PI).sin().abs());
@@ -679,6 +693,8 @@ pub struct Outcome {
     pub melee: Option<(V3, V3)>,
     /// Ha cogido (Some(true)) o soltado (Some(false)) una ametralladora
     pub mount: Option<bool>,
+    /// Ha dejado fija la ametralladora que llevaba: (cuál, dónde)
+    pub place: Option<(u8, Turret)>,
     pub reload: bool,
     pub ping: bool,
     pub dry: bool,
@@ -705,7 +721,14 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
 
     // Ametralladora montada: coger y soltar
     if cmd.has(btn::MOUNT) && !p.busy {
-        if p.is_mounted() {
+        if p.is_carrying() {
+            if let Some(t) = world.turret_spot(p.pos, p.yaw).filter(|_| p.switch_t <= 0.0 && p.grounded) {
+                out.place = Some((p.carrying, t));
+                out.mount = Some(false);
+                p.carrying = NO_TURRET;
+                p.switch_t = 0.5;
+            }
+        } else if p.is_mounted() {
             let t = world.turrets.get(p.mounted as usize).copied();
             p.mounted = NO_TURRET;
             if let Some(t) = t {
@@ -713,7 +736,7 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
             }
             p.switch_t = 0.3;
             out.mount = Some(false);
-        } else if let Some(k) = world.turrets.iter().position(|t| t.stand.dist_flat(p.pos) < MOUNT_RANGE && (t.stand.y - p.pos.y).abs() < 0.8) {
+        } else if let Some(k) = world.turrets.iter().position(|t| !t.carried && t.stand.dist_flat(p.pos) < MOUNT_RANGE && (t.stand.y - p.pos.y).abs() < 0.8) {
             p.mounted = k as u8;
             p.reload_t = 0.0;
             p.crouching = false;
@@ -721,6 +744,13 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
             p.switch_t = 0.35;
             out.mount = Some(true);
         }
+    }
+    // Levantarla para llevársela a otro sitio
+    if cmd.has(btn::RELOAD) && p.is_mounted() && !p.busy {
+        p.carrying = std::mem::replace(&mut p.mounted, NO_TURRET);
+        p.switch_t = LIFT_TIME;
+        p.ads = 0.0;
+        out.mount = Some(false);
     }
     if let Some(t) = world.turrets.get(p.mounted as usize).copied() {
         // Quieto detrás del arma, con el giro limitado
@@ -742,7 +772,7 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
                 p.heat = 1.0;
                 p.overheated = true;
             }
-            let spread = lerp(def.spread_hip, def.spread_ads, p.ads) + p.heat * 0.01;
+            let spread = lerp(def.spread_hip, def.spread_ads, p.ads) + p.heat * 0.004;
             let f = p.forward();
             let r = p.right();
             let up = r.cross(f).norm();
@@ -760,8 +790,13 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
         return out;
     }
 
-    let fwd_in = if p.busy { 0.0 } else { cmd.fwd_f() };
-    let strafe_in = if p.busy { 0.0 } else { cmd.strafe_f() };
+    // Con la ametralladora a cuestas solo se anda, de pie y despacio
+    let carrying = p.is_carrying();
+    let only_walk = Cmd { buttons: cmd.buttons & !(btn::SPRINT | btn::ADS | btn::CROUCH | btn::PRONE | btn::JUMP), ..*cmd };
+    let cmd = if carrying { &only_walk } else { cmd };
+    let still = p.busy || carrying && p.switch_t > 0.0;
+    let fwd_in = if still { 0.0 } else { cmd.fwd_f() };
+    let strafe_in = if still { 0.0 } else { cmd.strafe_f() };
 
     // Agacharse
     let can_stand = world.body_free(p.pos, PLAYER_R, STAND_H);
@@ -788,7 +823,7 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
         && p.reload_t <= 0.0
         && !cmd.has(btn::ADS)
         && !cmd.has(btn::FIRE);
-    if p.sprinting {
+    if p.sprinting || carrying && fwd_in.abs() + strafe_in.abs() > 0.1 {
         p.stamina = (p.stamina - dt).max(0.0);
     } else {
         p.stamina = (p.stamina + dt * 0.6).min(p.max_stamina());
@@ -807,7 +842,9 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
     if wish.len() > 1.0 {
         wish = wish.norm();
     }
-    let speed = if p.sprinting {
+    let speed = if carrying {
+        CARRY_SPEED
+    } else if p.sprinting {
         6.8
     } else if p.crouch > 1.0 {
         1.0
@@ -853,6 +890,9 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
     p.moving = (hs / 4.4).min(1.0);
     if p.grounded {
         p.bob += hs * dt * 1.8;
+    }
+    if carrying {
+        return out;
     }
 
     // Cambio de arma
