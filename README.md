@@ -379,6 +379,9 @@ acierta 8 de 8 disparos con compensación, frente a 2 de 8 sin ella.
 El himno del menú es una composición original (`tools/musica.py`). Está grabado con el banco de
 sonidos FluidR3 GM, © 2000-2002, 2008 Frank Wen, de licencia MIT.
 
+La intro, que se salta con Intro, es una percusión original tocada con los tiros y las explosiones del
+juego (`tools/intro.py`); las imágenes las dibuja el propio juego al compás (`src/intro.rs`).
+
 ## Licencia
 
 **Gratis para todo lo que no sea ganar dinero**: jugar, copiarlo, compartirlo, estudiarlo y cambiarlo, con la

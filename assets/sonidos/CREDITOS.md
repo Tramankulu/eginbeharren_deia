@@ -31,4 +31,5 @@ del arma más parecida en cartucho y mecanismo, con el tono ajustado:
 | Webley, Nagant | S&W 642 (.38) |
 
 Siguen sintetizados (`src/sfx.rs`): cohetes, explosiones, el «ping» del Garand, silbidos
-de bala, latido, avisos y ambiente. El himno lo compone `tools/musica.py`.
+de bala, latido, avisos y ambiente. El himno lo compone `tools/musica.py`,
+y la percusión de la intro, `tools/intro.py`, con esas mismas grabaciones y golpes sintetizados.

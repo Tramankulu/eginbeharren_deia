@@ -414,3 +414,4 @@ Mapa y modo | Mapa eta modua | Map and mode | Carte et mode | Karte und Modus | 
 Tu ejército | Zure armada | Your army | Ton armée | Deine Armee | Твоя армия | El teu exèrcit | O teu exército | El teu exèrcit | Da arme
 Jugar | Jokatu | Play | Jouer | Spielen | Играть | Juga | Xogar | Juga | C'hoari
 Munición | Munizioa | Ammo | Munitions | Munition | Патроны | Munició | Munición | Munició | Munision
+Intro: saltar | Sartu: saltatu | Enter: skip | Entrée : passer | Enter: überspringen | Enter: пропустить | Retorn: omet | Intro: saltar | Retorn: ometre | Enankañ: lammat dreist

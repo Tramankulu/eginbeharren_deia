@@ -58,7 +58,9 @@ if __name__ == "__main__":
     env = dict(os.environ, DISPLAY=PANTALLA, XDG_CONFIG_HOME=tempfile.mkdtemp())
     p = subprocess.Popen([os.path.join(RAIZ, "target/release/eginbeharraren-deia")], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        time.sleep(14)
+        time.sleep(8)
+        tecla("Return")   # salta la intro
+        time.sleep(6)
         for paso in sys.argv[2:]:
             nombre, a, b = paso.split(",")
             if a == "k":

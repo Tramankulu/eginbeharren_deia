@@ -547,6 +547,11 @@ fn rafaga(nat: u8, dist: f32, angle: f32, extra: f32, secs: f32) -> (u32, u32) {
     let mut c = NetClient::connect(addr, "Sirviente").unwrap();
     c.ready = true;
     for _ in 0..12 * TICK_HZ {
+        // Los bots, quietos: si no, una granada suya puede matar al jugador antes de empezar
+        for p in s.slots.iter_mut().flatten().filter(|p| p.is_bot()) {
+            p.ps.busy = true;
+            p.ps.switch_t = 1.0;
+        }
         c.update(&FrameInput::default(), DT, &world);
         s.update();
     }

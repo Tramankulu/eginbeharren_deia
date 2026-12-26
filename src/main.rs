@@ -7,6 +7,7 @@
 mod arte;
 mod render;
 mod ajustes;
+mod intro;
 mod teclas;
 
 use deia::client::{resolve, FrameInput, LanScanner, LocalFx, NetClient, Status};
@@ -192,6 +193,7 @@ struct Sounds {
     /// Bucles de fondo: ambiente de batalla (en partida) y música (en los menús)
     ambience: Option<Sound>,
     music: Option<Sound>,
+    intro: Option<Sound>,
     /// Qué bucle suena: 0 ninguno, 1 música, 2 ambiente
     bg: u8,
     bg_volume: f32,
@@ -251,6 +253,7 @@ impl Sounds {
             ambience: snd(sfx::ambience()).await,
             // Himno original, compuesto y grabado por `tools/musica.py`
             music: load_sound_from_bytes(include_bytes!("../assets/sonidos/himno.ogg")).await.ok(),
+            intro: load_sound_from_bytes(include_bytes!("../assets/sonidos/intro.ogg")).await.ok(),
             bg: 0,
             bg_volume: -1.0,
             ping: snd(sfx::ping()).await,
@@ -819,6 +822,47 @@ fn muzzle_flash(g: &mut Geo, p: V3, right: V3, up: V3, size: f32, t: f32) {
             let d = right * a.cos() + up * a.sin();
             let s = d.cross(n).norm() * (size * k * 0.22);
             g.quad_n([p - s, p + s, p + d * l, p + d * l], n, col);
+        }
+    }
+}
+
+/// Humo, chispas y tierra: un paso de `dt` segundos.
+fn step_fx(fx: &mut Vec<Fx>, dt: f32) {
+    for f in fx.iter_mut() {
+        f.vel.y -= f.gravity * dt;
+        f.pos += f.vel * dt;
+        if f.pos.y < 0.02 {
+            f.pos.y = 0.02;
+            f.vel *= 0.3;
+        }
+        f.size += f.grow * dt;
+        f.ttl -= dt;
+    }
+    fx.retain(|f| f.ttl > 0.0);
+}
+
+fn draw_fx(fx: &[Fx], pg: &mut Geo, right: V3, up: V3) {
+    for f in fx {
+        let a = f.alpha * (f.ttl / f.max).clamp(0.0, 1.0);
+        let glow = f.color[0] > 0.9 && f.color[2] < 0.4;
+        if glow {
+            // Llamarada de borde irregular y corazón claro
+            let n = right.cross(up);
+            pg.set(geo::m::GLOW);
+            for (k, col) in [(1.0f32, [f.color[0], f.color[1], f.color[2], a]), (0.55, [1.0, 0.93, 0.62, a])] {
+                let edge = |i: usize| {
+                    let i = i % 11;
+                    let r = f.size * k * (0.62 + 0.38 * deia::math::hash3(v3(i as f32, f.max * 977.0, f.vel.x)));
+                    let w = i as f32 / 11.0 * std::f32::consts::TAU;
+                    f.pos + right * (w.cos() * r) + up * (w.sin() * r)
+                };
+                for i in 0..11 {
+                    pg.quad_n([f.pos, edge(i), edge(i + 1), edge(i + 1)], n, col);
+                }
+            }
+        } else {
+            pg.set(geo::m::SOFT);
+            pg.billboard(f.pos, right, up, f.size * 0.7, [f.color[0], f.color[1], f.color[2], a], 0.0);
         }
     }
 }
@@ -2772,17 +2816,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             k.t += dt;
         }
         self.corpses.retain(|k| k.t < 12.0);
-        for f in self.fx.iter_mut() {
-            f.vel.y -= f.gravity * dt;
-            f.pos += f.vel * dt;
-            if f.pos.y < 0.02 {
-                f.pos.y = 0.02;
-                f.vel *= 0.3;
-            }
-            f.size += f.grow * dt;
-            f.ttl -= dt;
-        }
-        self.fx.retain(|f| f.ttl > 0.0);
+        step_fx(&mut self.fx, dt);
         self.shot_age += dt;
         for k in self.casings.iter_mut() {
             k.t += dt;
@@ -3245,12 +3279,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
 
         // Humo, polvo, fogonazos y sombras de contacto
-        for f in &self.fx {
-            let a = f.alpha * (f.ttl / f.max).clamp(0.0, 1.0);
-            let glow = f.color[0] > 0.9 && f.color[2] < 0.4;
-            pg.set(if glow { geo::m::GLOW } else { geo::m::SOFT });
-            pg.billboard(f.pos, right, up, f.size * 0.7, [f.color[0], f.color[1], f.color[2], a], 0.0);
-        }
+        draw_fx(&self.fx, &mut pg, right, up);
         self.r.transparent(&pg, cam.eye);
         self.r.end();
         for (a, b, t) in &self.tracers {
@@ -4988,6 +5017,14 @@ async fn main() {
     let mut app = App::new(settings, sounds);
     if demo.is_some() {
         println!("escenario preparado en {:.2} s", get_time() - t0);
+    }
+    // DEIA_INTRO=archivo.mp4 la graba (hace falta ffmpeg)
+    if let Ok(f) = std::env::var("DEIA_INTRO") {
+        app.intro(Some(f)).await;
+        return;
+    }
+    if demo.is_none() {
+        app.intro(None).await;
     }
     // El soldado del equipamiento de cerca: DEIA_MUNECO="Thompson,Kar98k,0" (armas o, con un número, el saludo de esa nación)
     if let (Some(d), Ok(what)) = (demo.as_ref(), std::env::var("DEIA_MUNECO")) {
