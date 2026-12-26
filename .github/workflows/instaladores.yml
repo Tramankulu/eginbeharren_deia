@@ -20,7 +20,7 @@ jobs:
     # Ubuntu 22.04: el paquete funciona también en 24.04 y posteriores
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - name: Dependencias del sistema
         # El espejo de Azure a veces no responde: se usa el oficial y se reintenta
@@ -37,7 +37,7 @@ jobs:
         run: cargo build --release
       - name: Paquete .deb
         run: bash packaging/linux/make-packages.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: linux
           path: dist/*.deb
@@ -45,7 +45,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - name: Compilar
         run: cargo build --release
@@ -63,7 +63,7 @@ jobs:
           Copy-Item assets\fonts\*.txt portable\licencias\
           Copy-Item LICENSE portable\licencias\LICENSE.txt
           Compress-Archive -Path portable\* -DestinationPath "dist\EginbeharrarenDeia-$version-Windows-portable.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: windows
           path: |
@@ -74,15 +74,15 @@ jobs:
     needs: [linux, windows]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Versión
         id: v
         run: echo "tag=v$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           path: artefactos
       # Publica en la release de la versión de Cargo.toml (la crea si no existe)
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.v.outputs.tag }}
           name: Eginbeharraren deia ${{ steps.v.outputs.tag }}

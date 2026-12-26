@@ -83,6 +83,8 @@ pub struct NetClient {
     last_recv: Instant,
     seq: u32,
     pending: VecDeque<Cmd>,
+    /// La partida propia está parada: no se mueve nada, solo se sigue en contacto
+    pub paused: bool,
     pub pred: Option<PState>,
     pred_err: V3,
     pub view_yaw: f32,
@@ -148,6 +150,7 @@ impl NetClient {
             last_recv: now,
             seq: 0,
             pending: VecDeque::new(),
+            paused: false,
             pred: None,
             pred_err: V3::ZERO,
             view_yaw: 0.0,
@@ -460,6 +463,10 @@ impl NetClient {
             self.slot = (self.slot as i8 + inp.next_slot).rem_euclid(3) as u8;
         }
 
+        if self.paused {
+            self.send_cmds();
+            return;
+        }
         self.clock += dt as f64 * TICK_HZ as f64;
         self.acc += dt;
         let mut n = 0;

@@ -26,7 +26,7 @@ impl World {
         for (k, &kind) in kinds.iter().enumerate() {
             let (a, b) = (k as f32 / n, (k + 1) as f32 / n);
             let r = if along_x { [lerp(r[0], r[1], a), lerp(r[0], r[1], b), r[2], r[3]] } else { [r[0], r[1], lerp(r[2], r[3], a), lerp(r[2], r[3], b)] };
-            let floors = 3 + (hash3(v3(r[1], 7.0, r[3])) * 2.99) as u8;
+            let floors = 4 + (hash3(v3(r[1], 7.0, r[3])) * 1.99) as u8;
             self.house_styled(r, floors, kind, doors, 1 | (along_x as u64) << 1);
         }
     }

@@ -25,7 +25,7 @@ jobs:
       DEIA_PAPEL: ${{ matrix.papel }}
       DEIA_INVITADOS: 2
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - name: Dependencias del sistema
         if: runner.os == 'Linux'

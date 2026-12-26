@@ -1199,7 +1199,8 @@ fn blocks(g: &mut Geo, w: &World) {
 /// Tono del revoco: cada casa el suyo.
 fn house_tint(h: &House) -> Col {
     if h.basque() {
-        let t = [[1.0, 0.86, 0.62], [0.98, 0.76, 0.64], [1.0, 0.97, 0.88], [0.80, 0.88, 0.76], [0.90, 0.64, 0.52], [0.80, 0.87, 0.94], [1.0, 0.92, 0.76]][(h.seed % 7) as usize];
+        // Ocre, salmón, hueso, verde salvia, almagre, azul gris y vainilla
+        let t = [[1.0, 0.82, 0.50], [1.0, 0.72, 0.58], [1.04, 1.0, 0.90], [0.76, 0.88, 0.70], [0.88, 0.54, 0.42], [0.76, 0.86, 0.96], [1.02, 0.90, 0.68]][(h.seed % 7) as usize];
         return [t[0], t[1], t[2], 1.0];
     }
     // Crema, ocre, rosa viejo, gris verdoso, azulado, blanco y melocotón
@@ -1244,7 +1245,9 @@ fn house(g: &mut Geo, w: &World, h: &House, rng: &mut Rng) {
         let solid_at = |q: f32, y: f32| h.kind != Kind::Ruin || w.blocks.iter().any(|b| !b.hidden && b.b.contains(h.at(side, q, y, -0.2)));
         // Esquinas de sillares alternos (el ladrillo de Barañáin no lleva)
         g.set(m::ASHLAR);
-        let mut y = if lake { eaves } else { 0.0 };
+        let old_town = w.map_id == PAMPLONA && h.basque() && h.kind != Kind::Ruin;
+        // En el casco viejo solo llevan sillares las casas de piedra
+        let mut y = if lake || old_town && h.mat != Mat::Ashlar { eaves } else { 0.0 };
         let mut long = false;
         while y < eaves - 0.3 {
             let l = if long { 0.62 } else { 0.4 };
@@ -1268,6 +1271,9 @@ fn house(g: &mut Geo, w: &World, h: &House, rng: &mut Rng) {
                 g.cylinder(h.at(side, q, 0.1, 0.1), h.at(side, q, eaves, 0.1), 0.055, 0.055, 6, [0.30, 0.30, 0.33, 1.0], false);
             }
         }
+        if old_town {
+            old_town_front(g, h, side, a0, rng);
+        }
         for f in 0..h.floors {
             // El porche solo tiene huecos abajo por detrás; sus portales los pone el mapa
             if h.kind == Kind::Porch && f == 0 && n.dot(h.doors[0].normal()) > -0.5 {
@@ -1289,6 +1295,10 @@ fn house(g: &mut Geo, w: &World, h: &House, rng: &mut Rng) {
                 }
                 let mid = (y0 + y1) * 0.5;
                 let hh = (y1 - y0) * 0.5;
+                if old_town && f > 0 && !real {
+                    // Lo pone `old_town_front`
+                    continue;
+                }
                 // Marco de sillares, dintel y alféizar
                 g.set(m::ASHLAR);
                 for s in [-1.0f32, 1.0] {
@@ -1323,7 +1333,7 @@ fn house(g: &mut Geo, w: &World, h: &House, rng: &mut Rng) {
                 if h.basque() && !real && f > 0 && rng.chance(0.8) {
                     iron_balcony(g, h, side, q, y, rng);
                 }
-                if h.kind == Kind::Ruin || w.map_id == STATION || rng.chance(0.12) {
+                if h.kind == Kind::Ruin || old_town || w.map_id == STATION || rng.chance(0.12) {
                     continue;
                 }
                 for s in [-1.0f32, 1.0] {
@@ -1356,6 +1366,127 @@ fn house(g: &mut Geo, w: &World, h: &House, rng: &mut Rng) {
                 }
             }
         }
+    }
+}
+
+/// Pisos altos de una casa del casco viejo de Pamplona: balconeras hasta el suelo con sus
+/// hojas de madera, balcones de hierro sueltos o corridos, algún mirador blanco y alero de canes.
+fn old_town_front(g: &mut Geo, h: &House, side: Side, a0: f32, rng: &mut Rng) {
+    let n = side.normal();
+    let r = side_of(n);
+    let ax = [r, V3::UP, n];
+    let (lo, hi) = if side.along_x() { (h.x0, h.x1) } else { (h.z0, h.z1) };
+    let (mid, half) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
+    let iron = [0.15, 0.17, 0.19, 1.0];
+    // Verde botella, granate, nogal, gris claro y verde azulado
+    let wood = [[0.16, 0.30, 0.22], [0.42, 0.15, 0.14], [0.40, 0.26, 0.16], [0.80, 0.79, 0.74], [0.20, 0.36, 0.38]][(h.seed / 7 % 5) as usize];
+    let wood = [wood[0], wood[1], wood[2], 1.0];
+    let bays = h.bays(side);
+    let long = h.seed / 35 % 3 != 0;
+    // El mirador va en una sola columna de huecos, de arriba abajo
+    let glazed = (h.seed / 11 % 2 == 0 && bays.len() > 1).then_some((h.seed / 23) as usize % bays.len());
+    let first = if h.kind == Kind::Stairs { 2 } else { 1 };
+    for f in first..h.floors {
+        let y = f as f32 * FLOOR_H;
+        let (y0, y1) = (y + 0.22, y + WIN_Y1 + 0.12);
+        let top = f + 1 == h.floors;
+        for (k, &(q, _)) in bays.iter().enumerate() {
+            let q = a0 + q;
+            let (hw, c, hh) = (WIN_W * 0.46, (y0 + y1) * 0.5, (y1 - y0) * 0.5);
+            if glazed == Some(k) && !top {
+                bay_window(g, h, side, q, y);
+                continue;
+            }
+            g.set(m::ASHLAR);
+            for s in [-1.0f32, 1.0] {
+                g.obox(h.at(side, q + s * (hw + 0.08), c, 0.02), ax, [0.09, hh, 0.035], TRIM);
+            }
+            g.obox(h.at(side, q, y1 + 0.10, 0.03), ax, [hw + 0.17, 0.11, 0.05], TRIM);
+            g.set(m::CARD).card(h.at(side, q, c, 0.012), r * hw, V3::UP * hh, n, WINDOW[0], WHITE);
+            // Hojas de madera plegadas a los lados; alguna, medio cerrada
+            for s in [-1.0f32, 1.0] {
+                let shut = rng.chance(0.18);
+                let at = if shut { q + s * hw * 0.5 } else { q + s * (hw + 0.36) };
+                let w = if shut { hw * 0.48 } else { 0.20 };
+                g.set(m::GUNWOOD).obox(h.at(side, at, c, 0.045), ax, [w, hh - 0.03, 0.022], wood);
+                for j in 0..3 {
+                    g.obox(h.at(side, at, c + (j as f32 - 1.0) * hh * 0.62, 0.072), ax, [w * 0.72, hh * 0.24, 0.008], shade(wood, 1.22));
+                }
+            }
+            if !long || top {
+                railing(g, h, side, q, 0.88, y, iron, rng);
+            }
+        }
+        if long && !top {
+            // Balcón corrido, cortado por el mirador
+            let cut = glazed.map(|k| a0 + bays[k].0);
+            let spans = match cut {
+                Some(q) => vec![(lo + 0.25, q - 0.95), (q + 0.95, hi - 0.25)],
+                None => vec![(lo + 0.25, hi - 0.25)],
+            };
+            for (a, b) in spans.into_iter().filter(|s| s.1 - s.0 > 1.2) {
+                railing(g, h, side, (a + b) * 0.5, (b - a) * 0.5, y, iron, rng);
+            }
+        }
+    }
+    // Alero volado sobre canes de madera
+    let eaves = h.eaves();
+    g.set(m::GUNWOOD).obox(h.at(side, mid, eaves - 0.05, 0.34), ax, [half + 0.05, 0.05, 0.36], [0.42, 0.29, 0.19, 1.0]);
+    let count = (half * 2.0 / 0.7) as i32;
+    for k in 0..=count {
+        let q = lerp(lo + 0.15, hi - 0.15, k as f32 / count.max(1) as f32);
+        g.obox(h.at(side, q, eaves - 0.18, 0.30), ax, [0.055, 0.08, 0.28], [0.36, 0.24, 0.15, 1.0]);
+    }
+}
+
+/// Balcón de hierro de `half` metros a cada lado de `q`, con repisa de piedra; en fiestas, alguno
+/// con la colgadura roja.
+fn railing(g: &mut Geo, h: &House, side: Side, q: f32, half: f32, y: f32, iron: Col, rng: &mut Rng) {
+    let n = side.normal();
+    let ax = [side_of(n), V3::UP, n];
+    g.set(m::ASHLAR).obox(h.at(side, q, y + 0.12, 0.30), ax, [half + 0.04, 0.07, 0.32], TRIM);
+    g.set(m::METAL);
+    let id = g.id;
+    g.auto = false;
+    let bars = (half * 2.0 / 0.19) as i32;
+    for k in 0..=bars {
+        g.id = id;
+        g.quad(h.at(side, q - half + 0.02 + k as f32 * (half * 2.0 - 0.04) / bars as f32, y + 0.66, 0.58), ax[0] * 0.013, V3::UP * 0.46, n, iron);
+    }
+    g.auto = true;
+    for (v, t) in [(1.13f32, 0.03f32), (0.28, 0.018)] {
+        g.obox(h.at(side, q, y + v, 0.58), ax, [half, t, 0.025], iron);
+    }
+    for s in [-1.0f32, 1.0] {
+        g.obox(h.at(side, q + s * (half - 0.02), y + 1.13, 0.30), ax, [0.022, 0.03, 0.29], iron);
+        g.obox(h.at(side, q + s * (half - 0.02), y + 0.66, 0.30), ax, [0.012, 0.46, 0.012], iron);
+    }
+    if rng.chance(0.16) {
+        g.set(m::CLOTH).obox(h.at(side, q, y + 0.62, 0.62), ax, [0.62, 0.50, 0.015], [0.76, 0.13, 0.14, 1.0]);
+        g.obox(h.at(side, q, y + 0.20, 0.625), ax, [0.62, 0.05, 0.016], [0.88, 0.70, 0.30, 1.0]);
+    }
+}
+
+/// Mirador: caja blanca acristalada que sobresale de la fachada.
+fn bay_window(g: &mut Geo, h: &House, side: Side, q: f32, y: f32) {
+    let n = side.normal();
+    let r = side_of(n);
+    let ax = [r, V3::UP, n];
+    let white = [0.95, 0.94, 0.89, 1.0];
+    let (hw, out) = (0.86, 0.62);
+    g.set(m::PLASTER).obox(h.at(side, q, y + 0.42, out * 0.5), ax, [hw, 0.36, out * 0.5], white);
+    g.obox(h.at(side, q, y + 3.04, out * 0.5), ax, [hw + 0.05, 0.20, out * 0.5 + 0.05], white);
+    g.set(m::CARD);
+    for k in 0..3 {
+        let c = q + (k as f32 - 1.0) * hw * 0.66;
+        g.card(h.at(side, c, y + 1.81, out), r * (hw * 0.32), V3::UP * 1.03, n, WINDOW[0], WHITE);
+    }
+    for s in [-1.0f32, 1.0] {
+        g.card(h.at(side, q + s * hw, y + 1.81, out * 0.5), n * (out * 0.5), V3::UP * 1.03, r * s, WINDOW[0], WHITE);
+    }
+    g.set(m::PLAIN);
+    for k in 0..4 {
+        g.obox(h.at(side, q + (k as f32 / 1.5 - 1.0) * (hw - 0.04), y + 1.81, out), ax, [0.045, 1.05, 0.03], white);
     }
 }
 

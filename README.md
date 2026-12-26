@@ -180,7 +180,9 @@ En Windows hay un acceso «Servidor dedicado de Eginbeharraren deia» en el men�
 Con bots, la partida espera a que quien la crea elija sus armas.
 Empieza cuando hay al menos dos jugadores (uno por equipo en los modos por equipos),
 o en cuanto entras si hay bots; mientras tanto se juega en calentamiento. Al acabar, marcador
-final y siguiente modo de la rotación. Caben hasta 20 jugadores.
+final y se salta al azar a otro de los mapas y modos marcados al crearla (en el servidor dedicado,
+al siguiente de la rotación). Quien la aloja, y nadie más, puede cambiar de mapa y modo en plena partida:
+**Esc › Mapa y modo**. Jugando solo, los menús paran la partida. Caben hasta 20 jugadores.
 
 ### Bots
 

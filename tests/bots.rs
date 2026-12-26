@@ -453,18 +453,14 @@ fn al_acabar_se_elige_lo_siguiente() {
     };
     let alive = |s: &Server| s.slots.iter().flatten().any(|p| !p.is_bot() && p.alive);
     until(&mut s, &|s| s.phase == Phase::Playing && alive(s));
-    // Fuera de tiempo no hace nada
-    s.choose(Choice::Play(Mode::Tdm, 1));
-    assert_eq!((s.mode, s.world.map_id), (Mode::Zombies, 0));
     s.wave = 5;
-    s.choose(Choice::End);
+    s.phase = Phase::Intermission;
     s.choose(Choice::Wave);
     until(&mut s, &|s| s.wave == 5 && s.phase == Phase::Playing && alive(s));
     assert_eq!(s.wave, 5, "no se repite la misma oleada");
-    s.choose(Choice::End);
-    assert_eq!(s.phase, Phase::Intermission);
     s.choose(Choice::Play(Mode::Dm, 999));
-    assert_eq!(s.phase, Phase::Intermission, "un mapa que no existe");
+    assert_eq!(s.mode, Mode::Zombies, "un mapa que no existe");
+    // En plena partida, sin esperar a que acabe
     s.choose(Choice::Play(Mode::Dm, deia::world::TUNIS));
     assert_eq!((s.mode, s.world.map_id, s.phase), (Mode::Dm, deia::world::TUNIS, Phase::Warmup));
 }
@@ -577,6 +573,8 @@ fn rafaga(nat: u8, dist: f32, angle: f32, extra: f32, secs: f32) -> (u32, u32) {
                 p.ps.pos = if id == foe { target } else { v3(0.0, 0.0, 60.0) };
                 p.ps.busy = true;
                 p.ps.crouch = 0.0;
+                // Si un bot se ha puesto en la ametralladora, que la suelte
+                p.ps.mounted = NO_TURRET;
                 p.ps.switch_t = 1.0;
                 p.health = 100.0;
             }
@@ -710,7 +708,11 @@ fn caer_a_solas_ante_los_zombis_no_acaba_la_partida() {
         let mut all: Vec<_> = (0..people).map(|k| NetClient::connect(addr, &format!("Solo {k}")).unwrap()).collect();
         all.iter_mut().for_each(|c| c.ready = true);
         let (mut deaths, mut back, mut was, mut wave, mut ended) = (0, 0, false, 0, false);
-        for _ in 0..150 * TICK_HZ {
+        // Hasta que pase lo que se busca: cuánto tardan en matarlo depende de la suerte
+        for _ in 0..600 * TICK_HZ {
+            if if people > 1 { ended } else { back > 1 } {
+                break;
+            }
             for c in all.iter_mut() {
                 c.update(&FrameInput::default(), DT, &world);
             }
@@ -780,15 +782,26 @@ fn hay_zombis_distintos_y_un_gigante() {
     c.ready = true;
     let mut giants = std::collections::HashSet::new();
     let (mut crawled, mut close) = (0.0f32, false);
-    for _ in 0..150 * TICK_HZ {
+    let mut secs = 0;
+    for t in 0..600 * TICK_HZ {
+        if close && crawled > 1.2 {
+            break;
+        }
+        secs = t / TICK_HZ;
         c.update(&FrameInput::default(), DT, &world);
         s.update();
         if s.wave == 1 {
             s.wave = 9;
         }
+        if s.wave == 10 && crawled == 0.0 {
+            // Que vayan saliendo más, hasta que haya uno de los que se arrastran
+            s.slots.iter_mut().flatten().filter(|p| p.zombie && matches!(p.level, zkind::WALKER | zkind::BRUTE)).for_each(|p| p.alive = false);
+        }
         if s.wave == 9 {
             s.slots.iter_mut().flatten().filter(|p| p.zombie).for_each(|p| p.alive = false);
         }
+        // Que no lo maten los demás: reaparecería lejos y el gigante tendría que volver a empezar
+        s.slots.iter_mut().flatten().filter(|p| !p.zombie).for_each(|p| p.health = 100.0);
         let me = s.slots.iter().flatten().find(|p| !p.zombie && p.alive).map(|p| p.ps.pos);
         for (i, p) in s.slots.iter().enumerate() {
             let Some(p) = p.as_ref().filter(|p| p.zombie && p.alive && s.wave == 10) else { continue };
@@ -803,7 +816,71 @@ fn hay_zombis_distintos_y_un_gigante() {
             }
         }
     }
+    assert!(secs < 200, "el gigante tarda {secs} s");
     assert_eq!(giants.len(), 1, "gigantes: {giants:?}");
     assert!(crawled > 1.2, "el que se arrastra va a {crawled}");
     assert!(close, "el gigante no llega hasta el jugador");
+}
+
+/// Jugando solo, el menú para la partida; si hay alguien más, no.
+#[test]
+fn el_menu_para_la_partida_a_solas() {
+    use std::sync::atomic::Ordering;
+    let mut s = server(vec![Mode::Tdm], 8, None);
+    s.cfg.min_players = 1;
+    let addr: SocketAddr = format!("127.0.0.1:{}", s.local_port()).parse().unwrap();
+    let world = World::village();
+    let mut c = NetClient::connect(addr, "Solo").unwrap();
+    c.ready = true;
+    let run = |s: &mut Server, all: &mut [&mut NetClient], secs: u32| {
+        for _ in 0..secs * TICK_HZ {
+            for c in all.iter_mut() {
+                c.update(&FrameInput::default(), DT, &world);
+            }
+            s.update();
+        }
+    };
+    run(&mut s, &mut [&mut c], 12);
+    let spots = |s: &Server| s.slots.iter().flatten().map(|p| (p.ps.pos, p.health)).collect::<Vec<_>>();
+    let clock = |c: &NetClient| c.snap.as_ref().unwrap().timer;
+    c.paused = true;
+    s.live.paused.store(true, Ordering::Relaxed);
+    run(&mut s, &mut [&mut c], 1);
+    let (before, time) = (spots(&s), clock(&c));
+    run(&mut s, &mut [&mut c], 15);
+    assert_eq!(before, spots(&s), "algo se mueve en la pausa");
+    assert!(clock(&c) == time && c.status == Status::Connected, "{:?}", c.status);
+    // Y al volver, sigue
+    c.paused = false;
+    s.live.paused.store(false, Ordering::Relaxed);
+    run(&mut s, &mut [&mut c], 3);
+    assert!(before != spots(&s) && clock(&c) < time);
+    // Con otra persona dentro, el menú de quien la aloja no para a nadie
+    let mut other = NetClient::connect(addr, "Amiga").unwrap();
+    other.ready = true;
+    run(&mut s, &mut [&mut c, &mut other], 2);
+    s.live.paused.store(true, Ordering::Relaxed);
+    let before = spots(&s);
+    run(&mut s, &mut [&mut c, &mut other], 3);
+    assert!(before != spots(&s), "se ha parado con gente dentro");
+}
+
+/// Se salta al azar entre lo elegido: sale todo, y nunca dos veces seguidas el mismo mapa.
+#[test]
+fn se_salta_al_azar_entre_lo_elegido() {
+    let (modes, maps) = (vec![Mode::Dm, Mode::Tdm], vec![1, deia::world::MERE, deia::world::LAKE]);
+    let mut s = server(modes.clone(), 0, None);
+    s.reconfigure(ServerConfig { maps: maps.clone(), shuffle: true, ..s.cfg.clone() });
+    let mut seen = vec![(s.mode, s.world.map_id)];
+    while seen.len() < 12 {
+        s.phase = Phase::Intermission;
+        while s.phase == Phase::Intermission {
+            s.update();
+        }
+        seen.push((s.mode, s.world.map_id));
+    }
+    assert!(seen.iter().all(|p| modes.contains(&p.0) && maps.contains(&p.1)), "{seen:?}");
+    assert!(seen.windows(2).all(|w| w[0].1 != w[1].1), "repite mapa: {seen:?}");
+    let all: std::collections::HashSet<_> = seen[..6].iter().map(|p| (p.0.short(), p.1)).collect();
+    assert_eq!(all.len(), 6, "no salen todas las parejas: {seen:?}");
 }

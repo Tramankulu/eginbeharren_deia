@@ -1126,6 +1126,8 @@ struct App {
     options_tab: u8,
     options: bool,
     /// Fotos de los mapas, de tres en tres
+    /// El anfitrión está eligiendo otro mapa o modo en plena partida
+    changing: bool,
     /// Mapas propios y cuándo se miró la carpeta
     own_maps: (f64, Vec<OwnMap>),
     map_photos: Texture2D,
@@ -1135,8 +1137,6 @@ struct App {
     /// Entrenamiento: ejército cuyas armas enseña el menú
     /// Ejército que se está viendo en el equipamiento
     kit_nation: u8,
-    /// Orden al azar de los mapas de la partida que se aloja
-    map_order: Vec<u32>,
     /// Lo que se está eligiendo para la siguiente partida, con la que se aloja acabada
     next: Option<(Mode, u8)>,
     /// Paso del equipamiento: 0 ejército, 1 arma principal, 2 secundaria
@@ -1273,7 +1273,6 @@ impl App {
             aim_on: false,
             sprint_on: false,
             kit_nation: nation::US,
-            map_order: (0..deia::world::MAPS.len() as u32).collect(),
             next: None,
             kit_step: 0,
             kit_act: 0,
@@ -1343,6 +1342,7 @@ impl App {
             spectate: 0,
             rng: Rng::new((get_time() * 1e6) as u64 ^ 0xF44),
             clock: 0.0,
+            changing: false,
             own_maps: (-9.0, Vec::new()),
             demo_step: 0,
             demo_view: 0,
@@ -1401,6 +1401,7 @@ impl App {
 
     fn reset_game_state(&mut self) {
         self.last_mouse = None;
+        self.changing = false;
         self.stance = 0;
         (self.aim_on, self.sprint_on, self.options) = (false, false, false);
         self.pause = false;
@@ -1477,6 +1478,11 @@ impl App {
         c.server.ip().is_loopback() && c.server.port() == h.port
     }
 
+    /// ¿Juego en mi partida sin nadie más? Entonces los menús la paran.
+    fn alone(&self) -> bool {
+        self.in_own_game() && self.host.as_ref().is_some_and(|h| h.live.humans.load(Ordering::Relaxed) == 1)
+    }
+
     fn training(&self) -> bool {
         self.host.as_ref().is_some_and(|h| h.training)
     }
@@ -1511,10 +1517,8 @@ impl App {
             bots: if self.settings.host_bots == 1 { 2 } else { self.settings.host_bots as usize },
             bot_skill: deia::server::bot_skill_of(self.settings.host_bot_skill),
             allied_nation: self.settings.host_nation,
-            maps: match self.settings.host_map as u32 {
-                m if deia::world::builtin(m) => vec![m],
-                _ => self.map_order.clone(),
-            },
+            maps: self.settings.host_maps.iter().map(|&m| m as u32).collect(),
+            shuffle: true,
             // Con bots se puede empezar a jugar solo
             min_players: if self.settings.host_bots > 0 { 1 } else { 2 },
             wait_humans: true,
@@ -1526,10 +1530,6 @@ impl App {
     /// Abre la partida sin entrar en ella: desde ese momento los amigos ya pueden
     /// jugar con el código, esté o no dentro quien la aloja.
     fn open_host(&mut self, training: Option<Mode>) -> bool {
-        for i in (1..self.map_order.len()).rev() {
-            let k = self.rng.index(i + 1);
-            self.map_order.swap(i, k);
-        }
         let mut cfg = self.host_config();
         if let Some(m) = training {
             cfg = ServerConfig { training: true, port: 0, modes: vec![m], bots: 7, bot_skill: deia::server::bot_skill_of(0), min_players: 1, maps: vec![(self.settings.host_map as u32).min(deia::world::MAPS.len() as u32 - 1)], ..cfg };
@@ -1699,7 +1699,13 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
 
     /// Lo último que se jugó, para el botón «Jugar ya».
     fn last_play(&self) -> String {
-        let map = if self.settings.host_scene.is_empty() { lang::tr(deia::world::MAPS.get(self.settings.host_map as usize).copied().unwrap_or("Todos, al azar")) } else { self.settings.host_scene.clone().into() };
+        let entreno = self.settings.last_play.starts_with("entreno");
+        let map = match self.settings.host_maps.as_slice() {
+            _ if !self.settings.host_scene.is_empty() => self.settings.host_scene.clone().into(),
+            _ if entreno => lang::tr(deia::world::MAPS[self.settings.host_map as usize % deia::world::MAPS.len()]),
+            [one] => lang::tr(deia::world::MAPS[*one as usize % deia::world::MAPS.len()]),
+            many => lang::tr(&format!("{} mapas, al azar", many.len())).to_string().into(),
+        };
         let modes = |m: &str| m.split(',').filter_map(Mode::parse).map(|m| lang::tr(m.name())).collect::<Vec<_>>().join(", ");
         match self.settings.last_play.split_once(':') {
             _ if self.host.is_some() => lang::tr("Tu partida abierta"),
@@ -1921,7 +1927,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         self.pick_host_map(Rect::new(x2, 262.0, col, 154.0), Rect::new(x, 428.0, w, 46.0), true);
 
         let line = |s: &str, y: f32, size: f32, c: Color| txt(s, x, y, fit(FontKind::Ui, s, size, w), c);
-        line("Modos (se juegan en rotación, en este orden):", 500.0, 20.0, CREAM);
+        line("Modos (al acabar se salta al azar entre los que marques):", 500.0, 20.0, CREAM);
         let mode_w = (w - 24.0) / 3.0;
         for (k, m) in Mode::ALL.iter().enumerate() {
             let on = self.settings.host_modes.iter().position(|s| s == m.short());
@@ -1930,9 +1936,6 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             round_rect(r, 6.0, Color::new(0.03, 0.07, 0.07, if over { 0.9 } else { 0.55 }));
             ajustes::tick(Rect::new(r.x + 3.0, r.y + 3.0, 24.0, 24.0), on.is_some());
             txt(m.name(), r.x + 36.0, r.y + 21.0, fit(FontKind::Ui, m.name(), 19.0, r.w - 64.0), CREAM);
-            if let Some(n) = on.filter(|_| self.settings.host_modes.len() > 1) {
-                txt_r(&(n + 1).to_string(), r.x + r.w - 10.0, r.y + 21.0, 18.0, GOLD);
-            }
             if over && is_mouse_button_pressed(MouseButton::Left) {
                 if on.is_none() {
                     self.settings.host_modes.push(m.short().to_string());
@@ -1979,15 +1982,14 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
     }
 
     /// Elegir mapa: la foto grande en `big` y todas en la tira `strip`; con `all`, también todos al azar. Devuelve el elegido.
-    /// Con `own`, al final van los mapas propios y un botón para añadir otro.
-    fn map_picker(&self, big: Option<Rect>, strip: Rect, all: bool, own: bool, cur: u8) -> u8 {
+    /// Tira de fotos con los mapas de `on` marcados; devuelve el que se pulsa. Con `all` hay una
+    /// para todos y, con `own`, al final van los propios y un botón para añadir otro.
+    fn map_picker(&self, big: Option<Rect>, strip: Rect, all: bool, own: bool, on: &[usize]) -> Option<usize> {
         let base = deia::world::MAPS.len() + all as usize;
         let mine: &[OwnMap] = if own { &self.own_maps.1 } else { &[] };
         let n = base + mine.len() + own as usize;
-        let cur = cur as usize;
-        let mut picked = cur;
         let mouse: Vec2 = mouse_position().into();
-        let mut shown = cur;
+        let (mut picked, mut over) = (None, None);
         let photo = |r: Rect, k: usize| {
             if k < base {
                 return self.map_photo(r, k);
@@ -2002,56 +2004,83 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         for k in 0..n {
             let r = Rect::new(strip.x + k as f32 * (w + 6.0), strip.y, w, strip.h);
             let hover = r.contains(mouse);
-            draw_rectangle(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0, if k == cur { GOLD } else { with_alpha(CREAM, if hover { 0.7 } else { 0.0 }) });
+            draw_rectangle(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0, if on.contains(&k) { GOLD } else { with_alpha(CREAM, if hover { 0.7 } else { 0.0 }) });
             photo(r, k);
             if hover {
-                shown = k;
+                over = Some(k);
                 if is_mouse_button_pressed(MouseButton::Left) {
-                    picked = k;
+                    picked = Some(k);
                 }
             }
         }
+        // Sin el ratón encima se enseña lo elegido; si son varios, todos
+        let several = on.len() > 1;
+        let shown = over.unwrap_or(if several { deia::world::MAPS.len() } else { on.first().copied().unwrap_or(0) });
         let big = big.unwrap_or(Rect::new(strip.x, strip.y + strip.h + 6.0, strip.w, 34.0));
         if big.h > 34.0 {
             photo(big, shown);
         }
         draw_rectangle(big.x, big.y + big.h - 34.0, big.w, 34.0, Color::new(0.04, 0.08, 0.08, 0.78));
-        let name = match deia::world::MAPS.get(shown) {
+        let count = format!("{} mapas, al azar", on.len());
+        let name: &str = match deia::world::MAPS.get(shown) {
             Some(m) => m,
+            None if over.is_none() && several && on.len() < deia::world::MAPS.len() => count.as_str(),
             None if shown > 254 => "El mismo mapa",
             None if shown < base => "Todos, al azar",
             None => mine.get(shown - base).map_or("Añadir un mapa tuyo (.glb de Blender)", |m| &m.name),
         };
         txt_c(name, big.x + big.w / 2.0, big.y + big.h - 10.0, fit(FontKind::Ui, name, 22.0, big.w - 20.0), CREAM);
-        picked as u8
+        picked
     }
 
-    /// Mapa para la partida que se crea: uno del juego, todos al azar o uno propio.
-    fn pick_host_map(&mut self, big: Rect, strip: Rect, all: bool) {
+    /// Mapas para la partida que se aloja (varios, y se salta al azar entre ellos) o, para
+    /// entrenar, uno. Los propios van solos: a quien está dentro no se le puede mandar otro.
+    fn pick_host_map(&mut self, big: Rect, strip: Rect, several: bool) {
         // Se mira la carpeta cada dos segundos: basta con dejar el archivo dentro
         if get_time() - self.own_maps.0 > 2.0 {
             self.own_maps = (get_time(), deia::model::own_maps());
         }
-        let base = deia::world::MAPS.len() + all as usize;
+        let maps = deia::world::MAPS.len();
+        let base = maps + several as usize;
         let mine = self.own_maps.1.iter().position(|m| m.name == self.settings.host_scene);
-        let cur = mine.map_or((self.settings.host_map as usize).min(base - 1), |k| base + k);
-        let k = self.map_picker(Some(big), strip, all, true, cur as u8) as usize;
-        if k == cur {
+        let all = self.settings.host_maps.len() == maps;
+        let on: Vec<usize> = match mine {
+            Some(k) => vec![base + k],
+            None if !several => vec![self.settings.host_map as usize],
+            None if all => (0..=maps).collect(),
+            None => self.settings.host_maps.iter().map(|&m| m as usize).collect(),
+        };
+        let Some(k) = self.map_picker(Some(big), strip, several, true, &on) else { return };
+        if k >= base {
+            if let Some(m) = self.own_maps.1.get(k - base) {
+                self.settings.host_scene = m.name.clone();
+            } else if let Some(d) = deia::model::maps_dir() {
+                if std::fs::create_dir_all(&d).is_ok() {
+                    if self.own_maps.1.is_empty() {
+                        // Uno pequeño para empezar: se abre en Blender y se cambia
+                        let _ = std::fs::write(d.join("Ejemplo.glb"), include_bytes!("../assets/modelos/ejemplo.glb"));
+                    }
+                    deia::update::open_outside(&d.to_string_lossy());
+                }
+            }
             return;
         }
-        if k < base {
+        self.settings.host_scene.clear();
+        let list = &mut self.settings.host_maps;
+        if !several {
             self.settings.host_map = k as u8;
-            self.settings.host_scene.clear();
-        } else if let Some(m) = self.own_maps.1.get(k - base) {
-            self.settings.host_scene = m.name.clone();
-        } else if let Some(d) = deia::model::maps_dir() {
-            if std::fs::create_dir_all(&d).is_ok() {
-                if self.own_maps.1.is_empty() {
-                    // Uno pequeño para empezar: se abre en Blender y se cambia
-                    let _ = std::fs::write(d.join("Ejemplo.glb"), include_bytes!("../assets/modelos/ejemplo.glb"));
-                }
-                deia::update::open_outside(&d.to_string_lossy());
+        } else if k == maps {
+            *list = if all && mine.is_none() { vec![0] } else { (0..maps as u8).collect() };
+        } else if all || mine.is_some() {
+            // Con todos marcados, pulsar uno es quedarse solo con ese
+            *list = vec![k as u8];
+        } else if let Some(i) = list.iter().position(|&m| m as usize == k) {
+            if list.len() > 1 {
+                list.remove(i);
             }
+        } else {
+            list.push(k as u8);
+            list.sort();
         }
     }
 
@@ -2243,6 +2272,8 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 if let Some(c) = self.client.as_mut() {
                     c.slot = slot as u8;
                 }
+            } else if is_key_pressed(KeyCode::Escape) && self.changing {
+                self.changing = false;
             } else if is_key_pressed(KeyCode::Escape) {
                 self.pause = true;
                 self.grab(false);
@@ -2282,7 +2313,14 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             c.loadout = Loadout { class: 1, perk: self.settings.perk, guns: self.settings.guns };
             c.level = 1;
         }
+        // Los menús paran la partida de quien juega solo; al elegir armas para entrar, todavía no
+        let chosen = self.client.as_ref().is_some_and(|c| c.ready);
+        let paused = self.alone() && (self.pause || self.team_menu || self.changing || self.loadout_menu && chosen);
+        if let Some(h) = &self.host {
+            h.live.paused.store(paused, Ordering::Relaxed);
+        }
         let mut client = self.client.take().unwrap();
+        client.paused = paused;
         client.update(&inp, dt, &self.world);
         // Las ametralladoras cambian de sitio: manda el servidor
         if let Some(s) = client.snap.as_ref().filter(|s| s.turrets.len() == self.world.turrets.len()) {
@@ -3888,7 +3926,9 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
 
     /// Al acabar la partida que se aloja, se elige en qué mapa y a qué se juega después.
     fn draw_next(&mut self) {
-        let over = self.client.as_ref().and_then(|c| c.snap.as_ref()).filter(|s| s.phase == Phase::Intermission).map(|s| s.mode);
+        let snap = self.client.as_ref().and_then(|c| c.snap.as_ref());
+        let ended = snap.is_some_and(|s| s.phase == Phase::Intermission);
+        let over = snap.filter(|_| ended || self.changing).map(|s| s.mode);
         let Some(mode) = over.filter(|_| self.in_own_game()) else {
             if self.next.take().is_some() && !self.pause && !self.team_menu && !self.loadout_menu {
                 self.last_mouse = None;
@@ -3908,7 +3948,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let (x, y) = (screen_width() / 2.0 - w / 2.0, screen_height() - NEXT_H);
         panel(Rect::new(x - 16.0, y, w + 32.0, NEXT_H - 8.0), 0.95);
         txt("Elige lo siguiente:", x, y + 24.0, 20.0, CREAM);
-        map = self.map_picker(None, Rect::new(x, y + 36.0, w, 50.0), false, false, map);
+        map = self.map_picker(None, Rect::new(x, y + 36.0, w, 50.0), false, false, &[map as usize]).map_or(map, |k| k as u8);
         let mw = (w - 40.0) / 6.0;
         for (k, o) in Mode::ALL.iter().enumerate() {
             let r = Rect::new(x + k as f32 * (mw + 8.0), y + 134.0, mw, 32.0);
@@ -3921,11 +3961,17 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
         self.next = Some((m, map));
         let mut choice = button(Rect::new(x + w - 290.0, y + 178.0, 290.0, 42.0), "Jugar").then_some(Choice::Play(m, map as u32));
-        if mode == Mode::Zombies && button(Rect::new(x, y + 178.0, 290.0, 42.0), "Repetir la oleada") {
+        let left = Rect::new(x, y + 178.0, 290.0, 42.0);
+        if !ended {
+            if button(left, "Volver a la partida") {
+                self.changing = false;
+            }
+        } else if mode == Mode::Zombies && button(left, "Repetir la oleada") {
             choice = Some(Choice::Wave);
         }
         if let (Some(c), Some(h)) = (choice, &self.host) {
             *h.live.choice.lock().unwrap() = Some(c);
+            self.changing = false;
         }
     }
 
@@ -4254,7 +4300,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.0, 0.0, 0.0, 0.45));
         let cx = sw / 2.0;
         panel(Rect::new(cx - 220.0, sh * 0.25 - 50.0, 440.0, 420.0), 0.9);
-        txt_c("MENÚ", cx, sh * 0.25 - 10.0, 34.0, CREAM);
+        txt_c(if self.alone() { "EN PAUSA" } else { "MENÚ" }, cx, sh * 0.25 - 10.0, 34.0, CREAM);
         let hosting = self.in_own_game();
         if hosting {
             self.code_strip(cx, sh * 0.25 + 308.0);
@@ -4266,14 +4312,12 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             self.pause = false;
             self.open_kit();
         }
-        let playing = hosting && self.client.as_ref().and_then(|c| c.snap.as_ref()).is_some_and(|s| matches!(s.phase, Phase::Playing | Phase::RoundEnd));
+        let playing = hosting && self.client.as_ref().and_then(|c| c.snap.as_ref()).is_some_and(|s| s.phase != Phase::Intermission);
         if button(Rect::new(cx - 180.0, sh * 0.25 + 160.0, if playing { 175.0 } else { 360.0 }, 48.0), "Ajustes") {
             self.options = true;
         }
-        if playing && button(Rect::new(cx + 5.0, sh * 0.25 + 160.0, 175.0, 48.0), "Cambiar de mapa") {
-            if let Some(h) = &self.host {
-                *h.live.choice.lock().unwrap() = Some(Choice::End);
-            }
+        if playing && button(Rect::new(cx + 5.0, sh * 0.25 + 160.0, 175.0, 48.0), "Mapa y modo") {
+            self.changing = true;
             self.pause = false;
         }
         let label = if hosting { "Cerrar la partida" } else { "Desconectar" };
@@ -4925,7 +4969,7 @@ async fn main() {
         let _ = std::fs::create_dir_all(&dir);
         Demo { dir, step: 0, t: 0.0, stop: Arc::new(AtomicBool::new(false)) }
     });
-    let mut settings = if demo.is_some() { Settings { host_map: demo_map() as u8, ..Default::default() } } else { Settings::load() };
+    let mut settings = if demo.is_some() { Settings { host_map: demo_map() as u8, host_maps: vec![demo_map() as u8], ..Default::default() } } else { Settings::load() };
     if std::env::var("DEIA_PINTURA").map(|v| v == "no").unwrap_or(false) {
         settings.paint = false;
     }

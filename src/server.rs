@@ -44,16 +44,16 @@ pub struct ServerConfig {
     pub wait_humans: bool,
     /// Mapa propio (archivo y escala) en vez de `maps`
     pub scene: Option<(std::path::PathBuf, f32)>,
+    /// Al acabar se salta al azar entre todos los modos y mapas de la lista, en vez de ir por orden
+    pub shuffle: bool,
 }
 
 /// Lo que puede pedir quien aloja la partida.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Choice {
-    /// Acabar ya la partida en curso
-    End,
     /// Al acabar: repetir la oleada en la que han caído
     Wave,
-    /// Al acabar: este modo en este mapa
+    /// Este modo en este mapa, ahora mismo
     Play(Mode, u32),
 }
 
@@ -64,6 +64,8 @@ pub struct Live {
     pub news: std::sync::Mutex<Option<ServerConfig>>,
     /// Lo que quien la aloja ha elegido jugar ahora
     pub choice: std::sync::Mutex<Option<Choice>>,
+    /// Quien la aloja está en un menú: si juega solo, se para
+    pub paused: AtomicBool,
     /// Personas dentro
     pub humans: std::sync::atomic::AtomicUsize,
 }
@@ -86,6 +88,7 @@ impl Default for ServerConfig {
             training: false,
             wait_humans: false,
             scene: None,
+            shuffle: false,
         }
     }
 }
@@ -201,6 +204,8 @@ pub struct Server {
     pub sock: UdpSocket,
     pub cfg: ServerConfig,
     pub world: World,
+    /// Lo que queda por jugar, si va al azar
+    bag: Vec<(Mode, u32)>,
     /// Las ametralladoras en su sitio de siempre: cada partida empieza así
     nests: Vec<Turret>,
     pub slots: Vec<Option<Slot>>,
@@ -263,27 +268,49 @@ fn map_file(w: &World) -> Option<Vec<u8>> {
 }
 
 /// El mapa con el que se abre la partida: el propio, si lo hay y es válido.
-fn first_world(cfg: &ServerConfig) -> World {
+fn first_world(cfg: &ServerConfig, map: u32) -> World {
     if let Some((file, scale)) = &cfg.scene {
         match mapas::open(file, *scale) {
             Ok(w) => return w,
             Err(e) => eprintln!("Mapa propio no válido, se usa uno del juego: {e}"),
         }
     }
-    World::load_map(cfg.map_at(0))
+    World::load_map(map)
+}
+
+/// Saca de la bolsa el siguiente modo y mapa. Hasta que no han salido todas las parejas no
+/// se repite ninguna, y si se puede no sale dos veces seguidas el mismo mapa.
+fn deal(cfg: &ServerConfig, bag: &mut Vec<(Mode, u32)>, rng: &mut Rng, last: u32) -> (Mode, u32) {
+    if bag.is_empty() {
+        *bag = cfg.modes.iter().flat_map(|&m| cfg.maps.iter().map(move |&k| (m, k))).collect();
+    }
+    // Se elige entre los mapas a los que les quedan más modos: así se pasa por todos antes de
+    // volver a uno, y al final no queda el mismo dos veces
+    let left = |i: usize| bag.iter().filter(|p| p.1 == bag[i].1).count();
+    let score = |i: usize| if bag[i].1 == last { 0 } else { left(i) };
+    let top = (0..bag.len()).map(score).max().unwrap_or(0);
+    let best: Vec<usize> = (0..bag.len()).filter(|&i| score(i) == top).collect();
+    match best.len() {
+        0 => (Mode::Tdm, 0),
+        n => bag.swap_remove(best[rng.index(n)]),
+    }
 }
 
 impl Server {
     pub fn bind(cfg: ServerConfig) -> std::io::Result<Server> {
         let sock = UdpSocket::bind(("0.0.0.0", cfg.port))?;
         sock.set_nonblocking(true)?;
-        let world = first_world(&cfg);
-        let mode = cfg.modes.first().copied().unwrap_or(Mode::Tdm);
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos() as u64)
             .unwrap_or(1);
+        let mut rng = Rng::new(seed);
+        let mut bag = Vec::new();
+        let mode = cfg.modes.first().copied().unwrap_or(Mode::Tdm);
+        let (mode, map) = if cfg.shuffle { deal(&cfg, &mut bag, &mut rng, 255) } else { (mode, cfg.map_at(0)) };
+        let world = first_world(&cfg, map);
         let mut s = Server {
+            bag,
             sock,
             map_file: map_file(&world),
             map_queue: VecDeque::new(),
@@ -292,7 +319,7 @@ impl Server {
             world,
             slots: (0..MAX_PLAYERS).map(|_| None).collect(),
             tick: 0,
-            rng: Rng::new(seed),
+            rng,
             mode,
             mode_idx: 0,
             played: 0,
@@ -392,12 +419,20 @@ impl Server {
         }
         if self.cfg.scene != old.scene && self.human_count() == 0 {
             // Con gente dentro no: solo se recibe un mapa al entrar
-            self.use_world(first_world(&self.cfg));
+            self.use_world(first_world(&self.cfg, self.cfg.map_at(0)));
         }
         if self.cfg.modes == old.modes && self.cfg.maps == old.maps {
             return;
         }
-        if self.phase == Phase::Warmup && !self.any_human_ready() {
+        self.bag.clear();
+        if self.cfg.shuffle && self.phase == Phase::Warmup && !self.any_human_ready() {
+            let (mode, map) = deal(&self.cfg, &mut self.bag, &mut self.rng, 255);
+            self.mode = mode;
+            if self.world.scene.is_none() {
+                self.set_map(map);
+            }
+            self.setup_mode();
+        } else if self.phase == Phase::Warmup && !self.any_human_ready() {
             self.mode_idx = 0;
             self.mode = self.cfg.modes[0];
             self.played = 0;
@@ -854,8 +889,13 @@ impl Server {
         self.announce(if want == ALLIES { format!("{name} se cambia a los Aliados") } else { format!("{name} se cambia al Eje") }, tone::NEUTRAL);
     }
 
+    /// Quien juega solo en su partida la para al abrir un menú; con más gente, no.
+    fn paused(&self) -> bool {
+        self.live.paused.load(Ordering::Relaxed) && self.human_count() == 1
+    }
+
     fn apply_cmd(&mut self, id: usize, cmd: &Cmd) {
-        let frozen = self.phase == Phase::Intermission;
+        let frozen = self.phase == Phase::Intermission || self.paused();
         let pressed_use = {
             let s = self.slots[id].as_ref().unwrap();
             cmd.has(btn::USE) && !s.use_held && s.alive && !frozen
@@ -1625,7 +1665,7 @@ impl Server {
         };
         self.phase = Phase::Intermission;
         // Quien aloja la partida necesita tiempo para elegir la siguiente
-        self.phase_t = if self.cfg.wait_humans { 30.0 } else { 12.0 };
+        self.phase_t = if self.cfg.wait_humans { 15.0 } else { 12.0 };
         self.grenades.clear();
         self.announce(text, tone::ALERT);
     }
@@ -1654,6 +1694,13 @@ impl Server {
 
     fn next_mode(&mut self) {
         self.played += 1;
+        if self.cfg.shuffle {
+            let (mode, map) = deal(&self.cfg, &mut self.bag, &mut self.rng, self.world.map_id);
+            if self.world.scene.is_none() {
+                self.set_map(map);
+            }
+            return self.start_mode(mode);
+        }
         self.change_map();
         self.mode_idx = (self.mode_idx + 1) % self.cfg.modes.len();
         self.start_mode(self.cfg.modes[self.mode_idx]);
@@ -1669,7 +1716,6 @@ impl Server {
     /// Lo que pide quien aloja la partida; si ya no viene a cuento, no hace nada.
     pub fn choose(&mut self, c: Choice) {
         match (c, self.phase) {
-            (Choice::End, Phase::Playing | Phase::RoundEnd) => self.end_match(),
             (Choice::Wave, Phase::Intermission) if self.mode == Mode::Zombies => {
                 for s in self.slots.iter_mut().filter(|s| s.as_ref().is_some_and(|s| s.zombie)) {
                     *s = None;
@@ -1679,12 +1725,12 @@ impl Server {
                 self.wave_break = 3.0;
                 self.phase = Phase::Playing;
             }
-            (Choice::Play(mode, map), Phase::Intermission) if crate::world::builtin(map) => {
+            (Choice::Play(mode, map), _) if crate::world::builtin(map) => {
                 self.set_map(map);
                 self.start_mode(mode);
             }
             // El mismo mapa propio, con otro modo
-            (Choice::Play(mode, 255), Phase::Intermission) if self.world.scene.is_some() => self.start_mode(mode),
+            (Choice::Play(mode, 255), _) if self.world.scene.is_some() => self.start_mode(mode),
             _ => {}
         }
     }
@@ -2003,6 +2049,13 @@ impl Server {
             .collect();
         for i in timed_out {
             self.remove(i, "ha perdido la conexión");
+        }
+
+        if self.paused() {
+            if self.tick % SNAP_EVERY == 0 {
+                self.send_snapshots();
+            }
+            return;
         }
 
         // Si cae o se va quien llevaba una ametralladora, se queda en el último sitio donde cabía

@@ -44,6 +44,8 @@ pub struct Settings {
     pub host_nation: u8,
     /// Mapa al crear partida o entrenar (ver `world::MAPS`); el siguiente al último, todos
     pub host_map: u8,
+    /// Mapas entre los que se salta al azar en la partida que se aloja
+    pub host_maps: Vec<u8>,
     /// Mapa propio elegido, por su nombre (vacío: ninguno)
     pub host_scene: String,
     /// Experiencia acumulada (rango)
@@ -89,6 +91,7 @@ impl Default for Settings {
             host_bot_skill: 1,
             host_nation: 0,
             host_map: 0,
+            host_maps: vec![0],
             host_scene: String::new(),
             xp: 0,
             guns: [255; 3],
@@ -154,7 +157,13 @@ impl Settings {
                 }
                 "servidor_bots" => s.host_bots = v.parse().unwrap_or(s.host_bots),
                 "servidor_nivel_bots" => s.host_bot_skill = v.parse().unwrap_or(s.host_bot_skill),
-                "servidor_mapa" => s.host_map = v.parse().unwrap_or(0),
+                "servidor_mapa" => {
+                    s.host_map = v.parse().unwrap_or(0);
+                    // Antes solo se podía uno, o todos
+                    let n = crate::world::MAPS.len() as u8;
+                    s.host_maps = if s.host_map < n { vec![s.host_map] } else { (0..n).collect() };
+                }
+                "servidor_mapas" => s.host_maps = v.split(',').filter_map(|m| m.trim().parse().ok()).filter(|&m| (m as usize) < crate::world::MAPS.len()).collect(),
                 "servidor_mapa_propio" => s.host_scene = v.to_string(),
                 "servidor_aliados" => s.host_nation = crate::sim::parse_nation(v).unwrap_or(0),
                 "musica" => s.music = v.parse::<f32>().unwrap_or(0.5).clamp(0.0, 1.0),
@@ -174,7 +183,12 @@ impl Settings {
         }
         s.host_bots = s.host_bots.min(crate::net::MAX_PLAYERS as u8 - 1);
         s.host_bot_skill = s.host_bot_skill.min(3);
-        s.host_map = s.host_map.min(crate::world::MAPS.len() as u8);
+        s.host_map = s.host_map.min(crate::world::MAPS.len() as u8 - 1);
+        s.host_maps.sort();
+        s.host_maps.dedup();
+        if s.host_maps.is_empty() {
+            s.host_maps.push(0);
+        }
         s.perk = s.perk.min(crate::sim::perk::COUNT - 1);
         s.sensitivity = s.sensitivity.clamp(0.2, 10.0);
         s.aim_sensitivity = s.aim_sensitivity.clamp(0.2, 2.0);
@@ -188,11 +202,12 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let mut t = self.base_text();
         t.push_str(&format!(
-            "servidor_bots={}\nservidor_nivel_bots={}\nservidor_aliados={}\nservidor_mapa={}\nservidor_mapa_propio={}\nmusica={:.2}\nexperiencia={}\narma_corta={}\narma_larga={}\nventaja={}\npistola={}\nejercito={}\nidioma={}\n",
+            "servidor_bots={}\nservidor_nivel_bots={}\nservidor_aliados={}\nservidor_mapa={}\nservidor_mapas={}\nservidor_mapa_propio={}\nmusica={:.2}\nexperiencia={}\narma_corta={}\narma_larga={}\nventaja={}\npistola={}\nejercito={}\nidioma={}\n",
             self.host_bots,
             self.host_bot_skill,
             crate::sim::nation_short(self.host_nation),
             self.host_map,
+            self.host_maps.iter().map(|m| m.to_string()).collect::<Vec<_>>().join(","),
             self.host_scene,
             self.music,
             self.xp,
