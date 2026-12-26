@@ -42,6 +42,8 @@ pub struct ServerConfig {
     /// La aloja un jugador: no se juega (ni entre bots) hasta que alguien, sea
     /// quien sea, haya entrado y elegido sus armas
     pub wait_humans: bool,
+    /// Mapa propio (archivo y escala) en vez de `maps`
+    pub scene: Option<(std::path::PathBuf, f32)>,
 }
 
 /// Lo que puede pedir quien aloja la partida.
@@ -83,6 +85,7 @@ impl Default for ServerConfig {
             maps: vec![0],
             training: false,
             wait_humans: false,
+            scene: None,
         }
     }
 }
@@ -238,6 +241,8 @@ pub struct Server {
     // Zombis
     pub wave: u16,
     zombies_to_spawn: u16,
+    /// Falta que salga el gigante de esta oleada
+    giant_due: bool,
     wave_break: f32,
     /// Disparos recientes (para que los bots «oigan»): (tirador, origen, tick)
     recent_shots: Vec<(u8, V3, u32)>,
@@ -257,11 +262,22 @@ fn map_file(w: &World) -> Option<Vec<u8>> {
     fits.then(|| mapas::squeeze(&bytes).ok())?
 }
 
+/// El mapa con el que se abre la partida: el propio, si lo hay y es válido.
+fn first_world(cfg: &ServerConfig) -> World {
+    if let Some((file, scale)) = &cfg.scene {
+        match mapas::open(file, *scale) {
+            Ok(w) => return w,
+            Err(e) => eprintln!("Mapa propio no válido, se usa uno del juego: {e}"),
+        }
+    }
+    World::load_map(cfg.map_at(0))
+}
+
 impl Server {
     pub fn bind(cfg: ServerConfig) -> std::io::Result<Server> {
         let sock = UdpSocket::bind(("0.0.0.0", cfg.port))?;
         sock.set_nonblocking(true)?;
-        let world = World::load_map(cfg.map_at(0));
+        let world = first_world(&cfg);
         let mode = cfg.modes.first().copied().unwrap_or(Mode::Tdm);
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -305,6 +321,7 @@ impl Server {
             hq_idx: 0,
             wave: 0,
             zombies_to_spawn: 0,
+            giant_due: false,
             wave_break: 0.0,
             recent_shots: Vec::new(),
             bot_check: 0.0,
@@ -372,6 +389,10 @@ impl Server {
         self.cfg.max_players = self.cfg.max_players.clamp(2, MAX_PLAYERS);
         if self.cfg.modes.is_empty() {
             self.cfg.modes.push(Mode::Tdm);
+        }
+        if self.cfg.scene != old.scene && self.human_count() == 0 {
+            // Con gente dentro no: solo se recibe un mapa al entrar
+            self.use_world(first_world(&self.cfg));
         }
         if self.cfg.modes == old.modes && self.cfg.maps == old.maps {
             return;
@@ -1014,7 +1035,7 @@ impl Server {
                 if i == shooter || !s.alive || (teams && s.team == my_team) {
                     continue;
                 }
-                if let Some((t, part)) = struck(Self::history_at(s, rewind), eye, dir, max_t) {
+                if let Some((t, part)) = hit_body(s, Self::history_at(s, rewind), eye, dir, max_t) {
                     max_t = t;
                     hit = Some((i, part == Part::Head, match part { Part::Head => def.head_mult, Part::Body => 1.0, Part::Legs => LEG_MULT }));
                 }
@@ -1296,6 +1317,7 @@ impl Server {
         let side = self.side_of(id, team);
         let (pos, yaw) = self.pick_spawn(id, team);
         let nat = self.nation_for(id, side);
+        let people = self.human_count().max(1) as f32;
         let zhealth = 60.0 + 12.0 * self.wave as f32;
         let s = self.slots[id].as_mut().unwrap();
         s.ps = PState::equip(pos, yaw, side, if s.zombie { nation::ZOMBIE } else { nat }, &s.loadout);
@@ -1304,7 +1326,16 @@ impl Server {
         }
         s.alive = true;
         s.fresh = 12.0;
-        s.health = if s.zombie { zhealth } else { MAX_HEALTH };
+        s.health = if s.zombie {
+            zhealth * match s.level {
+                zkind::CRAWLER => 0.7,
+                zkind::BRUTE => 3.5,
+                zkind::GIANT => 6.0 + 3.0 * people,
+                _ => 1.0,
+            }
+        } else {
+            MAX_HEALTH
+        };
         s.since_hit = 99.0;
         s.progress = 0.0;
         s.history.clear();
@@ -1601,15 +1632,23 @@ impl Server {
 
     /// Pone el mapa que toca. Un escenario de Blender no se cambia.
     fn change_map(&mut self) {
-        self.set_map(self.cfg.map_at(self.played));
+        if self.world.scene.is_none() {
+            self.set_map(self.cfg.map_at(self.played));
+        }
+    }
+
+    fn use_world(&mut self, world: World) {
+        self.map_file = map_file(&world);
+        self.map_queue.clear();
+        self.world = world;
+        self.nests = self.world.turrets.clone();
+        self.hq_spots = hq_spots(&self.world);
+        self.hq_idx = 0;
     }
 
     fn set_map(&mut self, map: u32) {
-        if self.world.scene.is_none() && self.world.map_id != map {
-            self.world = World::load_map(map);
-            self.nests = self.world.turrets.clone();
-            self.hq_spots = hq_spots(&self.world);
-            self.hq_idx = 0;
+        if self.world.map_id != map {
+            self.use_world(World::load_map(map));
         }
     }
 
@@ -1644,6 +1683,8 @@ impl Server {
                 self.set_map(map);
                 self.start_mode(mode);
             }
+            // El mismo mapa propio, con otro modo
+            (Choice::Play(mode, 255), Phase::Intermission) if self.world.scene.is_some() => self.start_mode(mode),
             _ => {}
         }
     }
@@ -1883,7 +1924,7 @@ impl Server {
                 let wall = self.world.raycast(g.pos, dir, d).map_or(d, |h| h.t);
                 let direct = self.slots.iter().enumerate().filter_map(|(i, s)| {
                     let s = s.as_ref().filter(|s| s.alive && i != g.owner as usize)?;
-                    struck((s.ps.pos, s.ps.yaw, s.ps.crouch), g.pos, dir, wall).map(|h| h.0)
+                    hit_body(s, (s.ps.pos, s.ps.yaw, s.ps.crouch), g.pos, dir, wall).map(|h| h.0)
                 }).reduce(f32::min);
                 if let Some(t) = direct {
                     g.pos += dir * (t - 0.1).max(0.0);
@@ -2060,7 +2101,7 @@ impl Server {
                     slot: s.ps.slot,
                     gun: s.ps.gun_id(),
                     nation: s.ps.nation,
-                    level: if s.is_bot() { 0 } else { s.level },
+                    level: if s.is_bot() && !s.zombie { 0 } else { s.level },
                     bot: s.is_bot(),
                     mounted: if s.alive { s.ps.mounted } else { NO_TURRET },
                     melee: s.ps.melee_t > 0.45,
@@ -2324,6 +2365,7 @@ impl Server {
                     health: s.health,
                     carrying: self.mode == Mode::Ctf && self.flags.iter().any(|f| f.state == flag_state::CARRIED && f.carrier as usize == i),
                     moving: s.ps.moving,
+                    mounted: s.ps.mounted,
                 })
             })
             .collect();
@@ -2494,12 +2536,13 @@ impl Server {
         let humans = self.slots.iter().flatten().filter(|s| !s.zombie).count() as u16;
         self.zombies_to_spawn = 4 + self.wave * 3 + humans.saturating_sub(1) * 2;
         self.wave_break = 0.0;
+        self.giant_due = self.wave % 10 == 0;
         // Revivir a los caídos
         let ids: Vec<usize> = (0..self.slots.len()).filter(|&i| self.slots[i].as_ref().map(|s| !s.zombie && !s.alive && s.ready).unwrap_or(false)).collect();
         for i in ids {
             self.spawn(i);
         }
-        self.announce(format!("Oleada {}: ¡ya vienen!", self.wave), tone::ALERT);
+        self.announce(if self.giant_due { format!("Oleada {}: ¡viene el gigante!", self.wave) } else { format!("Oleada {}: ¡ya vienen!", self.wave) }, tone::ALERT);
         self.push(Ev::Whistle);
     }
 
@@ -2536,10 +2579,11 @@ impl Server {
                 continue;
             }
             let (zp, zf) = (s.ps.pos, V3::from_yaw(s.ps.yaw));
-            if let Some(&(h, hp)) = humans.iter().find(|(_, hp)| hp.dist_flat(zp) < 1.35 && (hp.y - zp.y).abs() < 1.2 && (*hp - zp).flat().norm().dot(zf) > 0.2) {
+            let (reach, force) = (0.35 + zkind::size(s.level), [1.0, 0.8, 1.5, 2.0][(s.level as usize).min(3)]);
+            if let Some(&(h, hp)) = humans.iter().find(|(_, hp)| hp.dist_flat(zp) < reach && (hp.y - zp.y).abs() < 1.2 && (*hp - zp).flat().norm().dot(zf) > 0.2) {
                 s.melee_cd = 1.1;
                 self.push(Ev::Growl { who: z as u8, pos: zp, attack: true });
-                self.damage(h, dmg, Some(z), weapon::MELEE, false, zp + V3::UP);
+                self.damage(h, dmg * force, Some(z), weapon::MELEE, false, zp + V3::UP);
                 let _ = hp;
             } else if self.rng.chance(0.002) {
                 self.push(Ev::Growl { who: z as u8, pos: zp, attack: false });
@@ -2569,10 +2613,18 @@ impl Server {
         if self.zombies_to_spawn > 0 && alive_z < cap && self.rng.chance(0.04) {
             if let Some(id) = self.add_bot(AXIS, true) {
                 self.zombies_to_spawn -= 1;
+                let kind = if std::mem::take(&mut self.giant_due) { zkind::GIANT } else { zkind::pick(self.wave, self.rng.range(0.0, 1.0)) };
+                self.slots[id].as_mut().unwrap().level = kind;
                 self.spawn(id);
                 let pace = crate::bots::zombie_pace(self.wave, self.rng.range(0.0, 1.0));
                 if let Some(b) = self.slots[id].as_mut().and_then(|s| s.bot.as_mut()) {
-                    (b.zombie_speed, b.zombie_sprint) = pace;
+                    (b.zombie_speed, b.zombie_sprint) = match kind {
+                        zkind::CRAWLER => (1.0, false),
+                        zkind::BRUTE => (0.42, false),
+                        zkind::GIANT => (0.50, false),
+                        _ => pace,
+                    };
+                    b.zombie_crawls = kind == zkind::CRAWLER;
                 }
             }
         }
@@ -2598,6 +2650,12 @@ impl Server {
     }
 }
 
+
+/// Dónde da un disparo en el cuerpo de `s`, contando que hay zombis más grandes que una persona.
+fn hit_body(s: &Slot, body: Body, eye: V3, dir: V3, max: f32) -> Option<(f32, Part)> {
+    let k = if s.zombie { zkind::size(s.level) } else { 1.0 };
+    struck(body, body.0 + (eye - body.0) * (1.0 / k), dir, max / k).map(|(t, part)| (t * k, part))
+}
 
 /// Lanza un servidor en un hilo (para "Crear partida"). Devuelve el puerto
 /// real y la bandera para detenerlo.

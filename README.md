@@ -92,7 +92,7 @@ persona, objetos y un escenario completo hecho en Blender (Carentan), con las co
 los puntos de reaparición marcados por el nombre de los objetos. Se dibujan con sombreado de
 anime (luz y sombra en dos tonos, con el borde nítido) y contorno de tinta. Lo que falte se
 sigue dibujando como siempre. Qué hay que encargar o comprar y cómo prepararlo:
-**[docs/modelos.md](docs/modelos.md)**.
+**[docs/modelos.md](docs/modelos.md)**. Los mapas propios se eligen en «Crear partida», al final de la fila de mapas.
 
 ### Capturas
 
@@ -175,7 +175,7 @@ En Windows hay un acceso «Servidor dedicado de Eginbeharraren deia» en el men�
 | Buscar y destruir | Rondas sin reaparición, 2 min 30 s. Los atacantes colocan la bomba (mantener F, 5 s) en el objetivo A o B; los defensores la desactivan (7 s) antes de 45 s. También se gana eliminando al otro equipo. Cambio de papeles a las 3 rondas; gana quien llegue a 4. Los caídos ven la ronda desde un compañero. |
 | Captura la bandera | Roba la bandera enemiga y llévala a tu base con la tuya en casa. Si muere el portador, cae; un compañero la devuelve tocándola o vuelve sola en 30 s. 5 capturas (15 min). |
 | Cuartel General | Aparece una radio en algún punto del pueblo. El primer equipo que se queda 8 s a su lado la toma y suma un punto cada 2 s; el enemigo la destruye quedándose 8 s sin defensores cerca. A los 90 s se traslada. Quien tiene el cuartel tarda más en reaparecer. 150 puntos (15 min). |
-| Zombis | Cooperativo: todos contra oleadas de zombis cada vez más numerosos y duros; algunos acaban corriendo, pero esprintando se les deja atrás. Quien cae vuelve en la siguiente oleada; si caen todos, se acaba. Jugando solo reapareces enseguida y la oleada sigue por donde iba; se gana al superar la décima. |
+| Zombis | Cooperativo: todos contra oleadas de zombis cada vez más numerosos y duros; algunos acaban corriendo, pero esprintando se les deja atrás. Desde la segunda los hay que se arrastran, desde la cuarta los hay enormes y lentos, y cada décima trae un gigante. Quien cae vuelve en la siguiente oleada; si caen todos, se acaba. Jugando solo reapareces enseguida y la oleada sigue por donde iba; se gana al superar la décima. |
 
 Con bots, la partida espera a que quien la crea elija sus armas.
 Empieza cuando hay al menos dos jugadores (uno por equipo en los modos por equipos),
@@ -211,7 +211,7 @@ ejército, y ventaja; el soldado sale al lado, sobre una peana giratoria: saluda
 **F** para usarla (y otra vez F o salta para soltarla): cubre media vuelta (180°)
 hacia delante, no se acaba la munición pero el cañón se recalienta si disparas demasiado seguido. Con
 **R** la levantas para llevártela: se anda despacio, sin disparar ni correr, y con **F** se fija donde
-estés, sobre un parapeto, un alféizar o en el suelo. Si caes con ella, ahí se queda. En los escenarios de
+estés, sobre un parapeto, un alféizar o en el suelo. Si caes con ella, ahí se queda. Los bots también las usan: rodéalos o ciégalos con humo. En los escenarios de
 Blender se colocan con objetos llamados `AMETRALLADORA_ALIADOS` o `AMETRALLADORA_EJE`.
 
 **Armas en el suelo:** quien cae deja el arma que llevaba en la mano con su munición, y una

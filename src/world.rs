@@ -1391,17 +1391,9 @@ impl World {
 
     /// Igual, con otro de los mapas del juego.
     pub fn load_map(map_id: u32) -> World {
-        let cat = crate::model::catalog();
-        if let Some(e) = cat.iter().find(|e| e.role == "escenario") {
-            match World::from_scene(&e.file, e.num("escala").unwrap_or(1.0)) {
-                Ok(w) => return w,
-                Err(err) => eprintln!("Escenario no válido, se usa el pueblo: {err}"),
-            }
-        }
         World::base(map_id)
     }
 
-    /// Uno de los mapas del juego, aunque haya un escenario propio.
     pub fn base(map_id: u32) -> World {
         match map_id {
             FARM => World::farm(),

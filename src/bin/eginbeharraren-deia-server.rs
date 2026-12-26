@@ -96,6 +96,10 @@ fn main() {
         }
         i += 2;
     }
+    if !args.iter().any(|a| a == "--mapas") {
+        // Sin mapas pedidos, el primero propio que haya
+        cfg.scene = deia::model::own_maps().into_iter().next().map(|m| (m.file, m.scale));
+    }
     let server = match Server::bind(cfg) {
         Ok(s) => s,
         Err(e) => {

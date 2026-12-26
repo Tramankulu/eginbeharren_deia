@@ -72,14 +72,19 @@ impl Info {
 
     /// El archivo, si ya se tiene: el del catálogo o uno recibido otro día.
     pub fn find(&self) -> Option<PathBuf> {
-        let own = crate::model::catalog().into_iter().find(|e| e.role == "escenario").map(|e| e.file);
+        let own = crate::model::own_maps().into_iter().map(|m| m.file);
         own.into_iter().chain(file(self.id)).find(|p| std::fs::read(p).is_ok_and(|b| self.matches(&b)))
     }
 
     /// Abre el mapa. Un archivo roto puede hacer saltar el lector: no se lleva el juego por delante.
     pub fn load(&self, path: &std::path::Path) -> Result<World, String> {
-        std::panic::catch_unwind(|| World::from_scene(path, self.scale)).unwrap_or_else(|_| Err("archivo dañado".into()))
+        open(path, self.scale)
     }
+}
+
+/// Abre un mapa de Blender sin que un archivo roto cierre el juego.
+pub fn open(path: &std::path::Path, scale: f32) -> Result<World, String> {
+    std::panic::catch_unwind(|| World::from_scene(path, scale)).unwrap_or_else(|_| Err("archivo dañado".into()))
 }
 
 /// Descarga en marcha.

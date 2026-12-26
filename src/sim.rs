@@ -215,6 +215,30 @@ pub const GUNS: [GunDef; 43] = [
 ];
 
 /// Ametralladora montada de cada nación.
+/// Clases de zombi. Viajan en `PlayerInfo::level`, que a ellos no les sirve de otra cosa.
+pub mod zkind {
+    pub const WALKER: u8 = 0;
+    /// Sin fuerzas en las piernas: se arrastra, y cuesta verlo y acertarle
+    pub const CRAWLER: u8 = 1;
+    /// Grande y lento, pega fuerte y aguanta mucho
+    pub const BRUTE: u8 = 2;
+    /// El gigante de cada décima oleada
+    pub const GIANT: u8 = 3;
+
+    /// Tamaño respecto a una persona
+    pub fn size(kind: u8) -> f32 {
+        [1.0, 1.0, 1.28, 1.7][(kind as usize).min(3)]
+    }
+
+    /// Qué sale en la oleada `wave`, con `luck` de 0 a 1.
+    pub fn pick(wave: u16, luck: f32) -> u8 {
+        let w = wave as f32;
+        let crawl = ((w - 1.0) * 0.06).clamp(0.0, 0.18);
+        let brute = ((w - 3.0) * 0.03).clamp(0.0, 0.16);
+        if luck < crawl { CRAWLER } else if luck < crawl + brute { BRUTE } else { WALKER }
+    }
+}
+
 /// «Arma» especial de las cajas de munición que dejan los zombis.
 pub const AMMO_BOX: u8 = 254;
 /// Cartuchera que deja cada caído: un cargador para cada arma de quien la coge.
@@ -847,7 +871,7 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
     } else if p.sprinting {
         6.8
     } else if p.crouch > 1.0 {
-        1.0
+        if p.nation == nation::ZOMBIE { 1.7 } else { 1.0 }
     } else if p.crouching {
         2.4
     } else {

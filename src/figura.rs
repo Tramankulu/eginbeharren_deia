@@ -172,7 +172,12 @@ fn limb(g: &mut Geo, nat: u8, piece: usize, o: V3, a: [V3; 3], b: [V3; 3], joint
     let mid = o - a[1] * (joint * s);
     put(g, nat, piece, left, |q, n| {
         // La manga se estrecha hacia el puño
-        let k = if piece == ARM { 1.0 - 0.24 * ((-q.y - 0.10) / 0.42).clamp(0.0, 1.0) } else { 1.0 };
+        let k = match piece {
+            ARM => 1.0 - 0.24 * ((-q.y - 0.10) / 0.42).clamp(0.0, 1.0),
+            // El muslo, más fino donde va bajo la chaqueta, para que no asome por encima
+            LEG => 0.76 + 0.24 * (-q.y / 0.30).clamp(0.0, 1.0),
+            _ => 1.0,
+        };
         let q = v3(q.x * k, q.y, q.z * k);
         let w = ((-q.y - joint + 0.075) / 0.15).clamp(0.0, 1.0);
         let w = w * w * (3.0 - 2.0 * w);
@@ -220,12 +225,15 @@ pub struct SoldierLook {
     pub fine: bool,
     /// Saludo militar, sin arma: 0 firmes, 0,45 la mano pasa por el cinturón, 1 en la visera
     pub salute: f32,
+    /// Tamaño (hay zombis más grandes que una persona)
+    pub size: f32,
 }
 
 /// Dibuja un soldado. Devuelve cuánto le ha faltado a los brazos (derecho e izquierdo)
 /// para llegar a donde tenían que ir las manos.
 #[allow(clippy::too_many_arguments)]
 pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, moving: f32, look: &SoldierLook) -> [f32; 2] {
+    let start = g.v.len();
     let fwd0 = V3::from_yaw(yaw);
     let r = V3::right_of_yaw(yaw);
     let dead = death_t.is_some();
@@ -293,25 +301,26 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
     let (tr, tf) = ((r * twist.cos() - tf * twist.sin()).norm(), (tf * twist.cos() + r * twist.sin()).norm());
     let tax = [tr, tu, tf];
     let on = |x: f32, y: f32, z: f32| hips + tr * x + tu * y + tf * z;
-    match coat(nat).filter(|_| look.variant % 3 == 2) {
-        // Los faldones del abrigo siguen a los muslos, cada lado al suyo
-        Some(piece) => {
-            let turn = |a: &[V3; 3], q: V3| a[0] * q.x + a[1] * q.y + a[2] * q.z;
-            let ease = |x: f32| { let x = x.clamp(0.0, 1.0); x * x * (3.0 - 2.0 * x) };
-            put(g, nat, piece, false, |q, n| {
-                let side = ease(q.x / 0.22 + 0.5);
-                let low = ease(-q.y / 0.20);
-                let by = |k: usize| {
-                    let (hip, a) = &legs[k];
-                    (*hip + turn(a, q - v3(if k == 1 { 0.095 } else { -0.095 }, 0.0, 0.0)), turn(a, n))
-                };
-                let ((pl, nl), (pr, nr)) = (by(0), by(1));
-                let (p0, n0) = (hips + turn(&tax, q), turn(&tax, n));
-                (p0.lerp(pl.lerp(pr, side), low), n0.lerp(nl.lerp(nr, side), low).norm())
-            });
+    // El faldón de la chaqueta, o del abrigo, sigue a los muslos, cada lado al suyo: rígido, el
+    // muslo lo atravesaba al correr
+    let piece = coat(nat).filter(|_| look.variant % 3 == 2).unwrap_or(TORSO);
+    let turn = |a: &[V3; 3], q: V3| a[0] * q.x + a[1] * q.y + a[2] * q.z;
+    let ease = |x: f32| { let x = x.clamp(0.0, 1.0); x * x * (3.0 - 2.0 * x) };
+    put(g, nat, piece, false, |q, n| {
+        let (p0, n0) = (hips + turn(&tax, q), turn(&tax, n));
+        let low = ease(-q.y / 0.20);
+        if low <= 0.0 {
+            return (p0, n0);
         }
-        None => place(g, nat, TORSO, hips, tax, 1.0),
-    }
+        let side = ease(q.x / 0.22 + 0.5);
+        let by = |k: usize| {
+            let (hip, a) = &legs[k];
+            (*hip + turn(a, q - v3(if k == 1 { 0.095 } else { -0.095 }, 0.0, 0.0)), turn(a, n))
+        };
+        let ((pl, nl), (pr, nr)) = (by(0), by(1));
+        let n = n0.lerp(nl.lerp(nr, side), low).norm();
+        (p0.lerp(pl.lerp(pr, side), low) + n * (0.014 * low), n)
+    });
     if !zombie {
         place(g, nat, PACK, hips, tax, 1.0);
     }
@@ -411,7 +420,10 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
         }
     } else if zombie && !dead {
         let sw = (walk * 0.5).sin() * 0.07;
-        hands = [(at(0.17, 1.40 + sw, 0.52), 1.0f32), (at(-0.21, 1.34 - sw, 0.46), -1.0)].map(|(at, s)| open(at, f - u * 0.35, -u - r * (0.2 * s), s));
+        // Arrastrándose, una mano tira del cuerpo y luego la otra
+        let pull = (walk * 1.5).sin() * 0.16;
+        let reach = if lie > 0.5 { [(0.26, 1.72 + pull, 0.10), (-0.28, 1.72 - pull, 0.10)] } else { [(0.17, 1.40 + sw, 0.52), (-0.21, 1.34 - sw, 0.46)] };
+        hands = [(at(reach[0].0, reach[0].1, reach[0].2), 1.0f32), (at(reach[1].0, reach[1].1, reach[1].2), -1.0)].map(|(at, s)| open(at, f - u * 0.35, -u - r * (0.2 * s), s));
     } else if dead {
         hands = [open(on(0.42, 0.10, 0.12), tr - tu * 0.4, tf, 1.0), open(on(-0.45, 0.28, 0.05), -tr - tu * 0.2, tf, -1.0)];
     } else {
@@ -449,13 +461,22 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
         let want = if side > 0.0 { want.lerp(r - au * 0.30, look.salute.min(0.7) / 0.7) } else { want };
         let bend = (want - dn * want.dot(dn)).norm();
         let elbow = sh + dn * a + bend * bow;
+        let skin = g.v.len();
         soldier_hand(g, h, elbow);
+        if zombie {
+            g.v[skin..].iter_mut().for_each(|v| v.c[1] = 1.0);
+        }
         let cuff = wrist + (elbow - wrist).norm() * 0.012;
         let up_arm = swing([tr * side, tu, tf], elbow - sh);
         let fore = swing(up_arm, cuff - elbow);
         limb(g, nat, ARM, sh, up_arm, fore, ELBOW, ((cuff - elbow).len() / 0.25).clamp(0.9, 1.1), 1.0, side < 0.0);
         if side > 0.0 && nat == na::US {
             place(g, nat, EXTRA, sh, up_arm, 1.0);
+        }
+    }
+    if look.size != 1.0 {
+        for v in &mut g.v[start..] {
+            v.p = pos + (v.p - pos) * look.size;
         }
     }
     g.set(m::PLAIN);
@@ -680,7 +701,7 @@ mod tests {
         for idx in 0..crate::sim::GUNS.len() as u8 {
             for nation in [na::US, na::UK, na::RU, na::DE, na::ZOMBIE] {
                 g.clear();
-                let look = SoldierLook { nation, gun: idx, crouch: 0.5, pitch: 0.3, has_flag: None, aim: 0.5, variant: idx, shout: idx % 2 == 0, melee: idx as f32 / 50.0, flinch: 0.5, reload: Some(nation as f32 * 0.24), spare: [None; 2], salute: 0.0, fine: false };
+                let look = SoldierLook { nation, gun: idx, crouch: 0.5, pitch: 0.3, has_flag: None, aim: 0.5, variant: idx, shout: idx % 2 == 0, melee: idx as f32 / 50.0, flinch: 0.5, reload: Some(nation as f32 * 0.24), spare: [None; 2], salute: 0.0, size: 1.0, fine: false };
                 soldier(&mut g, V3::ZERO, 0.4, None, 1.0, 1.0, &look);
                 for v in &g.v {
                     assert!(v.p.len().is_finite() && v.p.len() < 3.0, "arma {idx}: vértice en {:?}", v.p);
@@ -698,7 +719,7 @@ mod tests {
             let mut worst = [0.0f32; 2];
             for t in 0..=42 {
                 let (reload, aim) = if t <= 40 { (Some(t as f32 / 40.0), 0.0) } else { (None, (t - 41) as f32) };
-                let look = SoldierLook { nation: d.nation, gun: idx as u8, crouch: 0.0, pitch: 0.0, has_flag: None, aim, variant: 0, shout: false, melee: 0.0, flinch: 0.0, reload, spare: [None; 2], salute: 0.0, fine: false };
+                let look = SoldierLook { nation: d.nation, gun: idx as u8, crouch: 0.0, pitch: 0.0, has_flag: None, aim, variant: 0, shout: false, melee: 0.0, flinch: 0.0, reload, spare: [None; 2], salute: 0.0, size: 1.0, fine: false };
                 let mut g = Geo::new();
                 g.lod = 3;
                 let miss = soldier(&mut g, V3::ZERO, 0.0, None, 0.0, 0.0, &look);
@@ -730,7 +751,7 @@ mod tests {
         for _ in 0..50 {
             g.clear();
             for k in 0..20u8 {
-                let look = SoldierLook { nation: k % 4, gun: k % 8, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 0.0, variant: k, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, fine: false };
+                let look = SoldierLook { nation: k % 4, gun: k % 8, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 0.0, variant: k, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, size: 1.0, fine: false };
                 soldier(&mut g, V3::ZERO, 0.4, None, 1.0, 1.0, &look);
             }
         }

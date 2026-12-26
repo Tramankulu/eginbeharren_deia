@@ -1217,6 +1217,29 @@ pub fn catalog() -> Vec<Entry> {
     Vec::new()
 }
 
+/// Un mapa hecho en Blender por quien juega.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwnMap {
+    pub name: String,
+    pub file: PathBuf,
+    pub scale: f32,
+}
+
+/// Carpeta donde cada uno deja sus mapas (`.glb`).
+pub fn maps_dir() -> Option<PathBuf> {
+    crate::config::config_dir().map(|d| d.join("mapas"))
+}
+
+/// Los mapas propios: los `escenario` de `modelos.txt` y lo que haya en `maps_dir`.
+pub fn own_maps() -> Vec<OwnMap> {
+    let map = |file: PathBuf, scale: f32| Some(OwnMap { name: file.file_stem()?.to_string_lossy().chars().filter(|c| !c.is_control()).take(40).collect(), file, scale });
+    let mut out: Vec<OwnMap> = catalog().into_iter().filter(|e| e.role == "escenario").filter_map(|e| map(e.file.clone(), e.num("escala").unwrap_or(1.0))).collect();
+    let mut files: Vec<PathBuf> = maps_dir().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|f| f.path()).filter(|p| p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("glb"))).collect();
+    files.sort();
+    out.extend(files.into_iter().filter_map(|f| map(f, 1.0)));
+    out
+}
+
 /// Huella de un archivo (para comprobar que el cliente y el servidor usan
 /// el mismo escenario).
 pub fn fingerprint(bytes: &[u8]) -> u32 {

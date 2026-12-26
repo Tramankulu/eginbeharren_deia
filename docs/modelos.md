@@ -31,8 +31,8 @@ escenario = carentan.glb
 
 > **Partidas en línea.** Los modelos de personajes, armas y objetos son solo
 > visuales: cada jugador puede tener los suyos. El **escenario** no: cambia
-> las colisiones, así que el servidor y todos los jugadores deben tener el
-> mismo archivo. Si no coincide, el servidor rechaza la conexión con un aviso.
+> las colisiones, así que manda el de quien aloja la partida, y los demás
+> lo reciben al entrar.
 
 ## Formato
 
@@ -110,6 +110,11 @@ Por orden de impacto en el aspecto del juego:
 
 ### 3. Escenario — `escenario` (Carentan)
 
+Para empezar, en «Crear partida» pulsa el **+** que hay al final de los mapas: abre la carpeta
+`mapas` (junto a la de `modelos`) y deja dentro **Ejemplo.glb**, un mapa pequeño. Ábrelo en Blender,
+cámbialo y expórtalo a esa carpeta con otro nombre. Cada `.glb` que dejes ahí sale en el menú.
+(El ejemplo lo hace `tools/plantilla_mapa.py`.)
+
 Se hace entero en Blender, y el juego lo entiende por los **nombres de los
 objetos**:
 
@@ -119,6 +124,7 @@ objetos**:
 | `SALIDA_ALIADOS…`, `SALIDA_EJE…` | Puntos de reaparición: varios de cada uno, con un objeto vacío por punto. Son obligatorios. |
 | `BANDERA_ALIADOS`, `BANDERA_EJE` | Bases de las banderas (Captura la bandera) |
 | `BOMBA_A`, `BOMBA_B` | Objetivos de Buscar y destruir |
+| `AMETRALLADORA_ALIADOS`, `AMETRALLADORA_EJE` | Ametralladora fija; apunta hacia donde mire el objeto (+Z del juego) |
 | `PASO…` | Puntos de paso para que los bots sepan moverse. Si no hay, se reparten solos. |
 | `LIMITE` | Un objeto en una esquina del área jugable (el mapa es un cuadrado centrado en el origen) |
 

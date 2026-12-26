@@ -732,3 +732,78 @@ fn caer_a_solas_ante_los_zombis_no_acaba_la_partida() {
         assert!(people > 1 || back > 0, "no vuelve");
     }
 }
+
+/// Los bots ocupan las ametralladoras fijas, matan con ellas, y no se quedan a vivir ahí.
+#[test]
+fn los_bots_usan_las_ametralladoras() {
+    let (mut kills, mut uses, mut left, mut mans) = (0, 0, 0, 0u32);
+    for map in [0, deia::world::MERE, deia::world::PAMPLONA] {
+        let mut s = server(vec![Mode::Tdm], 12, Some(999));
+        s.reconfigure(ServerConfig { maps: vec![map], ..s.cfg.clone() });
+        let mut was = vec![NO_TURRET; 64];
+        let mut alive_kills = vec![0; 64];
+        let mut here = 0;
+        for _ in 0..200 * TICK_HZ {
+            s.update();
+            for (i, p) in s.slots.iter().enumerate() {
+                let Some(p) = p else { continue };
+                let now = if p.alive { p.ps.mounted } else { NO_TURRET };
+                if now != NO_TURRET {
+                    mans += 1;
+                    here += (was[i] == NO_TURRET) as u32;
+                    kills += (p.kills as u32).saturating_sub(alive_kills[i]);
+                } else if was[i] != NO_TURRET && p.alive {
+                    left += 1;
+                }
+                (was[i], alive_kills[i]) = (now, p.kills as u32);
+            }
+        }
+        println!("mapa {map}: {here} veces, {} bajas en total", total_kills(&s));
+        uses += here;
+    }
+    println!("{uses} veces, {left} abandonos, {kills} bajas, {:.0} s", mans as f32 / TICK_HZ as f32);
+    assert!(uses >= 3 && kills > 0 && left > 0);
+}
+
+/// Las oleadas traen zombis distintos, y la décima, un gigante al que se acierta en todo el cuerpo.
+#[test]
+fn hay_zombis_distintos_y_un_gigante() {
+    let share = |w: u16, k: u8| (0..100).filter(|i| zkind::pick(w, *i as f32 / 100.0) == k).count();
+    assert_eq!(share(1, zkind::WALKER), 100, "la primera oleada es la de siempre");
+    assert!(share(10, zkind::CRAWLER) > 5 && share(10, zkind::BRUTE) > 5 && share(40, zkind::WALKER) > 50);
+
+    let mut s = server(vec![Mode::Zombies], 0, None);
+    s.cfg.min_players = 1;
+    let addr: SocketAddr = format!("127.0.0.1:{}", s.local_port()).parse().unwrap();
+    let world = World::village();
+    let mut c = NetClient::connect(addr, "Solo").unwrap();
+    c.ready = true;
+    let mut giants = std::collections::HashSet::new();
+    let (mut crawled, mut close) = (0.0f32, false);
+    for _ in 0..150 * TICK_HZ {
+        c.update(&FrameInput::default(), DT, &world);
+        s.update();
+        if s.wave == 1 {
+            s.wave = 9;
+        }
+        if s.wave == 9 {
+            s.slots.iter_mut().flatten().filter(|p| p.zombie).for_each(|p| p.alive = false);
+        }
+        let me = s.slots.iter().flatten().find(|p| !p.zombie && p.alive).map(|p| p.ps.pos);
+        for (i, p) in s.slots.iter().enumerate() {
+            let Some(p) = p.as_ref().filter(|p| p.zombie && p.alive && s.wave == 10) else { continue };
+            match p.level {
+                zkind::GIANT => {
+                    giants.insert(i);
+                    assert!(p.health > 1000.0, "el gigante aguanta poco: {}", p.health);
+                    close |= me.is_some_and(|m| m.dist(p.ps.pos) < 3.0);
+                }
+                zkind::CRAWLER if p.ps.crouch > 1.9 => crawled = crawled.max(p.ps.vel.flat().len()),
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(giants.len(), 1, "gigantes: {giants:?}");
+    assert!(crawled > 1.2, "el que se arrastra va a {crawled}");
+    assert!(close, "el gigante no llega hasta el jugador");
+}

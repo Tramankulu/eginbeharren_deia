@@ -691,7 +691,7 @@ pub struct PlayerInfo {
     /// Arma en la mano (índice de `GUNS`)
     pub gun: u8,
     pub nation: u8,
-    /// Nivel (rango) del jugador
+    /// Nivel del jugador; en un zombi, su clase (`sim::zkind`)
     pub level: u8,
     pub bot: bool,
     /// Ametralladora montada que usa (255 = ninguna)

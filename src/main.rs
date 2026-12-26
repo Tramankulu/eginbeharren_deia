@@ -23,7 +23,8 @@ use deia::sfx;
 use deia::shader;
 use deia::tunel::{State as TunnelState, Tunnel};
 use teclas::{Action, Keys, ACTIONS};
-use deia::sim::{gun, slot_of, TRAINING_GUNS, level_of, mounted_gun, MOUNT_RANGE, NO_TURRET, nation, nation_name, perk, perk_info, team_name, GunKind, Loadout, GUNS, MAX_HEALTH, RANKS, stance, STAND_EYE};
+use deia::model::OwnMap;
+use deia::sim::{gun, slot_of, zkind, TRAINING_GUNS, level_of, mounted_gun, MOUNT_RANGE, NO_TURRET, nation, nation_name, perk, perk_info, team_name, GunKind, Loadout, GUNS, MAX_HEALTH, RANKS, stance, STAND_EYE};
 use deia::world::{Aabb, World};
 use macroquad::audio::{load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
 use macroquad::miniquad::{BlendState, BlendValue, Equation};
@@ -377,6 +378,7 @@ struct Corpse {
     side: u8,
     nation: u8,
     gun: u8,
+    size: f32,
     t: f32,
 }
 
@@ -1124,6 +1126,8 @@ struct App {
     options_tab: u8,
     options: bool,
     /// Fotos de los mapas, de tres en tres
+    /// Mapas propios y cuándo se miró la carpeta
+    own_maps: (f64, Vec<OwnMap>),
     map_photos: Texture2D,
     /// Apuntar y correr, cuando se activan con una pulsación
     aim_on: bool,
@@ -1339,6 +1343,7 @@ impl App {
             spectate: 0,
             rng: Rng::new((get_time() * 1e6) as u64 ^ 0xF44),
             clock: 0.0,
+            own_maps: (-9.0, Vec::new()),
             demo_step: 0,
             demo_view: 0,
             demo_gun: None,
@@ -1513,6 +1518,7 @@ impl App {
             // Con bots se puede empezar a jugar solo
             min_players: if self.settings.host_bots > 0 { 1 } else { 2 },
             wait_humans: true,
+            scene: self.own_maps.1.iter().find(|m| m.name == self.settings.host_scene).map(|m| (m.file.clone(), m.scale)),
             ..Default::default()
         }
     }
@@ -1527,6 +1533,10 @@ impl App {
         let mut cfg = self.host_config();
         if let Some(m) = training {
             cfg = ServerConfig { training: true, port: 0, modes: vec![m], bots: 7, bot_skill: deia::server::bot_skill_of(0), min_players: 1, maps: vec![(self.settings.host_map as u32).min(deia::world::MAPS.len() as u32 - 1)], ..cfg };
+        }
+        if let Some(Err(e)) = cfg.scene.as_ref().map(|(f, k)| deia::mapas::open(f, *k)) {
+            self.screen = Screen::Error(format!("El mapa «{}» no se puede abrir.\n{e}", self.settings.host_scene));
+            return false;
         }
         match spawn_listen_server(cfg) {
             Ok((port, stop, thread, live)) => {
@@ -1689,7 +1699,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
 
     /// Lo último que se jugó, para el botón «Jugar ya».
     fn last_play(&self) -> String {
-        let map = lang::tr(deia::world::MAPS.get(self.settings.host_map as usize).copied().unwrap_or("Todos, al azar"));
+        let map = if self.settings.host_scene.is_empty() { lang::tr(deia::world::MAPS.get(self.settings.host_map as usize).copied().unwrap_or("Todos, al azar")) } else { self.settings.host_scene.clone().into() };
         let modes = |m: &str| m.split(',').filter_map(Mode::parse).map(|m| lang::tr(m.name())).collect::<Vec<_>>().join(", ");
         match self.settings.last_play.split_once(':') {
             _ if self.host.is_some() => lang::tr("Tu partida abierta"),
@@ -1908,7 +1918,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let d = stepper(x, 342.0, col, "Nivel de los bots", levels[self.settings.host_bot_skill.min(3) as usize]);
         self.settings.host_bot_skill = (self.settings.host_bot_skill as i32 + d).clamp(0, 3) as u8;
         self.nation_stepper(x, 382.0, col);
-        self.settings.host_map = self.map_picker(Some(Rect::new(x2, 262.0, col, 154.0)), Rect::new(x, 428.0, w, 46.0), true, self.settings.host_map);
+        self.pick_host_map(Rect::new(x2, 262.0, col, 154.0), Rect::new(x, 428.0, w, 46.0), true);
 
         let line = |s: &str, y: f32, size: f32, c: Color| txt(s, x, y, fit(FontKind::Ui, s, size, w), c);
         line("Modos (se juegan en rotación, en este orden):", 500.0, 20.0, CREAM);
@@ -1969,18 +1979,31 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
     }
 
     /// Elegir mapa: la foto grande en `big` y todas en la tira `strip`; con `all`, también todos al azar. Devuelve el elegido.
-    fn map_picker(&self, big: Option<Rect>, strip: Rect, all: bool, cur: u8) -> u8 {
-        let n = deia::world::MAPS.len() + all as usize;
-        let cur = (cur as usize).min(n - 1);
+    /// Con `own`, al final van los mapas propios y un botón para añadir otro.
+    fn map_picker(&self, big: Option<Rect>, strip: Rect, all: bool, own: bool, cur: u8) -> u8 {
+        let base = deia::world::MAPS.len() + all as usize;
+        let mine: &[OwnMap] = if own { &self.own_maps.1 } else { &[] };
+        let n = base + mine.len() + own as usize;
+        let cur = cur as usize;
         let mut picked = cur;
         let mouse: Vec2 = mouse_position().into();
         let mut shown = cur;
+        let photo = |r: Rect, k: usize| {
+            if k < base {
+                return self.map_photo(r, k);
+            }
+            draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.16, 0.27, 0.25, 1.0));
+            // Un mapa propio no tiene foto: su inicial
+            let letter = mine.get(k - base).and_then(|m| m.name.chars().next()).map_or("+".into(), |c| c.to_uppercase().to_string());
+            let size = (r.h * 0.7).min(60.0);
+            txt_c(&letter, r.x + r.w / 2.0, r.y + r.h / 2.0 + size * 0.34, size, CREAM);
+        };
         let w = (strip.w + 6.0) / n as f32 - 6.0;
         for k in 0..n {
             let r = Rect::new(strip.x + k as f32 * (w + 6.0), strip.y, w, strip.h);
             let hover = r.contains(mouse);
             draw_rectangle(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0, if k == cur { GOLD } else { with_alpha(CREAM, if hover { 0.7 } else { 0.0 }) });
-            self.map_photo(r, k);
+            photo(r, k);
             if hover {
                 shown = k;
                 if is_mouse_button_pressed(MouseButton::Left) {
@@ -1990,12 +2013,46 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
         let big = big.unwrap_or(Rect::new(strip.x, strip.y + strip.h + 6.0, strip.w, 34.0));
         if big.h > 34.0 {
-            self.map_photo(big, shown);
+            photo(big, shown);
         }
         draw_rectangle(big.x, big.y + big.h - 34.0, big.w, 34.0, Color::new(0.04, 0.08, 0.08, 0.78));
-        let name = deia::world::MAPS.get(shown).copied().unwrap_or("Todos, al azar");
+        let name = match deia::world::MAPS.get(shown) {
+            Some(m) => m,
+            None if shown > 254 => "El mismo mapa",
+            None if shown < base => "Todos, al azar",
+            None => mine.get(shown - base).map_or("Añadir un mapa tuyo (.glb de Blender)", |m| &m.name),
+        };
         txt_c(name, big.x + big.w / 2.0, big.y + big.h - 10.0, fit(FontKind::Ui, name, 22.0, big.w - 20.0), CREAM);
         picked as u8
+    }
+
+    /// Mapa para la partida que se crea: uno del juego, todos al azar o uno propio.
+    fn pick_host_map(&mut self, big: Rect, strip: Rect, all: bool) {
+        // Se mira la carpeta cada dos segundos: basta con dejar el archivo dentro
+        if get_time() - self.own_maps.0 > 2.0 {
+            self.own_maps = (get_time(), deia::model::own_maps());
+        }
+        let base = deia::world::MAPS.len() + all as usize;
+        let mine = self.own_maps.1.iter().position(|m| m.name == self.settings.host_scene);
+        let cur = mine.map_or((self.settings.host_map as usize).min(base - 1), |k| base + k);
+        let k = self.map_picker(Some(big), strip, all, true, cur as u8) as usize;
+        if k == cur {
+            return;
+        }
+        if k < base {
+            self.settings.host_map = k as u8;
+            self.settings.host_scene.clear();
+        } else if let Some(m) = self.own_maps.1.get(k - base) {
+            self.settings.host_scene = m.name.clone();
+        } else if let Some(d) = deia::model::maps_dir() {
+            if std::fs::create_dir_all(&d).is_ok() {
+                if self.own_maps.1.is_empty() {
+                    // Uno pequeño para empezar: se abre en Blender y se cambia
+                    let _ = std::fs::write(d.join("Ejemplo.glb"), include_bytes!("../assets/modelos/ejemplo.glb"));
+                }
+                deia::update::open_outside(&d.to_string_lossy());
+            }
+        }
     }
 
     fn nation_stepper(&mut self, x: f32, y: f32, w: f32) {
@@ -2025,7 +2082,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             txt(l, x, 256.0 + k as f32 * 26.0, size, DIM);
         }
         self.nation_stepper(x, 320.0, 420.0);
-        self.settings.host_map = self.map_picker(Some(Rect::new(x + 460.0, 236.0, 420.0, 154.0)), Rect::new(x, 406.0, 880.0, 50.0), false, self.settings.host_map);
+        self.pick_host_map(Rect::new(x + 460.0, 236.0, 420.0, 154.0), Rect::new(x, 406.0, 880.0, 50.0), false);
         txt_c("Elige un modo para empezar:", cx, 490.0, 22.0, CREAM);
         for (k, m) in Mode::ALL.iter().enumerate() {
             if button(Rect::new(x + (k % 3) as f32 * 297.0, 504.0 + (k / 3) as f32 * 52.0, 286.0, 44.0), m.name()) {
@@ -2632,7 +2689,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                     let k = self.rng.index(3);
                     self.sounds.play_at(&self.sounds.death[k], 0.9 * voice(&self.world, p.pos + V3::UP, 32.0), p.pos, ear, yaw);
                 }
-                self.corpses.push(Corpse { id: p.id, pos: p.pos, yaw: p.yaw, side: p.side, nation: p.nation, gun: p.gun, t: if p.crouch > 1.5 { 0.5 } else { 0.0 } });
+                self.corpses.push(Corpse { id: p.id, pos: p.pos, yaw: p.yaw, side: p.side, nation: p.nation, gun: p.gun, size: if p.nation == nation::ZOMBIE { zkind::size(p.level) } else { 1.0 }, t: if p.crouch > 1.5 { 0.5 } else { 0.0 } });
             }
             if p.alive {
                 self.corpses.retain(|k| k.id != p.id);
@@ -2920,8 +2977,9 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 reload: self.reloading.get(&p.id).filter(|r| r.0 == p.gun && r.1 < 1.0).map(|r| r.1),
                 flinch: self.flinch.get(&p.id).map_or(0.0, |t| (t / 0.05).min(1.0) * (1.0 - t / 0.40).max(0.0)),
                 spare: [None; 2],
+                size: if p.nation == nation::ZOMBIE { zkind::size(p.level) } else { 1.0 },
                 salute: 0.0,
-                fine: false,
+            fine: false,
             };
             let walk = self.walk.get(&p.id).map(|w| w.1).unwrap_or(0.0);
             let sun = sun_vis(&self.world, p.pos + V3::UP * 1.2);
@@ -2941,7 +2999,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 dg.lod = self.r.lod(cam, p.pos);
                 figura::soldier(&mut dg, p.pos, p.yaw, None, walk, p.moving, &look);
             }
-            pg.blob_shadow(p.pos, 0.55, 0.35);
+            pg.blob_shadow(p.pos, 0.55 * look.size, 0.35);
             if self.flash.get(&p.id).copied().unwrap_or(-1.0) > 0.0 {
                 let f = V3::from_yaw_pitch(p.yaw, p.pitch);
                 let m = p.pos + V3::UP * (stance(1.3, 0.85, 0.36, p.crouch)) + f * 1.05 + V3::right_of_yaw(p.yaw) * 0.08;
@@ -2949,7 +3007,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             }
         }
         for k in self.corpses.iter().filter(|k| visible(cam, &Aabb::cs(k.pos, v3(4.4, 2.4, 4.4)), 400.0)) {
-            let look = SoldierLook { nation: k.nation, gun: k.gun, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k.id, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, fine: false };
+            let look = SoldierLook { nation: k.nation, gun: k.gun, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k.id, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, size: k.size, fine: false };
             let sun = sun_vis(&self.world, k.pos + V3::UP * 0.4);
             let pose = arte::SoldierPose { pos: k.pos, yaw: k.yaw, pitch: 0.0, moving: 0.0, sprint: false, crouch: 0.0, time: 0.0, dead: Some(k.t), sun };
             if k.nation == nation::ZOMBIE || !self.r.art.draw_soldier(k.side, false, &pose) {
@@ -2988,7 +3046,8 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                     reload: (view == 7 && k >= 3).then_some(0.24 * k as f32 - 0.44),
                     spare: [None; 2],
                     salute: 0.0,
-                fine: false,
+                    size: 1.0,
+                    fine: false,
                 };
                 let yaw = if view == 1 { 1.9 } else { -1.15 } + if view == 3 { 0.8 } else { 0.0 };
                 figura::soldier(&mut dg, pos, yaw, None, 0.9, if view == 7 && k >= 2 { 1.0 } else { matches!(pose, 1 | 4) as u8 as f32 }, &look);
@@ -3838,7 +3897,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             return;
         };
         if self.next.is_none() {
-            self.next = Some((mode, self.world.map_id.min(deia::world::MAPS.len() as u32 - 1) as u8));
+            self.next = Some((mode, if self.world.scene.is_some() { 255 } else { self.world.map_id.min(deia::world::MAPS.len() as u32 - 1) as u8 }));
             self.grab(false);
         }
         if self.pause || self.team_menu || self.loadout_menu {
@@ -3849,7 +3908,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let (x, y) = (screen_width() / 2.0 - w / 2.0, screen_height() - NEXT_H);
         panel(Rect::new(x - 16.0, y, w + 32.0, NEXT_H - 8.0), 0.95);
         txt("Elige lo siguiente:", x, y + 24.0, 20.0, CREAM);
-        map = self.map_picker(None, Rect::new(x, y + 36.0, w, 50.0), false, map);
+        map = self.map_picker(None, Rect::new(x, y + 36.0, w, 50.0), false, false, map);
         let mw = (w - 40.0) / 6.0;
         for (k, o) in Mode::ALL.iter().enumerate() {
             let r = Rect::new(x + k as f32 * (mw + 8.0), y + 134.0, mw, 32.0);
@@ -3941,6 +4000,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             reload,
             spare,
             salute,
+            size: 1.0,
             fine: true,
         };
         figura::soldier(dg, KIT_STAGE, yaw, None, 0.0, 0.0, &look);
@@ -4905,7 +4965,7 @@ async fn main() {
             next_frame().await;
         }
         // Lo que cuesta al procesador preparar veinte soldados, y cómo se ven a varias distancias
-        let look = |k: u8| SoldierLook { nation: k % 4, gun: deia::sim::nation_gun(k % 4, GunKind::Rifle), crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, fine: false };
+        let look = |k: u8| SoldierLook { nation: k % 4, gun: deia::sim::nation_gun(k % 4, GunKind::Rifle), crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, size: 1.0, fine: false };
         let cam = Cam { eye: v3(0.0, 1.7, -60.0), fwd: V3::Z, up: V3::UP, fov: 70.0 };
         for far in [6.0f32, 14.0, 24.0, 40.0, 70.0] {
             let (mut g, mut best) = (Geo::new(), [f64::MAX; 2]);

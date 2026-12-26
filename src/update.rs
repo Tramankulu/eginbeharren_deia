@@ -102,7 +102,8 @@ pub fn releases_page() -> String {
     format!("https://github.com/{REPO}/releases/latest")
 }
 
-fn open_in_browser(url: &str) -> bool {
+/// Abre una dirección o una carpeta con el programa del sistema.
+pub fn open_outside(url: &str) -> bool {
     if cfg!(windows) {
         command("cmd").args(["/C", "start", "", url]).spawn().is_ok()
     } else {
@@ -217,7 +218,7 @@ fn do_install(ver: &str) -> State {
         }
         Install::Other => {
             // Versión portable o compilada a mano: se abre la página de descargas
-            let _ = open_in_browser(&releases_page());
+            let _ = open_outside(&releases_page());
             State::Failed(releases_page())
         }
     }

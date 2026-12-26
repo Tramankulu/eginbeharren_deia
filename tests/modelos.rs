@@ -195,11 +195,9 @@ fn el_anfitrion_manda_su_mapa() {
     // Relleno que no se comprime ni se repite: así un trozo mal puesto se nota
     let pad: String = (0..60_000u64).map(|k| format!("{:016x}", k.wrapping_mul(0x9E37_79B9_7F4A_7C15))).collect();
     std::fs::write(dir.join("mapa.gltf"), scene().replacen('{', &format!("{{\"extras\":\"{pad}\","), 1)).unwrap();
-    std::fs::write(dir.join("modelos.txt"), "escenario = mapa.gltf escala=1").unwrap();
     std::env::set_var("DEIA_MODELOS", &dir);
-    let mut s = Server::bind(ServerConfig { port: 0, ..Default::default() }).unwrap();
-    // Quien entra no tiene ese mapa en su catálogo
-    std::fs::remove_file(dir.join("modelos.txt")).unwrap();
+    // Quien entra no tiene ese mapa entre los suyos
+    let mut s = Server::bind(ServerConfig { port: 0, scene: Some((dir.join("mapa.gltf"), 1.0)), ..Default::default() }).unwrap();
     std::env::set_var("XDG_CONFIG_HOME", &dir);
     std::env::set_var("APPDATA", &dir);
     let server: SocketAddr = format!("127.0.0.1:{}", s.local_port()).parse().unwrap();
@@ -275,6 +273,26 @@ fn el_anfitrion_manda_su_mapa() {
     std::thread::sleep(std::time::Duration::from_millis(20));
     assert!(spy.recv_from(&mut [0u8; 2048]).is_err());
     std::fs::remove_dir_all(&dir).ok();
+
+    // Los mapas propios salen de la carpeta, y uno roto no impide jugar
+    let mine = deia::model::maps_dir().unwrap();
+    std::fs::create_dir_all(&mine).unwrap();
+    std::fs::write(mine.join("Nuestro.glb"), scene()).unwrap();
+    std::fs::write(mine.join("roto.glb"), "nada").unwrap();
+    std::fs::write(mine.join("notas.txt"), "nada").unwrap();
+    let maps = deia::model::own_maps();
+    assert_eq!(maps.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["Nuestro", "roto"]);
+    let open = |k: usize| Server::bind(ServerConfig { port: 0, scene: Some((maps[k].file.clone(), 1.0)), ..Default::default() }).unwrap();
+    assert_eq!(open(1).world.map_id, 0);
+    let mut s = open(0);
+    assert!(s.world.scene.is_some());
+    // Al acabar se puede repetir ese mapa con otro modo, o pasar a uno del juego
+    s.phase = deia::net::Phase::Intermission;
+    s.choose(Choice::Play(deia::net::Mode::Dm, 255));
+    assert!(s.world.scene.is_some() && s.mode == deia::net::Mode::Dm);
+    s.phase = deia::net::Phase::Intermission;
+    s.choose(Choice::Play(deia::net::Mode::Tdm, deia::world::FARM));
+    assert!(s.world.scene.is_none() && s.world.map_id == deia::world::FARM);
 }
 
 /// Un mapa malicioso no cuelga el juego, no llena la memoria ni lee archivos del equipo.
@@ -313,4 +331,22 @@ fn aguanta_mapas_maliciosos() {
     }
     let _ = std::panic::take_hook();
     std::fs::remove_dir_all(dir.parent().unwrap()).ok();
+}
+
+/// El mapa de ejemplo sirve para jugar: los bots se encuentran y luchan.
+#[test]
+fn el_mapa_de_ejemplo_se_puede_jugar() {
+    use deia::server::*;
+    let file = std::path::PathBuf::from("assets/modelos/ejemplo.glb");
+    let mut s = Server::bind(ServerConfig { port: 0, bots: 8, scene: Some((file, 1.0)), ..Default::default() }).unwrap();
+    assert!(s.world.scene.is_some() && s.world.turrets.len() == 2 && s.world.allied_spawns.len() == 8);
+    for t in &s.world.turrets {
+        // Mira al centro, con los sacos delante
+        assert!(deia::math::V3::from_yaw(t.yaw).z * t.pos.z < 0.0, "{t:?}");
+    }
+    for _ in 0..120 * deia::sim::TICK_HZ {
+        s.update();
+    }
+    let kills: u32 = s.slots.iter().flatten().map(|p| p.kills as u32).sum();
+    assert!(kills > 5, "{kills} bajas");
 }

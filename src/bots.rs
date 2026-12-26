@@ -22,6 +22,8 @@ pub struct PView {
     pub zombie: bool,
     pub health: f32,
     pub carrying: bool,
+    /// Ametralladora fija que usa (255: ninguna)
+    pub mounted: u8,
     /// Lo rápido que se mueve (0..1)
     pub moving: f32,
 }
@@ -72,6 +74,8 @@ enum Plan {
     Flank { at: V3, until: f32 },
     /// Huir de una granada
     Evade { at: V3, until: f32 },
+    /// Ir a la ametralladora fija `k` y quedarse en ella
+    Gun { k: u8, until: f32 },
 }
 
 pub struct Brain {
@@ -79,6 +83,8 @@ pub struct Brain {
     pub zombie: bool,
     pub zombie_speed: f32,
     pub zombie_sprint: bool,
+    /// Va arrastrándose
+    pub zombie_crawls: bool,
     /// Frase que gritar al equipo (la recoge el servidor)
     pub say: Option<String>,
     rng: Rng,
@@ -118,9 +124,13 @@ pub struct Brain {
     /// Rodeo hacia el objetivo (por un flanco) y si ya se ha pasado por él
     via: Option<V3>,
     via_done: bool,
+    /// Cuándo puede volver a pensar en una ametralladora fija
+    gun_after: f32,
 }
 
 const FOV_COS: f32 = 0.35;
+/// Cuánto se aguanta en una ametralladora sin ver a nadie
+const GUN_PATIENCE: f32 = 18.0;
 
 /// Paso de un zombi de la oleada `wave` (fracción de la carrera o del andar de una
 /// persona, y si corre), con `luck` de 0 a 1. Al principio se arrastran; luego cada vez
@@ -147,6 +157,7 @@ impl Brain {
             zombie,
             zombie_speed: 0.6,
             zombie_sprint: false,
+            zombie_crawls: false,
             say: None,
             seq: 0,
             t: 0.0,
@@ -181,6 +192,7 @@ impl Brain {
             via: None,
             via_done: false,
             noticing: None,
+            gun_after: rng.range(0.0, 20.0),
             rng,
         }
     }
@@ -246,7 +258,8 @@ impl Brain {
             GunKind::Smg => 38.0,
             GunKind::Shotgun => 18.0,
             GunKind::Sniper => 100.0,
-            GunKind::Support | GunKind::Mounted => 55.0,
+            GunKind::Support => 55.0,
+            GunKind::Mounted => 70.0,
             _ => 60.0,
         };
         let mut best: Option<(u8, f32, V3, f32)> = None;
@@ -338,6 +351,10 @@ impl Brain {
             return self.think_zombie(cmd, v, world, ps, my_team, target);
         }
 
+        if let Some(t) = world.turrets.get(ps.mounted as usize) {
+            return self.man_gun(cmd, v, ps, t, target);
+        }
+
         // ---- Decisiones (unas cuatro veces por segundo) ----
         self.think_t -= dt;
         if self.think_t <= 0.0 {
@@ -356,8 +373,16 @@ impl Brain {
                 Plan::Evade { until, .. } if self.t < until => {}
                 Plan::Cover { until, .. } if self.t < until && (health < 85.0 || reloading) => {}
                 Plan::Flank { until, at } if self.t < until && ps.pos.dist_flat(at) > 2.0 && target.is_none() => {}
+                Plan::Gun { until, k } if self.t < until && health > 55.0 && target.as_ref().map_or(true, |t| t.pos.dist(ps.pos) > 12.0) && gun_free(v, world, me, k) => {}
                 _ => {
                     self.plan = Plan::Advance;
+                    if target.is_none() && self.t > self.gun_after {
+                        self.gun_after = self.t + 6.0;
+                        if let Some(k) = self.pick_gun(me, my_team, v, world, ps) {
+                            self.plan = Plan::Gun { k, until: self.t + 15.0 };
+                            self.gun_after = self.t + 60.0;
+                        }
+                    }
                     // Herido o recargando en pleno combate: buscar cobertura
                     if in_combat && (health < 55.0 && self.hurt_t < 2.0 || reloading && target.is_some()) {
                         if let Some(threat) = target.as_ref().map(|t| t.eye).or(self.last_known.map(|l| l.0 + V3::UP * 1.5)) {
@@ -403,6 +428,7 @@ impl Brain {
             // A dónde ir
             self.goal = match self.plan {
                 Plan::Cover { at, .. } | Plan::Flank { at, .. } | Plan::Evade { at, .. } => at,
+                Plan::Gun { k, .. } => world.turrets[k as usize].stand,
                 Plan::Advance => self.objective(me, my_team, v, world, ps),
             };
         }
@@ -527,6 +553,15 @@ impl Brain {
             cmd.buttons |= btn::PRONE;
         }
 
+        if let Plan::Gun { k, .. } = self.plan {
+            if world.turrets[k as usize].stand.dist(ps.pos) < 1.3 && ps.grounded && !ps.busy {
+                cmd.buttons |= btn::MOUNT;
+                self.wander_t = GUN_PATIENCE;
+                self.plan = Plan::Advance;
+                self.shout_any(&["¡Yo os cubro con la ametralladora!", "¡Ametralladora lista!"]);
+            }
+        }
+
         // Objetivos de modo que piden mantener «usar»
         if self.wants_use(my_team, v, ps) && target.is_none() {
             cmd.buttons |= btn::USE;
@@ -581,6 +616,71 @@ impl Brain {
         cmd
     }
 
+    /// Ametralladora libre a mano, si merece la pena: una por equipo, y no quien lleva la bandera.
+    fn pick_gun(&mut self, me: u8, team: u8, v: &BotView, world: &World, ps: &PState) -> Option<u8> {
+        let mine = |p: &&PView| p.alive && v.teams && p.team == team;
+        let busy = v.players.iter().filter(mine).any(|p| p.mounted != NO_TURRET || p.id == me && p.carrying);
+        if v.phase != Phase::Playing || busy || !self.rng.chance(0.5) {
+            return None;
+        }
+        // Con bandos, la del suyo: las otras miran hacia él
+        let ours = |side: u8| !matches!(v.mode, Mode::Tdm | Mode::Ctf | Mode::Sd | Mode::Hq) || side == ps.side;
+        (0..world.turrets.len() as u8)
+            .filter(|&k| ours(world.turrets[k as usize].side) && gun_free(v, world, me, k))
+            .map(|k| (k, world.turrets[k as usize].stand.dist(ps.pos)))
+            .filter(|g| g.1 < 30.0)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|g| g.0)
+    }
+
+    /// En la ametralladora: barre el arco, dispara a ráfagas y la deja si lo rodean, si le
+    /// cae una granada o si pasa un rato sin ver a nadie (por ejemplo, porque lo ciega el humo).
+    fn man_gun(&mut self, mut cmd: Cmd, v: &BotView, ps: &PState, t: &crate::world::Turret, target: Option<PView>) -> Cmd {
+        let eye = ps.eye();
+        self.stuck_t = 0.0;
+        self.stuck_from = ps.pos;
+        self.wander_t -= DT;
+        let in_arc = |p: V3| wrap_angle((p - eye).yaw() - t.yaw).abs() < MOUNT_ARC;
+        let flanked = target.as_ref().is_some_and(|p| !in_arc(p.eye) || p.pos.dist(ps.pos) < 5.0)
+            || target.is_none() && self.hurt_t < 0.1 && self.last_known.map_or(true, |l| !in_arc(l.0));
+        let grenade = v.grenades.iter().any(|g| g.0.dist(ps.pos) < 6.5 && g.1 < 2.8);
+        if flanked || grenade || self.wander_t <= 0.0 {
+            cmd.buttons |= btn::MOUNT;
+            self.gun_after = self.t + 45.0;
+            self.think_t = 0.0;
+        } else if let Some(p) = &target {
+            self.wander_t = GUN_PATIENCE;
+            let d = eye.dist(p.eye);
+            self.aim_err = self.aim_err * (1.0 - DT * (0.5 + 1.6 * self.skill)).max(0.0);
+            let jit = (1.0 - 0.8 * self.skill) * 0.014 * d;
+            let goal = p.pos + V3::UP * stance(1.15, 0.75, 0.22, p.crouch) + self.aim_err + v3((self.t * 3.1).sin(), (self.t * 2.3).sin() * 0.6, (self.t * 2.7).cos()) * jit;
+            let dir = (goal - eye).norm();
+            self.turn_to(dir.yaw(), dir.y.clamp(-1.0, 1.0).asin(), 1.5 + 2.5 * self.skill);
+            let err = angle_between(V3::from_yaw_pitch(self.yaw, self.pitch), dir);
+            self.pause -= DT;
+            if self.seen_for > 0.9 - 0.5 * self.skill && err < 0.05 + 0.5 / d.max(2.0) && self.pause <= 0.0 {
+                cmd.buttons |= btn::FIRE;
+                self.burst += DT;
+                // Ráfagas, y más descanso cuanto más caliente
+                if self.burst > 0.9 || ps.heat > 0.85 {
+                    self.burst = 0.0;
+                    self.pause = self.rng.range(0.4, 0.8) + ps.heat;
+                }
+            }
+        } else {
+            let look = match self.last_known.filter(|l| l.1 < 4.0 && in_arc(l.0)) {
+                Some((lk, _)) => (lk + V3::UP * 1.2 - eye).yaw(),
+                None => t.yaw + (self.t * 0.5).sin() * 0.7,
+            };
+            self.turn_to(look, 0.0, 1.0);
+        }
+        // El arma no gira más allá de su tope, y la cabeza tampoco
+        self.yaw = wrap_angle(t.yaw + wrap_angle(self.yaw - t.yaw).clamp(-MOUNT_ARC, MOUNT_ARC));
+        cmd.yaw = self.yaw;
+        cmd.pitch = self.pitch;
+        cmd
+    }
+
     fn think_zombie(&mut self, mut cmd: Cmd, v: &BotView, world: &World, ps: &PState, my_team: u8, target: Option<PView>) -> Cmd {
         // Va a por el vivo más cercano, lo vea o no
         let prey = target.or_else(|| {
@@ -590,6 +690,9 @@ impl Brain {
                 .min_by(|a, b| a.pos.dist(ps.pos).partial_cmp(&b.pos.dist(ps.pos)).unwrap_or(std::cmp::Ordering::Equal))
                 .cloned()
         });
+        if self.zombie_crawls {
+            cmd.buttons |= btn::PRONE;
+        }
         let Some(prey) = prey else { return cmd };
         self.repath -= DT;
         if self.repath <= 0.0 || self.next.dist_flat(ps.pos) < 0.8 {
@@ -799,6 +902,11 @@ impl Brain {
             }
         }
     }
+}
+
+/// ¿Está la ametralladora `k` en su sitio y sin nadie vivo al lado, aparte de `me`?
+fn gun_free(v: &BotView, world: &World, me: u8, k: u8) -> bool {
+    world.turrets.get(k as usize).is_some_and(|t| !t.carried && !v.players.iter().any(|p| p.alive && p.id != me && (p.mounted == k || p.pos.dist(t.stand) < 1.5)))
 }
 
 fn angle_between(a: V3, b: V3) -> f32 {

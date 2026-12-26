@@ -44,6 +44,8 @@ pub struct Settings {
     pub host_nation: u8,
     /// Mapa al crear partida o entrenar (ver `world::MAPS`); el siguiente al último, todos
     pub host_map: u8,
+    /// Mapa propio elegido, por su nombre (vacío: ninguno)
+    pub host_scene: String,
     /// Experiencia acumulada (rango)
     pub xp: u32,
     /// Equipamiento: arma corta, arma larga, pistola y ventaja
@@ -87,6 +89,7 @@ impl Default for Settings {
             host_bot_skill: 1,
             host_nation: 0,
             host_map: 0,
+            host_scene: String::new(),
             xp: 0,
             guns: [255; 3],
             perk: 0,
@@ -152,6 +155,7 @@ impl Settings {
                 "servidor_bots" => s.host_bots = v.parse().unwrap_or(s.host_bots),
                 "servidor_nivel_bots" => s.host_bot_skill = v.parse().unwrap_or(s.host_bot_skill),
                 "servidor_mapa" => s.host_map = v.parse().unwrap_or(0),
+                "servidor_mapa_propio" => s.host_scene = v.to_string(),
                 "servidor_aliados" => s.host_nation = crate::sim::parse_nation(v).unwrap_or(0),
                 "musica" => s.music = v.parse::<f32>().unwrap_or(0.5).clamp(0.0, 1.0),
                 "experiencia" => s.xp = v.parse().unwrap_or(0),
@@ -184,11 +188,12 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let mut t = self.base_text();
         t.push_str(&format!(
-            "servidor_bots={}\nservidor_nivel_bots={}\nservidor_aliados={}\nservidor_mapa={}\nmusica={:.2}\nexperiencia={}\narma_corta={}\narma_larga={}\nventaja={}\npistola={}\nejercito={}\nidioma={}\n",
+            "servidor_bots={}\nservidor_nivel_bots={}\nservidor_aliados={}\nservidor_mapa={}\nservidor_mapa_propio={}\nmusica={:.2}\nexperiencia={}\narma_corta={}\narma_larga={}\nventaja={}\npistola={}\nejercito={}\nidioma={}\n",
             self.host_bots,
             self.host_bot_skill,
             crate::sim::nation_short(self.host_nation),
             self.host_map,
+            self.host_scene,
             self.music,
             self.xp,
             self.guns[0],
