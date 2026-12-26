@@ -513,12 +513,25 @@ fn show_up(idx: u8) -> f32 {
 /// pasa de enseñar el cargador a enseñar el cerrojo, esté a un lado o al otro.
 fn reload_pose(idx: u8, cock: f32) -> [f32; 3] {
     let bolt = if gun(idx).kind == K::Pistol { [0.34, 0.40, 0.10] } else if bolt_on_left(idx) { [0.34, 0.30, 0.50] } else { [0.10, 0.24, -0.34] };
+    let (mag, bolt) = match gun(idx).name {
+        // Primero boca arriba, a soltar las vainas; luego abajo, a llenarlo
+        "Webley" => return [0, 1, 2].map(|k| lerp([0.30, 0.95, 0.30][k], [0.42, 0.10, 0.30][k], cock)),
+        // La portilla está a la derecha
+        "Nagant M1895" => return [0.55, 0.45, -0.30],
+        // El tubo se cruza por delante para ver entrar el cohete por detrás; el PIAT, por la boca
+        "PIAT" => return [0.50, -0.10, 0.10],
+        _ if gun(idx).kind == K::Rocket => return [1.25, 0.12, 0.0],
+        // Las del cargador a un lado o encima
+        _ => ([0.30, 0.34, 0.24], bolt),
+    };
     let mag = match gun(idx).kind {
+        // Al abrir y cerrar se vuelca hacia la mano del cerrojo; al llenarlo enseña la ventana
+        K::Rifle | K::Sniper => return [0, 1, 2].map(|k| lerp([0.34, 0.30, 0.30][k], [0.20, 0.26, -0.16][k], cock)),
         K::Pistol => [0.42, 0.62, 0.42],
         K::Shotgun => [0.55, 0.42, 0.85],
         _ if show_up(idx) > 0.0 => [0.24, 0.78, 0.55],
         _ if swaps_mag(idx) => [0.52, 0.42, 0.78],
-        _ => return [0.30, 0.34, 0.24],
+        _ => mag,
     };
     [0, 1, 2].map(|k| lerp(mag[k], bolt[k], cock))
 }
@@ -557,9 +570,9 @@ pub fn viewmodel(g: &mut Geo, eye: V3, fwd: V3, right: V3, up: V3, v: &ViewParam
     }
     // Al recargar, el arma sube y se ladea; con el cerrojo, solo un poco
     let mo = &v.motion;
-    let work = if kind == K::Pistol { v3(0.03, -0.02, 0.39) } else if kind == K::Rocket { v3(0.02, -0.10, 0.42) } else { v3(0.075, -0.030, 0.38) + v3(0.0, -0.10, 0.02) * (show_up(v.gun) * (1.0 - mo.cock)) };
+    let work = if kind == K::Pistol { v3(0.03, -0.02, 0.39) } else if gun(v.gun).name == "PIAT" { v3(0.02, -0.11, 0.46) } else if matches!(kind, K::Rifle | K::Sniper) { v3(0.055, -0.050, 0.30) } else if kind == K::Rocket { v3(0.0, -0.20, 1.05) } else { v3(0.075, -0.030, 0.38) + v3(0.0, -0.10, 0.02) * (show_up(v.gun) * (1.0 - mo.cock)) };
     off = off.lerp(work, mo.tilt);
-    off.y += mo.jolt * 0.010;
+    off.y += mo.jolt * 0.010 - mo.away * 0.75;
     let show = reload_pose(v.gun, mo.cock);
     yaw -= mo.tilt * show[0];
     pitch += mo.jolt * (0.025 + 0.030 * mo.tilt) + mo.tilt * show[1] + mo.turn * 0.02 * (1.0 - mo.tilt);
@@ -579,6 +592,9 @@ pub fn viewmodel(g: &mut Geo, eye: V3, fwd: V3, right: V3, up: V3, v: &ViewParam
     let pistol = matches!(kind, K::Pistol | K::Melee);
     let low = if pistol { 0.10 } else { 0.0 };
     let to_r = eye + right * 0.27 - up * (0.42 + low) - fwd * (0.12 - low);
+    // Al meter balas en un fusil el codo se abre, para que la manga libre el pomo del cerrojo
+    let clear = if matches!(kind, K::Rifle | K::Sniper) { mo.tilt * (1.0 - mo.cock) } else { 0.0 };
+    let to_r = to_r + (right * 0.30 + up * 0.20) * clear;
     // Si la mano izquierda sube a un cargador de arriba, el codo se abre y no tapa el arma
     let open = ((held.hands[1].at - eye).dot(up) + 0.16).clamp(0.0, 0.12) * 4.0;
     let to_l = eye - right * (0.36 + open) - up * (0.42 + low) + fwd * (0.05 + low);

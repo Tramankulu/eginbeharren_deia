@@ -242,6 +242,13 @@ pub struct Motion {
     pub open: f32,
     /// Lo que entra en el arma: 0 lejos, 1 dentro
     pub round: Option<f32>,
+    /// Balas que lleva la mano, y cuánto las ha empujado ya el pulgar (0 a 1)
+    pub count: u8,
+    pub push: f32,
+    /// Peine que salta del arma: cuánto ha volado (0 a 1) y las balas que aún lleva
+    pub toss: Option<(f32, u8)>,
+    /// El arma gastada se tira y sube otra: 0 en las manos, 1 fuera de la vista
+    pub away: f32,
     pub left: Reach,
     pub right: Reach,
     /// El arma sube y se ladea para enseñar lo que se hace
@@ -302,6 +309,19 @@ pub fn casing_of(idx: u8) -> (f32, f32, bool) {
 /// Dónde están las piezas `shot` segundos después del último disparo y con la
 /// recarga por `reload` (0..1). `dry`: el arma está vacía; `rounds`: cuántos cartuchos se
 /// meten, si van de uno en uno.
+/// Cómo se llena un fusil de cerrojo: cuántas veces va la mano, y si lleva peine o balas sueltas.
+/// Con mira no cabe el peine; con pocas balas gastadas no merece la pena.
+fn feeds(idx: u8, dry: bool, rounds: u32) -> (u32, bool) {
+    let d = gun(idx);
+    if d.kind == K::Sniper || !dry && rounds < 5 {
+        (if dry { 5 } else { rounds.clamp(1, 5) }, false)
+    } else {
+        (if dry { d.mag.div_ceil(5) } else { 1 }, true)
+    }
+}
+/// Entre qué alturas de la recarga se meten las balas de un fusil de cerrojo.
+const FEED: (f32, f32) = (0.27, 0.75);
+
 pub fn motion(idx: u8, shot: f32, dry: bool, reload: Option<f32>, rounds: u32) -> Motion {
     use Hold::*;
     let d = gun(idx);
@@ -374,15 +394,52 @@ pub fn motion(idx: u8, shot: f32, dry: bool, reload: Option<f32>, rounds: u32) -
         Load::Clip => {
             m.turn = trip(t, 0.10, 0.15, 0.86, 0.90);
             m.bolt = trip(t, 0.14, 0.23, 0.77, 0.87);
-            m.round = (t > 0.30 && t < 0.70).then(|| ramp(t, 0.34, 0.66));
-            m.right = Reach::at(t, 0.08, &[(0.02, Bolt), (0.23, Pouch), (0.31, Round), (0.67, Bolt), (0.91, Rest)]);
-            m.jolt = 0.6 * knock(t, 0.23) + 0.5 * knock(t, 0.63) + 0.8 * knock(t, 0.87);
+            m.cock = 1.0 - trip(t, 0.20, 0.30, 0.72, 0.80);
+            m.jolt = 0.6 * knock(t, 0.23) + 0.9 * knock(t, 0.87);
+            let (n, clip) = feeds(idx, dry, rounds);
+            let wide = (FEED.1 - FEED.0) / n as f32;
+            // Qué viaje es y cuánto lleva de él
+            let c = ((t - FEED.0) / wide).clamp(0.0, n as f32);
+            let (k, u) = (c.floor().min(n as f32 - 1.0), c - c.floor().min(n as f32 - 1.0));
+            let at = |k: f32, u: f32| FEED.0 + (k + u) * wide;
+            if clip {
+                m.count = 5;
+                // El pulgar baja las balas; el peine vacío se queda puesto hasta que lo quitan
+                m.push = ramp(u, 0.52, 0.80);
+                let last = k == n as f32 - 1.0;
+                m.round = (t > FEED.0 && (u < 0.88 || last && t < 0.80)).then(|| ramp(u, 0.02, 0.44));
+                let off = if t >= 0.80 { Some(0.80) } else if last && k > 0.0 && u < 0.5 { Some(at(k - 1.0, 0.88)) } else { None };
+                m.toss = off.map(|t0| ((t - t0) / 0.17, 0)).filter(|q| q.0 < 1.0);
+                m.jolt += 0.5 * knock(t, at(k, 0.46)) + 0.7 * knock(t, at(k, 0.80));
+                let mut path = vec![(0.02, Bolt), (0.215, Pouch)];
+                for q in 0..n {
+                    path.push((at(q as f32, 0.0) - 0.03, Round));
+                    path.push((at(q as f32, 0.88), if q + 1 < n { Pouch } else { Bolt }));
+                }
+                path.push((0.91, Rest));
+                m.right = Reach::at(t, 0.07, &path);
+            } else {
+                m.count = 1;
+                m.round = (t > FEED.0 && t < FEED.1).then(|| trip(u, 0.02, 0.62, 0.74, 1.0));
+                m.push = if u < 0.80 { ramp(u, 0.60, 0.72) } else { 1.0 };
+                m.jolt += 0.4 * knock(t, at(k, 0.66));
+                m.right = Reach::at(t, 0.08, &[(0.02, Bolt), (0.20, Round), (FEED.1 - 0.02, Bolt), (0.91, Rest)]);
+            }
         }
         Load::EnBloc => {
             m.bolt = if dry { 1.0 - ramp(t, 0.77, 0.80) } else { trip(t, 0.10, 0.18, 0.77, 0.80) };
-            m.round = (t > 0.28 && t < 0.72).then(|| ramp(t, 0.34, 0.66));
-            m.right = if dry { Reach::at(t, 0.10, &[(0.06, Pouch), (0.29, Round), (0.70, Rest)]) } else { Reach::at(t, 0.08, &[(0.01, Bolt), (0.19, Pouch), (0.29, Round), (0.70, Rest)]) };
-            m.jolt = 0.6 * knock(t, 0.64) + knock(t, 0.79);
+            m.count = 8;
+            m.round = (t > 0.28 && t < 0.72).then(|| ramp(t, 0.32, 0.56));
+            m.push = ramp(t, 0.58, 0.69);
+            m.cock = trip(t, 0.66, 0.76, 0.86, 1.0);
+            // A medias: abre, y el peine empezado salta con las balas que le quedan
+            if !dry {
+                m.toss = (0.20..0.42).contains(&t).then(|| ((t - 0.20) / 0.22, 8u32.saturating_sub(rounds).clamp(1, 7) as u8));
+                m.jolt = 0.7 * knock(t, 0.20);
+            }
+            // Mete el pulgar y lo quita deprisa, antes de que el cerrojo lo pille
+            m.right = if dry { Reach::at(t, 0.10, &[(0.06, Pouch), (0.27, Round), (0.70, Rest)]) } else { Reach::at(t, 0.08, &[(0.01, Bolt), (0.20, Pouch), (0.28, Round), (0.70, Rest)]) };
+            m.jolt += 0.6 * knock(t, 0.69) + 1.2 * knock(t, 0.79);
         }
         Load::Shells | Load::Gate => {
             // En segundos: lo que dura depende de los que falten
@@ -393,17 +450,29 @@ pub fn motion(idx: u8, shot: f32, dry: bool, reload: Option<f32>, rounds: u32) -
             m.tilt = trip(s, 0.0, 0.30, total - 0.30, total);
             m.round = (0.0..n).contains(&c).then(|| trip(c.fract(), 0.05, 0.62, 0.70, 1.0));
             m.left = Reach::at(s, 0.16, &[(0.02, Pouch), (LOAD_IN - 0.12, Round), (total - LOAD_OUT, Rest)]);
-            m.jolt = if m.round.is_some() { 0.4 * knock(c.fract(), 0.62) } else { 0.0 };
-            if how == Load::Shells {
+            m.jolt = if m.round.is_some() { 0.6 * knock(c.fract(), 0.62) } else { 0.0 };
+            // Con un cartucho ya en la recámara no hace falta bombear
+            if how == Load::Shells && dry {
                 m.bolt = trip(s, total - 0.30, total - 0.20, total - 0.16, total - 0.05);
                 m.jolt += 0.8 * knock(s, total - 0.05);
             }
         }
         Load::Break => {
             m.open = trip(t, 0.08, 0.20, 0.78, 0.86);
-            m.round = (t > 0.30 && t < 0.70).then(|| ramp(t, 0.36, 0.64));
-            m.left = Reach::at(t, 0.10, &[(0.18, Pouch), (0.30, Round), (0.70, Rest)]);
-            m.jolt = 0.6 * knock(t, 0.20) + 0.4 * knock(t, 0.64) + knock(t, 0.86);
+            // Boca arriba para que caigan las vainas; luego abajo, y de tres en tres
+            m.cock = trip(t, 0.24, 0.34, 0.76, 0.88);
+            m.count = 3;
+            m.push = (t < 0.52) as u8 as f32;
+            m.round = [0.30, 0.52].iter().find(|a| (0.0..0.22).contains(&(t - **a))).map(|a| ramp(t, a + 0.01, a + 0.17));
+            m.left = Reach::at(t, 0.08, &[(0.10, Pouch), (0.28, Round), (0.52, Pouch), (0.545, Round), (0.74, Rest)]);
+            m.jolt = 1.1 * knock(t, 0.20) + 0.5 * knock(t, 0.47) + 0.5 * knock(t, 0.69) + 1.2 * knock(t, 0.86);
+        }
+        Load::Rocket if d.name == "Panzerfaust" => {
+            // De un solo uso: el tubo gastado se tira y se saca otro
+            m.tilt = 0.0;
+            m.away = trip(t, 0.06, 0.34, 0.52, 0.88);
+            m.mag = 1.0 - ramp(t, 0.40, 0.46);
+            m.jolt = 0.8 * knock(t, 0.88);
         }
         Load::Rocket => {
             m.mag = 1.0 - ramp(t, 0.30, 0.70);
@@ -422,7 +491,11 @@ pub fn reload_noises(idx: u8, dry: bool, rounds: u32) -> Vec<(f32, Pieza)> {
     if let Some(each) = one_by_one(d) {
         let total = reload_secs(d, rounds.max(1), dry);
         let shell = d.kind == K::Shotgun;
-        let mut v = vec![if shell { (total - 0.30, CorrederaEscopeta) } else { (total - 0.25, RevolverCierra) }];
+        let mut v = match (shell, dry) {
+            (true, true) => vec![(total - 0.30, CorrederaEscopeta)],
+            (true, false) => vec![],
+            _ => vec![(total - 0.25, RevolverCierra)],
+        };
         v.extend((0..rounds.max(1)).map(|k| (LOAD_IN + each * (k as f32 + 0.62), if shell { Cartucho } else { Bala })));
         if !shell {
             v.push((0.12, RevolverAbre));
@@ -440,10 +513,18 @@ pub fn reload_noises(idx: u8, dry: bool, rounds: u32) -> Vec<(f32, Pieza)> {
             };
             if dry { vec![(0.13, out), (0.54, into), (0.75, cock)] } else { vec![(0.18, out), (0.73, into), (0.75, cock)] }
         }
-        Load::Clip => return vec![(0.10, CerrojoAbre), (0.50, Peine), (0.80, CerrojoCierra)],
+        Load::Clip => {
+            let (n, clip) = feeds(idx, dry, rounds);
+            let wide = (FEED.1 - FEED.0) / n as f32;
+            let mut v = vec![(0.10, CerrojoAbre)];
+            v.extend((0..n).map(|k| (FEED.0 + (k as f32 + if clip { 0.50 } else { 0.62 }) * wide, if clip { Peine } else { Bala })));
+            v.push((0.80, CerrojoCierra));
+            return v;
+        }
         Load::EnBloc => return vec![(0.10, CerrojoAbre), (0.58, PeineGarand), (0.78, SueltaCerrojo)][dry as usize..].to_vec(),
         Load::Shells | Load::Gate => Vec::new(), // de uno en uno: arriba
-        Load::Break => return vec![(0.10, RevolverAbre), (0.24, Casquillo), (0.58, Peine), (0.80, RevolverCierra)],
+        Load::Break => return vec![(0.10, RevolverAbre), (0.24, Casquillo), (0.46, Bala), (0.68, Bala), (0.80, RevolverCierra)],
+        Load::Rocket if d.name == "Panzerfaust" => return vec![(0.30, CargadorFuera), (0.84, CargadorDentro)],
         Load::Rocket => return vec![(0.18, Cartucho), (0.66, CargadorDentro)],
     };
     if !dry {
@@ -494,6 +575,28 @@ pub fn cartridge(g: &mut Geo, p: V3, d: V3, (rad, len, shell): (f32, f32, bool),
     g.cylinder(p - h, p + h, rad, rad * 0.82, 8, BRASS, true);
     if bullet {
         g.cylinder(p + h, p + h * 1.75, rad * 0.62, rad * 0.12, 7, COPPER, true);
+    }
+}
+
+/// Un peine con `n` balas (una sola va sin él), centrado en el origen de `at`. Han bajado
+/// `sunk`, y las que quedan por debajo de `floor` ya están dentro del arma.
+#[allow(clippy::too_many_arguments)]
+fn clip(g: &mut Geo, at: impl Fn(V3) -> V3, ax: [V3; 3], size: (f32, f32, bool), n: u8, bloc: bool, sunk: f32, floor: Option<f32>) {
+    let rows = if bloc { 2 } else { 1 };
+    for k in 0..n {
+        let y = if n == 1 && !bloc { 0.0 } else { (k / rows) as f32 * 0.0118 - 0.020 } - sunk;
+        if floor.is_none_or(|v| y > v) {
+            cartridge(g, at(v3(if bloc { (k % 2) as f32 * 0.0116 - 0.0058 } else { 0.0 }, y, 0.0)), ax[2], size, true);
+        }
+    }
+    g.set(m::GUN);
+    if bloc && floor.is_none_or(|v| -sunk > v - 0.010) {
+        for s in [-1.0, 1.0] {
+            g.obox(at(v3(0.0126 * s, -0.004 - sunk, -0.020)), ax, [0.0012, 0.022, 0.016], STEEL);
+        }
+        g.obox(at(v3(0.0, -0.004 - sunk, -0.036)), ax, [0.0134, 0.022, 0.0014], STEEL);
+    } else if !bloc && n != 1 {
+        g.obox(at(v3(0.0, 0.004, -0.026)), ax, [0.0075, 0.032, 0.003], STEEL);
     }
 }
 
@@ -692,13 +795,14 @@ pub fn gun_held(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3], mo: &Motion, near: 
         let path = |from: V3, via: V3, to: V3| from * (far * far) + via * (2.0 * k * far) + to * (k * k);
         match how {
             Load::Clip | Load::EnBloc => {
-                // Viene de la derecha, se pone encima y el pulgar lo empuja abajo
-                let c = base + turn(path(from(0, v3(0.20, -0.22, port.0 - 0.10)), v3(0.05, port.1 + 0.16, port.0), v3(0.0, port.1 + if how == Load::EnBloc { -0.010 } else { 0.004 }, port.0)));
-                round_at = c + u * 0.028 + r * 0.012 - f * 0.006;
-                for n in 0..5 {
-                    cartridge(g, c + u * (n as f32 * 0.0118 - 0.020), f, size, true);
-                }
-                g.set(m::GUN).obox(c + u * 0.004 - f * 0.026, ax, [0.0075, 0.032, 0.003], STEEL);
+                // Viene de la derecha, se apoya encima y el pulgar empuja abajo
+                let bloc = how == Load::EnBloc;
+                let top = port.1 + if mo.count > 1 { 0.030 } else { 0.012 };
+                let c = path(from(0, v3(0.20, -0.22, port.0 - 0.10)), v3(0.05, port.1 + 0.16, port.0), v3(0.0, top, port.0));
+                // Lo que ya ha bajado de la ventana no se ve
+                let sunk = mo.push * if bloc { 0.075 } else if mo.count > 1 { 0.066 } else { 0.030 };
+                clip(g, |q| base + turn(c + q), ax, size, mo.count, bloc, sunk, (k > 0.98).then_some(port.1 - 0.012 - c.y));
+                round_at = base + turn(c) + u * (if mo.count > 1 { 0.030 } else { 0.010 } - sunk * 0.8) + r * 0.012 - f * 0.006;
             }
             Load::Shells => {
                 let (z, y) = a.gate.unwrap_or(port);
@@ -712,6 +816,9 @@ pub fn gun_held(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3], mo: &Motion, near: 
                 let d = if how == Load::Break { (f * hc - u * hs).norm() } else { f };
                 let (ra, rb) = (r, d.cross(r));
                 for n in 0..if how == Load::Break { 6 } else { 1 } {
+                    if how == Load::Break && (n < 3) != (mo.push > 0.5) {
+                        continue;
+                    }
                     let q = n as f32 / 6.0 * 2.0 * PI;
                     let ring = if how == Load::Break { (ra * q.cos() + rb * q.sin()) * 0.013 } else { V3::ZERO };
                     cartridge(g, round_at + ring, d, (0.0052, 0.024, false), true);
@@ -726,6 +833,14 @@ pub fn gun_held(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3], mo: &Motion, near: 
             }
             _ => round_at = base + turn(mag_at),
         }
+    }
+
+    // Peine que salta: arriba, a la derecha y dando vueltas
+    if let Some((k, n)) = mo.toss {
+        let c = at(0.0, port.1 + 0.02, port.0) + r * (0.34 * k) + u * (0.40 * k) - V3::UP * (0.62 * k * k) - f * (0.05 * k);
+        let (ts, tc) = (k * 9.0).sin_cos();
+        let (tu, tf) = (u * tc + f * ts, f * tc - u * ts);
+        clip(g, |q| c + r * q.x + tu * q.y + tf * q.z, [r, tu, tf], casing_of(idx), n, how == Load::EnBloc, 0.0, None);
     }
 
     g.set(m::PLAIN);
@@ -826,6 +941,27 @@ mod tests {
         }
         let by_name = |n: &str| GUNS.iter().position(|d| d.name == n).unwrap() as u8;
         assert!(["MP40", "BAR", "StG 44"].iter().all(|n| bolt_on_left(by_name(n))) && !bolt_on_left(by_name("Thompson")));
+    }
+
+    /// Los fusiles, vacíos, con peine; a medias, con las balas que faltan; con mira, siempre sueltas.
+    #[test]
+    fn cada_fusil_se_llena_a_su_manera() {
+        let by_name = |n: &str| GUNS.iter().position(|d| d.name == n).unwrap() as u8;
+        assert_eq!(feeds(by_name("Kar98k"), true, 5), (1, true));
+        assert_eq!(feeds(by_name("Lee-Enfield"), true, 10), (2, true));
+        assert_eq!(feeds(by_name("Kar98k"), false, 3), (3, false));
+        assert!(!feeds(by_name("Kar98k (mira)"), true, 5).1);
+        // Tantos ruidos como viajes de la mano
+        let load = |k: u8, dry: bool, n: u32| reload_noises(k, dry, n).iter().filter(|q| matches!(q.1, Pieza::Bala | Pieza::Peine)).count();
+        assert_eq!((load(by_name("Lee-Enfield"), true, 10), load(by_name("Mosin-Nagant"), false, 3)), (2, 3));
+        // El Garand a medias escupe el peine con lo que le queda; vacío, ya lo escupió
+        let g = by_name("M1 Garand");
+        assert_eq!(motion(g, 9.0, false, Some(0.3), 3).toss.unwrap().1, 5);
+        assert!((0..100).all(|n| motion(g, 9.0, true, Some(n as f32 / 100.0), 8).toss.is_none()));
+        // La escopeta solo se bombea si estaba vacía
+        let s = by_name("Winchester M1897");
+        let pumps = |dry| (0..200).any(|n| motion(s, 9.0, dry, Some(n as f32 / 200.0), 3).bolt > 0.9);
+        assert!(pumps(true) && !pumps(false));
     }
 
     /// Al terminar de disparar y de recargar, todo vuelve a su sitio y sin saltos.

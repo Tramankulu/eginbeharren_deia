@@ -4771,7 +4771,7 @@ impl App {
                 } else {
                     // DEIA_RECARGA=parcial: con balas aún dentro
                     let dry = std::env::var("DEIA_RECARGA").map_or(true, |v| v != "parcial");
-                    let at = |t: f32| armas::motion(g, 9.0, dry, Some(t), 6);
+                    let at = |t: f32| armas::motion(g, 9.0, dry, Some(t), if dry { 6 } else { 3 });
                     // Cadera, apuntando, cerrojo atrás y tres momentos de la recarga
                     let m = [Default::default(), Default::default(), armas::motion(g, armas::eject_delay(g).unwrap_or(9.0), false, None, 0), at(0.27), at(0.52), at(0.80)][pose];
                     // Con DEIA_RECARGA, seis momentos de la recarga

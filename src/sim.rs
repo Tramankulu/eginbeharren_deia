@@ -639,9 +639,10 @@ impl PState {
     fn hands(&self) -> f32 {
         if self.perk == perk::QUICK_HANDS { 0.7 } else { 1.0 }
     }
-    /// Cartuchos que se van a meter en la recarga en curso, si es de uno en uno.
+    /// Cartuchos que se van a meter en la recarga en curso.
     pub fn rounds(&self) -> u32 {
-        one_by_one(self.gun()).map_or(0, |each| ((self.reload_total / self.hands() - LOAD_IN - LOAD_OUT) / each).round().max(0.0) as u32)
+        let a = &self.ammo[self.slot as usize];
+        one_by_one(self.gun()).map_or(self.gun().mag.saturating_sub(a.mag).min(a.reserve), |each| ((self.reload_total / self.hands() - LOAD_IN - LOAD_OUT) / each).round().max(0.0) as u32)
     }
     /// Avance de la recarga (0..1), si se está recargando.
     pub fn reloading(&self) -> Option<f32> {
