@@ -105,6 +105,8 @@ pub fn bot_skill_of(level: u8) -> f32 {
 }
 
 pub const SD_ROUND_TIME: f32 = 150.0;
+/// Jugando solo a zombis no se pierde al caer: se gana al superar esta oleada.
+pub const SOLO_WAVES: u16 = 10;
 pub const SD_BOMB_TIME: f32 = 45.0;
 pub const SD_PLANT_TIME: f32 = 5.0;
 pub const SD_DEFUSE_TIME: f32 = 7.0;
@@ -1571,7 +1573,7 @@ impl Server {
             }
         }
         let text = match self.mode {
-            Mode::Zombies => format!("Fin de la partida: habéis resistido {} oleadas", self.wave.saturating_sub(1)),
+            Mode::Zombies => format!("Fin de la partida: habéis resistido {} oleadas", self.team_scores[0]),
             Mode::Dm => {
                 let best = self.slots.iter().flatten().max_by_key(|s| (s.score, s.kills));
                 match best {
@@ -1968,6 +1970,8 @@ impl Server {
         }
 
         let can_respawn = matches!(self.phase, Phase::Warmup | Phase::Playing) && (!matches!(self.mode, Mode::Sd | Mode::Zombies) || self.phase == Phase::Warmup);
+        // Quien juega solo contra los zombis vuelve enseguida: si no, caer sería el final
+        let solo = self.mode == Mode::Zombies && self.phase == Phase::Playing && self.human_count() == 1;
         let waiting = self.waiting_for_humans();
         let mut to_spawn = Vec::new();
         for (i, s) in self.slots.iter_mut().enumerate() {
@@ -1994,7 +1998,7 @@ impl Server {
                 }
             } else {
                 s.respawn_t -= dt;
-                if s.respawn_t <= 0.0 && can_respawn {
+                if s.respawn_t <= 0.0 && (can_respawn || solo && !s.is_bot()) {
                     to_spawn.push(i);
                 }
             }
@@ -2572,7 +2576,7 @@ impl Server {
                 }
             }
         }
-        if living == 0 {
+        if living == 0 && self.human_count() != 1 {
             self.team_scores[0] = self.wave.saturating_sub(1);
             self.end_match();
             return;
@@ -2583,6 +2587,10 @@ impl Server {
                 if self.slots[i].as_ref().map(|s| !s.zombie).unwrap_or(false) {
                     self.give_xp(i, xp::WAVE, xp_reason::WAVE);
                 }
+            }
+            if self.human_count() == 1 && self.wave >= SOLO_WAVES {
+                self.end_match();
+                return;
             }
             self.announce(format!("¡Oleada {} superada! La siguiente llega en 10 segundos", self.wave), tone::ALLIES);
             self.wave_break = 10.0;

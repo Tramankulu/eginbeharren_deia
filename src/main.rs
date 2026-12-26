@@ -1503,7 +1503,7 @@ impl App {
             port: self.settings.host_port,
             max_players: self.settings.host_max as usize,
             modes: if modes.is_empty() { vec![Mode::Tdm] } else { modes },
-            bots: self.settings.host_bots as usize,
+            bots: if self.settings.host_bots == 1 { 2 } else { self.settings.host_bots as usize },
             bot_skill: deia::server::bot_skill_of(self.settings.host_bot_skill),
             allied_nation: self.settings.host_nation,
             maps: match self.settings.host_map as u32 {
@@ -1901,7 +1901,9 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         self.settings.host_max = (self.settings.host_max as i32 + d).clamp(2, MAX_PLAYERS as i32) as u8;
         let bots = if self.settings.host_bots == 0 { "Sin bots".to_string() } else { format!("Hasta {}", self.settings.host_bots) };
         let d = stepper(x, 302.0, col, "Bots", &bots);
-        self.settings.host_bots = (self.settings.host_bots as i32 + d).clamp(0, MAX_PLAYERS as i32 - 1) as u8;
+        // «Hasta 1» contándote a ti sería ninguno: de 0 se pasa a 2
+        let step = if d > 0 && self.settings.host_bots == 0 || d < 0 && self.settings.host_bots <= 2 { 2 * d } else { d };
+        self.settings.host_bots = (self.settings.host_bots as i32 + step).clamp(0, MAX_PLAYERS as i32 - 1) as u8;
         let levels = ["Novatos", "Regulares", "Veteranos", "Élite"];
         let d = stepper(x, 342.0, col, "Nivel de los bots", levels[self.settings.host_bot_skill.min(3) as usize]);
         self.settings.host_bot_skill = (self.settings.host_bot_skill as i32 + d).clamp(0, 3) as u8;
@@ -3426,7 +3428,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             // Muerto
             let line = if !c.ready {
                 "Elige tus armas para entrar en combate".to_string()
-            } else if s.mode == Mode::Zombies && s.phase == Phase::Playing {
+            } else if s.mode == Mode::Zombies && s.phase == Phase::Playing && s.players.iter().filter(|p| !p.bot).count() > 1 {
                 "Has caído: volverás con la próxima oleada si tus compañeros resisten".to_string()
             } else if s.mode == Mode::Sd && s.phase == Phase::Playing {
                 "Estás fuera de combate hasta la próxima ronda · Clic: cambiar de cámara".to_string()

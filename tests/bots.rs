@@ -418,6 +418,11 @@ fn todos_los_modos_acaban_y_cambian_de_mapa() {
         for _ in 0..20 * 60 * TICK_HZ {
             c.update(&FrameInput::default(), DT, &world);
             s.update();
+            if mode == Mode::Zombies && s.phase == Phase::Playing {
+                // A solas se acaba al superar la última oleada
+                s.wave = SOLO_WAVES;
+                s.slots.iter_mut().flatten().filter(|p| p.zombie).for_each(|p| p.alive = false);
+            }
             ended |= s.phase == Phase::Intermission;
             if ended && s.phase != Phase::Intermission {
                 break;
@@ -452,9 +457,9 @@ fn al_acabar_se_elige_lo_siguiente() {
     s.choose(Choice::Play(Mode::Tdm, 1));
     assert_eq!((s.mode, s.world.map_id), (Mode::Zombies, 0));
     s.wave = 5;
-    until(&mut s, &|s| s.phase == Phase::Intermission);
+    s.choose(Choice::End);
     s.choose(Choice::Wave);
-    until(&mut s, &|s| s.phase == Phase::Playing && alive(s));
+    until(&mut s, &|s| s.wave == 5 && s.phase == Phase::Playing && alive(s));
     assert_eq!(s.wave, 5, "no se repite la misma oleada");
     s.choose(Choice::End);
     assert_eq!(s.phase, Phase::Intermission);
@@ -690,5 +695,40 @@ fn la_ametralladora_solo_se_fija_donde_cabe() {
             assert!(spot.pos.dist(t.pos) < 0.15, "mapa {map}, nido {k}: {:?} y era {:?}", spot.pos, t.pos);
             assert!(w.turret_spot(t.stand + V3::UP * 8.0, t.yaw).is_none(), "en el aire");
         }
+    }
+}
+
+/// Solo contra los zombis: caer no acaba la partida ni repite la oleada; se vuelve y se sigue.
+/// Con otra persona, si caen todos, sí se acaba.
+#[test]
+fn caer_a_solas_ante_los_zombis_no_acaba_la_partida() {
+    for (bots, people) in [(0, 1), (4, 1), (0, 2)] {
+        let mut s = server(vec![Mode::Zombies], bots, None);
+        (s.cfg.min_players, s.cfg.wait_humans) = (1, true);
+        let addr: SocketAddr = format!("127.0.0.1:{}", s.local_port()).parse().unwrap();
+        let world = World::village();
+        let mut all: Vec<_> = (0..people).map(|k| NetClient::connect(addr, &format!("Solo {k}")).unwrap()).collect();
+        all.iter_mut().for_each(|c| c.ready = true);
+        let (mut deaths, mut back, mut was, mut wave, mut ended) = (0, 0, false, 0, false);
+        for _ in 0..150 * TICK_HZ {
+            for c in all.iter_mut() {
+                c.update(&FrameInput::default(), DT, &world);
+            }
+            s.update();
+            ended |= s.phase == Phase::Intermission;
+            assert!(ended || s.wave >= wave, "se repite la oleada");
+            wave = s.wave;
+            for p in s.slots.iter_mut().flatten().filter(|p| !p.zombie && p.alive) {
+                p.health = p.health.min(1.0);
+            }
+            let alive = s.slots.iter().flatten().any(|p| !p.is_bot() && p.alive);
+            deaths += (was && !alive) as u32;
+            back += (deaths > 0 && !was && alive) as u32;
+            was = alive;
+        }
+        println!("{people} personas y {bots} bots: {deaths} muertes, {back} vueltas, acabada: {ended}");
+        assert!(deaths > 0, "no lo han matado");
+        assert_eq!(ended, people > 1, "{people} personas, {bots} bots");
+        assert!(people > 1 || back > 0, "no vuelve");
     }
 }
