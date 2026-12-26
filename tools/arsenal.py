@@ -241,7 +241,7 @@ def winchester(L):
 
 
 def thompson(L):
-    """M1928A1: aletas en el cañón, compensador en la boca y empuñadura delantera."""
+    """Guardamanos de madera, compensador en la boca y empuñadura delantera."""
     s = Arma(L)
     f = [(-34, -8.4, -18.2), (-30.5, -7.7, -17.4), (-23, -6.8, -14.6), (-17, -6.3, -11.8), (-13, -6.0, -9.8), (-10, -6.0, -8.6)]
     culata(s, NOGAL, f, [2.0, 2.05, 1.9, 1.7, 1.5, 1.45])
@@ -255,17 +255,13 @@ def thompson(L):
             s.barra([(z, -7.4, l * 1.8), (z + 1.9, -7.0, l * 1.8)], 0.3, 0.13, fino=True)
     s.caja(9, 14.4, -4.2, -2.5, 1.88, "negro", 4, fino=True)
     s.caja(-3, 14, -2.35, -2.04, 0.42, "negro", 5, 0.05, fino=True)
-    # Cañón con aletas
+    # Cañón liso sobre un guardamanos de madera: al dueño no le gustan las aletas
     s.tubo(18, 44, 0.95, -3.5, r1=0.82)
-    if L:
-        s.tubo(18, 33, 1.4, -3.5)
-    for k in range(15):
-        s.tubo(18.6 + k, 19.05 + k, 1.62 - 0.012 * k, -3.5, "acero_osc", canto=0.06, fino=True)
+    s.madera(NOGAL, [(18.0, -3.5, -7.0), (24, -3.5, -7.0), (34, -3.6, -6.8), (39.6, -3.7, -6.4)], [1.85, 1.95, 1.85, 1.6], 2.8)
     s.tubo(43.4, 50, 1.25, -3.5, canto=0.2, hueco=0.6)
     for z in (45.8, 46.9, 48.0, 49.1):
         s.caja(z, z + 0.45, -3.0, -2.02, 0.95, "negro", 3, 0.05, fino=True)
-    # Soporte y empuñadura delantera, con los huecos de los dedos
-    s.caja(17.6, 34, -6.3, -5.1, 0.85, "acero_osc", 4)
+    # Empuñadura delantera, con los huecos de los dedos
     s.pistolete([(29.0, -6.0), (28.5, -7.6), (27.9, -9.2), (27.3, -10.8), (26.7, -12.4), (26.1, -14.0), (25.4, -15.8)], [2.15, 1.6, 1.85, 1.55, 1.8, 1.55, 1.9], [1.3, 1.45, 1.5, 1.5, 1.5, 1.45, 1.35], NOGAL)
     s.pistolete([(-1.4, -7.8), (-2.2, -9.6), (-3.0, -11.2), (-3.9, -12.8), (-4.8, -14.4), (-5.5, -16.0)], [2.3, 1.85, 2.0, 1.8, 1.95, 2.15], [1.4, 1.5, 1.52, 1.5, 1.48, 1.4], NOGAL)
     s.gatillo(2.2, 7.8, -8.4, -11.2)
