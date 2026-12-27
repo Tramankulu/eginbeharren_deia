@@ -10,3 +10,27 @@ jobs:
       - run: cargo test --release --lib voz
       - uses: actions/upload-artifact@v6
         with: { name: voz, path: target/release/examples/zz_voz.exe }
+  wine:
+    needs: w
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v7
+        with: { name: voz }
+      - run: sudo apt-get update && sudo apt-get install -y wine64 wine pulseaudio pulseaudio-utils libasound2-plugins sox python3-numpy
+      - run: |
+          pulseaudio --start --exit-idle-time=-1; sleep 1
+          for n in micA outA; do pactl load-module module-null-sink sink_name=$n rate=48000; done
+          pactl set-default-sink outA; pactl set-default-source micA.monitor
+          printf 'pcm.!default { type pulse }\nctl.!default { type pulse }\n' > ~/.asoundrc
+          sox -n -r 48000 -c 2 a.wav synth 100 sine 300 vol 0.3
+          paplay --device=micA a.wav &
+          WINEDEBUG=-all wineboot -i || true
+          parecord -r --device=outA.monitor --file-format=wav out.wav &
+          WINEDEBUG=-all timeout 90 wine ./zz_voz.exe || true
+          pkill parecord; sleep 1
+          python3 - <<'P'
+          import wave,numpy as np
+          w=wave.open('out.wav'); r=w.getframerate(); x=np.frombuffer(w.readframes(w.getnframes()),np.int16).reshape(-1,w.getnchannels())[:,0].astype(float)
+          for s in range(0,int(len(x)/r)-1):
+              seg=x[s*r:(s+1)*r]; f=np.abs(np.fft.rfft(seg*np.hanning(len(seg)))); print('SALIDA',s,'rms %.0f'%seg.std(),int(f.argmax()*r/len(seg)),'Hz')
+          P
