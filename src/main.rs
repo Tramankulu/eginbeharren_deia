@@ -1271,6 +1271,14 @@ struct App {
     watch_ads: f32,
     /// Lista para echar a alguien: vacía al abrirla y, tras elegir, el nombre por confirmar
     kick_list: Option<String>,
+    /// Micrófono y voces de los demás
+    audio: deia::voz::Audio,
+    /// Quién está hablando, y cuánto hace que no se le oye
+    speaking: HashMap<u8, f32>,
+    /// A quién se ha silenciado, por su nombre
+    muted: Vec<String>,
+    /// Lista de voces, en el menú de pausa
+    voices: bool,
     /// Menú de equipamiento (clase, arma y ventaja)
     loadout_menu: bool,
     /// Ya se ha mostrado el menú de equipamiento al entrar
@@ -1385,6 +1393,10 @@ impl App {
             killer_id: None,
             watch_ads: 0.0,
             kick_list: None,
+            audio: Default::default(),
+            speaking: HashMap::new(),
+            muted: Vec::new(),
+            voices: false,
             loadout_menu: false,
             loadout_shown: false,
             pops: Vec::new(),
@@ -1509,6 +1521,10 @@ impl App {
             self.close_host();
         }
         self.client = None;
+        // Cierra el micrófono
+        self.audio = Default::default();
+        self.speaking.clear();
+        self.voices = false;
         self.grab(false);
         self.screen = match reason {
             Some(r) => Screen::Error(r),
@@ -2343,6 +2359,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             } else if is_key_pressed(KeyCode::Escape) {
                 self.pause = true;
                 self.kick_list = None;
+                self.voices = false;
                 self.grab(false);
             }
         } else if !self.options && is_key_pressed(KeyCode::Escape) {
@@ -2398,6 +2415,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
         client.paused = paused;
         client.update(&inp, dt, &self.world);
+        self.voices(&mut client, dt);
         // Las ametralladoras cambian de sitio: manda el servidor
         if let Some(s) = client.snap.as_ref().filter(|s| s.turrets.len() == self.world.turrets.len()) {
             self.world.turrets.clone_from(&s.turrets);
@@ -3689,6 +3707,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
         self.hud_top(s, me);
         self.hud_objective(c, s);
+        self.hud_voices(s, me);
         if watched.is_none() {
             self.hud_compass(c, s);
         }
@@ -3767,9 +3786,9 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 use Action::*;
                 let k = |a| self.keys.label(a);
                 if teams {
-                    format!("{}: marcador · {}/{}: chat · {}: equipo · {}: equipamiento · {}: culatazo · {}: humo · {}: usar · Esc: menú", k(Scores), k(Chat), k(TeamChat), k(Team), k(Kit), k(Melee), k(Smoke), k(Use))
+                    format!("{}: marcador · {}/{}: chat · {}: equipo · {}: equipamiento · {}: culatazo · {}: humo · {}: usar · {}: hablar · Esc: menú", k(Scores), k(Chat), k(TeamChat), k(Team), k(Kit), k(Melee), k(Smoke), k(Use), k(Talk))
                 } else {
-                    format!("{}: marcador · {}: chat · {}: equipamiento · Esc: menú", k(Scores), k(Chat), k(Kit))
+                    format!("{}: marcador · {}: chat · {}: equipamiento · {}: hablar · Esc: menú", k(Scores), k(Chat), k(Kit), k(Talk))
                 }
             };
             txt_c(&help, cx, sh - 14.0, 14.0, Color::new(1.0, 1.0, 1.0, 0.35));
@@ -4462,11 +4481,15 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             self.kick_list = self.draw_kick(sure);
             return;
         }
-        panel(Rect::new(cx - 220.0, sh * 0.25 - 50.0, 440.0, 420.0), 0.9);
+        if self.voices {
+            self.draw_voices();
+            return;
+        }
+        panel(Rect::new(cx - 220.0, sh * 0.25 - 50.0, 440.0, 480.0), 0.9);
         txt_c(if self.alone() { "EN PAUSA" } else { "MENÚ" }, cx, sh * 0.25 - 10.0, 34.0, CREAM);
         let hosting = self.in_own_game();
         if hosting {
-            self.code_strip(cx, sh * 0.25 + 308.0);
+            self.code_strip(cx, sh * 0.25 + 368.0);
         }
         let back = button(Rect::new(cx - 180.0, sh * 0.25 + 40.0, 360.0, 48.0), "Volver a la partida");
         let team = button(Rect::new(cx - 180.0, sh * 0.25 + 100.0, 175.0, 48.0), "Equipo");
@@ -4484,10 +4507,13 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             self.pause = false;
         }
         let label = if hosting { "Cerrar la partida" } else { "Desconectar" };
+        if button(Rect::new(cx - 180.0, sh * 0.25 + 220.0, 360.0, 48.0), "Voces") {
+            self.voices = true;
+        }
         // Echar a alguien, si hay a quién
         let company = hosting && !self.alone();
-        let quit = button(Rect::new(cx - 180.0, sh * 0.25 + 240.0, if company { 175.0 } else { 360.0 }, 48.0), label);
-        if company && button(Rect::new(cx + 5.0, sh * 0.25 + 240.0, 175.0, 48.0), "Expulsar") {
+        let quit = button(Rect::new(cx - 180.0, sh * 0.25 + 300.0, if company { 175.0 } else { 360.0 }, 48.0), label);
+        if company && button(Rect::new(cx + 5.0, sh * 0.25 + 300.0, 175.0, 48.0), "Expulsar") {
             self.kick_list = Some(String::new());
         }
         if back {
@@ -4501,6 +4527,89 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
         if quit {
             self.leave(None);
+        }
+    }
+
+    /// Manda lo que se dice y reproduce lo que llega.
+    fn voices(&mut self, c: &mut NetClient, dt: f32) {
+        let mode = self.settings.voice;
+        let typing = self.chat.is_some() || self.options;
+        let talking = c.status == Status::Connected && (mode == 2 || mode == 1 && !typing && self.keys.down(Action::Talk));
+        self.audio.talk(talking, mode == 2);
+        self.speaking.retain(|_, t| {
+            *t += dt;
+            *t < 0.35
+        });
+        for block in self.audio.said() {
+            c.say(&block);
+            self.speaking.insert(c.my_id, 0.0);
+        }
+        for (who, pcm) in std::mem::take(&mut c.heard) {
+            let name = c.snap.as_ref().and_then(|s| s.players.iter().find(|p| p.id == who)).map(|p| &p.name);
+            if mode == 0 || name.is_some_and(|n| self.muted.contains(n)) {
+                continue;
+            }
+            self.audio.hear(who, &pcm, self.settings.voice_volume);
+            self.speaking.insert(who, 0.0);
+        }
+    }
+
+    /// Quién está hablando, a la izquierda, debajo del objetivo.
+    fn hud_voices(&self, s: &Snapshot, me: u8) {
+        let mut y = 192.0;
+        let mut line = |text: &str, col: Color| {
+            // Un micrófono pequeño y el nombre
+            let w = text_w(text, 19.0);
+            round_rect(Rect::new(16.0, y - 18.0, w + 44.0, 26.0), 8.0, Color::new(0.04, 0.08, 0.08, 0.72));
+            round_rect(Rect::new(27.0, y - 14.0, 7.0, 11.0), 3.5, col);
+            draw_line(30.5, y - 1.0, 30.5, y + 3.0, 2.0, col);
+            draw_line(26.0, y + 3.0, 35.0, y + 3.0, 2.0, col);
+            txt(text, 48.0, y + 1.0, 19.0, col);
+            y += 30.0;
+        };
+        if self.audio.broken.load(Ordering::Relaxed) && self.keys.down(Action::Talk) {
+            line("No se puede usar el micrófono", Color::new(1.0, 0.6, 0.4, 1.0));
+        }
+        let mut now: Vec<&PlayerInfo> = s.players.iter().filter(|p| self.speaking.contains_key(&p.id)).collect();
+        now.sort_by_key(|p| (p.id != me, p.id));
+        for p in now {
+            line(&p.name, if p.id == me { GOLD } else if s.mode.teams() { team_color(p.team) } else { CREAM });
+        }
+    }
+
+    /// Lista de personas para silenciar a quien se quiera.
+    fn draw_voices(&mut self) {
+        const ROWS: usize = 8;
+        let people: Vec<String> = self.client.as_ref().and_then(|c| Some((c, c.snap.as_ref()?))).map_or(Vec::new(), |(c, s)| s.players.iter().filter(|p| !p.bot && p.id != c.my_id).map(|p| p.name.clone()).collect());
+        let (cx, y) = (screen_width() / 2.0, screen_height() * 0.25);
+        let cols = people.len().div_ceil(ROWS).max(1) as f32;
+        let (w, rows) = (cols * 380.0, people.len().clamp(1, ROWS) as f32);
+        let x = cx - w / 2.0;
+        panel(Rect::new(x - 20.0, y - 50.0, w + 40.0, 170.0 + rows * 44.0), 0.95);
+        txt_c("Voces", cx, y - 14.0, 28.0, CREAM);
+        if people.is_empty() {
+            txt_c("Todavía no hay nadie más", cx, y + 35.0, 20.0, DIM);
+        }
+        for (k, name) in people.into_iter().enumerate() {
+            let (px, py) = (x + (k / ROWS) as f32 * 380.0, y + 10.0 + (k % ROWS) as f32 * 44.0);
+            let muted = self.muted.contains(&name);
+            txt(&name, px + 10.0, py + 25.0, 20.0, if muted { DIM } else { CREAM });
+            if small_button(Rect::new(px + 210.0, py, 160.0, 36.0), if muted { "Volver a oír" } else { "Silenciar" }) {
+                if muted {
+                    self.muted.retain(|n| *n != name);
+                } else {
+                    self.muted.push(name);
+                }
+            }
+        }
+        let how = match self.settings.voice {
+            0 => "Las voces están desactivadas en Ajustes › Sonido".to_string(),
+            1 => format!("Mantén {} para hablar", self.keys.label(Action::Talk)),
+            _ => "Micrófono abierto: te oyen al hablar".to_string(),
+        };
+        txt_c(&how, cx, y + 30.0 + rows * 44.0, fit(FontKind::Ui, &how, 18.0, w), DIM);
+        if button(Rect::new(cx - 100.0, y + 50.0 + rows * 44.0, 200.0, 44.0), "Volver") {
+            self.voices = false;
         }
     }
 

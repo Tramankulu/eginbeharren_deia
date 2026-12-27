@@ -5,6 +5,7 @@ use crate::mapas::{Download, Info};
 use crate::math::*;
 use crate::net::*;
 use crate::sim::*;
+use crate::voz;
 use crate::world::World;
 use std::path::PathBuf;
 use std::collections::{HashMap, VecDeque};
@@ -168,6 +169,11 @@ pub struct NetClient {
     pub training: bool,
     /// Ya se han elegido las armas: el servidor puede hacerle aparecer
     pub ready: bool,
+    /// Claves de la voz: la oferta hasta que contesta el servidor, y luego lo acordado
+    offer: Option<voz::Offer>,
+    lock: Option<voz::Lock>,
+    /// Voz recibida, por escuchar: de quién y las muestras
+    pub heard: Vec<(u8, Vec<i16>)>,
     chat_id: u16,
     chat_pending: Option<(bool, String, u8)>,
     /// Últimas instantáneas en bruto: el servidor manda solo lo que cambia desde una de ellas
@@ -237,6 +243,9 @@ impl NetClient {
             loadout: Loadout::default(),
             // El juego lo pone a false hasta que se eligen las armas
             ready: true,
+            offer: voz::Offer::new(),
+            lock: None,
+            heard: Vec::new(),
             chat_id: 0,
             chat_pending: None,
             bases: VecDeque::new(),
@@ -257,6 +266,9 @@ impl NetClient {
         w.u16(PROTOCOL);
         w.str(&self.name);
         w.u32(self.map_id);
+        if let Some(o) = &self.offer {
+            w.0.extend(o.public);
+        }
         self.send(&w);
         self.last_connect = Instant::now();
     }
@@ -462,6 +474,12 @@ impl NetClient {
     fn handle(&mut self, data: &[u8], world: &World) {
         let Some((kind, mut r)) = R::open(data) else { return };
         match kind {
+            s2c::VOICE => {
+                let Some(said) = self.lock.as_mut().and_then(|l| l.open(r.rest())) else { return };
+                if let Some((who, pcm)) = said.split_first().and_then(|(who, b)| Some((*who, voz::decode(b)?))) {
+                    self.heard.push((who, pcm));
+                }
+            }
             s2c::WELCOME => {
                 if self.status == Status::Connecting {
                     let (Some(id), Some(tick), Some(name)) = (r.u8(), r.u32(), r.str()) else { return };
@@ -470,6 +488,8 @@ impl NetClient {
                     self.clock = tick as f64;
                     self.have_clock = true;
                     self.status = Status::Connected;
+                    let key = r.u8().and_then(|_mode| r.take(32));
+                    self.lock = key.and_then(|k| self.offer.as_mut()?.agree(k, false));
                 }
             }
             s2c::MAP_INFO => {
@@ -763,6 +783,15 @@ impl NetClient {
         }
         if self.acc > DT * 4.0 {
             self.acc = 0.0;
+        }
+    }
+
+    /// Manda un paquete de voz (ver `voz::encode`). Sin claves no se manda nada.
+    pub fn say(&mut self, block: &[u8]) {
+        if let Some(sealed) = self.lock.as_mut().and_then(|l| l.seal(block)) {
+            let mut w = W::new(c2s::VOICE);
+            w.0.extend(sealed);
+            self.send(&w);
         }
     }
 

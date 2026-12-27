@@ -10,6 +10,9 @@ pub struct Settings {
     pub volume: f32,
     /// Volumen de la música y del ambiente (aparte de los efectos)
     pub music: f32,
+    /// Hablar con los demás: 0 nunca (ni se les oye), 1 pulsando la tecla, 2 con el micrófono abierto
+    pub voice: u8,
+    pub voice_volume: f32,
     pub fov: f32,
     /// Filtro de pintura sobre la imagen (se puede quitar en equipos lentos).
     pub paint: bool,
@@ -70,6 +73,8 @@ impl Default for Settings {
             invert: false,
             volume: 0.8,
             music: 0.5,
+            voice: 1,
+            voice_volume: 1.0,
             fov: 70.0,
             paint: true,
             quality: 0,
@@ -169,6 +174,8 @@ impl Settings {
                 "servidor_aliados" => s.host_nation = crate::sim::parse_nation(v).unwrap_or(0),
                 "servidor_armas" => s.host_arms = v.parse().ok().filter(|a| a % crate::sim::arms::ANY_ARMY < crate::sim::arms::COUNT && *a < 2 * crate::sim::arms::ANY_ARMY).unwrap_or(0),
                 "musica" => s.music = v.parse::<f32>().unwrap_or(0.5).clamp(0.0, 1.0),
+                "voz" => s.voice = v.parse::<u8>().unwrap_or(1).min(2),
+                "volumen_voz" => s.voice_volume = v.parse::<f32>().unwrap_or(1.0).clamp(0.0, 2.0),
                 "arma_corta" => s.guns[0] = v.parse().unwrap_or(255),
                 "arma_larga" => s.guns[1] = v.parse().unwrap_or(255),
                 "ventaja" => s.perk = v.parse().unwrap_or(0),
@@ -202,7 +209,7 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let mut t = self.base_text();
         t.push_str(&format!(
-            "servidor_bots={}\nservidor_nivel_bots={}\nservidor_aliados={}\nservidor_armas={}\nservidor_mapa={}\nservidor_mapas={}\nservidor_mapa_propio={}\nmusica={:.2}\narma_corta={}\narma_larga={}\nventaja={}\nejercito={}\nidioma={}\n",
+            "servidor_bots={}\nservidor_nivel_bots={}\nservidor_aliados={}\nservidor_armas={}\nservidor_mapa={}\nservidor_mapas={}\nservidor_mapa_propio={}\nmusica={:.2}\nvoz={}\nvolumen_voz={:.2}\narma_corta={}\narma_larga={}\nventaja={}\nejercito={}\nidioma={}\n",
             self.host_bots,
             self.host_bot_skill,
             crate::sim::nation_short(self.host_nation),
@@ -211,6 +218,8 @@ impl Settings {
             self.host_maps.iter().map(|m| m.to_string()).collect::<Vec<_>>().join(","),
             self.host_scene,
             self.music,
+            self.voice,
+            self.voice_volume,
             self.guns[0],
             self.guns[1],
             self.perk,

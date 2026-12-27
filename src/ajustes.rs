@@ -25,6 +25,8 @@ const TABS: [&str; 4] = ["Juego", "Imagen", "Sonido", "Teclas"];
 /// Color de la mira: el último no la dibuja
 pub const SIGHTS: [(&str, [f32; 3]); 5] =
     [("Blanca", [1.0, 1.0, 1.0]), ("Verde", [0.35, 1.0, 0.35]), ("Amarilla", [1.0, 0.92, 0.2]), ("Azul claro", [0.3, 0.95, 1.0]), ("Sin mira", [0.0; 3])];
+/// Cómo se habla (ver `Settings::voice`)
+const VOICE: [&str; 3] = ["Desactivado", "Pulsando la tecla", "Micrófono abierto"];
 const QUALITY: [&str; 4] = ["Automática", "Alta", "Media", "Baja"];
 
 thread_local! {
@@ -175,6 +177,14 @@ impl App {
                 if done || small_button(Rect::new(row(2).x + w - 226.0, row(2).y, 226.0, 36.0), "Probar") {
                     self.sounds.test();
                 }
+                let s = &mut self.settings;
+                let d = stepper(row(4).x, row(4).y, w, "Hablar con los demás", VOICE[s.voice.min(2) as usize]);
+                s.voice = (s.voice as i32 + d).rem_euclid(3) as u8;
+                let shown = format!("{:.0} %", s.voice_volume * 100.0);
+                slider(row(5), w, "Volumen de las voces", &shown, &mut s.voice_volume, (0.0, 2.0, 0.05));
+                for (k, line) in ["La voz va cifrada. En las partidas por equipos, mientras se juega, solo te oye tu equipo.", "Con el micrófono abierto, mejor con auriculares: si no, los demás se oirán a sí mismos."].iter().enumerate() {
+                    txt(line, row(6).x, row(6).y + 18.0 + k as f32 * 24.0, fit(FontKind::Ui, line, 17.0, w), DIM);
+                }
             }
             _ => self.key_rows(x),
         }
@@ -207,10 +217,12 @@ impl App {
             }
         }
         for (k, a) in ACTIONS.iter().enumerate() {
-            let (px, py) = (x + (k / 12) as f32 * 490.0, 220.0 + (k % 12) as f32 * 35.0);
+            // Dos columnas, quepan las que quepan
+            let col = ACTIONS.len().div_ceil(2);
+            let (px, py) = (x + (k / col) as f32 * 490.0, 218.0 + (k % col) as f32 * (424.0 / col as f32));
             txt(a.2, px, py + 22.0, fit(FontKind::Ui, a.2, 20.0, 260.0), DIM);
             let label = if self.binding == Some(a.0) { "Pulsa una tecla…" } else { self.keys.label(a.0) };
-            if small_button(Rect::new(px + 270.0, py, 180.0, 31.0), label) && waiting.is_none() {
+            if small_button(Rect::new(px + 270.0, py, 180.0, 29.0), label) && waiting.is_none() {
                 self.binding = Some(a.0);
             }
         }

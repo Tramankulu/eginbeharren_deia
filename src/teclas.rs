@@ -42,10 +42,11 @@ actions! {
     Gun1 "arma1" "Arma corta" Key(Key1), [];
     Gun2 "arma2" "Arma larga" Key(Key2), [];
     Swap "cambiar_arma" "Cambiar de arma" Key(Q), [];
-    Kit "equipamiento" "Equipamiento" Key(KeyCode::L), [Key(B)];
+    Kit "equipamiento" "Equipamiento" Key(KeyCode::L), [];
     Team "equipo" "Equipo" Key(KeyCode::M), [];
     Chat "chat" "Chat" Key(T), [];
     TeamChat "chat_equipo" "Chat de equipo" Key(Y), [];
+    Talk "hablar" "Hablar" Key(B), [];
     Order "ordenes" "¡Seguidme! (a los bots)" Key(X), [];
     Scores "marcador" "Marcador" Key(Tab), [];
     NextGun "arma_siguiente" "Siguiente arma (entrenamiento)" Key(N), [];

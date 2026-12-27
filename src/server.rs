@@ -5,6 +5,7 @@ use crate::bots::{BotView, Brain, PView};
 use crate::math::*;
 use crate::net::*;
 use crate::sim::*;
+use crate::voz;
 use crate::mapas::{self, Info};
 use crate::world::{builtin, Turret, World, PLANKS, STATION};
 use std::collections::VecDeque;
@@ -205,6 +206,10 @@ pub struct Slot {
     pub use_held: bool,
     /// Zombi que está saltando una ventana: de dónde, a dónde y cuánto lleva (0 a 1)
     vault: Option<(V3, V3, f32)>,
+    /// Claves de su voz y su mitad pública (`None` en los bots)
+    lock: Option<(voz::Lock, [u8; 32])>,
+    /// Paquetes de voz que aún puede mandar
+    voice_budget: f32,
     pub progress: f32,
     pub loadout: Loadout,
     /// En un zombi, su clase (`sim::zkind`)
@@ -618,11 +623,16 @@ impl Server {
             c2s::CONNECT => {
                 let (Some(proto), Some(name)) = (r.u16(), r.str()) else { return };
                 let map = r.u32().unwrap_or(0);
-                self.on_connect(addr, proto, &name, map);
+                self.on_connect(addr, proto, &name, map, r.take(32));
             }
             c2s::CMDS => {
                 if let Some(id) = self.slot_of(addr) {
                     self.on_cmds(id, &mut r);
+                }
+            }
+            c2s::VOICE => {
+                if let Some(id) = self.slot_of(addr) {
+                    self.on_voice(id, r.rest());
                 }
             }
             c2s::MAP_GET => self.send_map(addr, &mut r),
@@ -635,6 +645,37 @@ impl Server {
         }
     }
 
+    /// ¿Oye `to` lo que dice `from`? En las partidas por equipos, mientras se juega, solo los
+    /// suyos; antes y después, todos. Quien aún no ha elegido bando no oye a ninguno.
+    fn hears(&self, from: usize, to: usize) -> bool {
+        let (Some(a), Some(b)) = (&self.slots[from], &self.slots[to]) else { return false };
+        let secret = self.mode.teams() && matches!(self.phase, Phase::Playing | Phase::RoundEnd);
+        from != to && !b.is_bot() && (!secret || a.team == b.team && a.ready && b.ready)
+    }
+
+    /// Reparte la voz de `id`, cifrada otra vez para cada uno.
+    fn on_voice(&mut self, id: usize, data: &[u8]) {
+        let s = self.slots[id].as_mut().unwrap();
+        // 50 paquetes por segundo es hablar sin parar: más es inundar a los demás
+        if s.voice_budget < 1.0 {
+            return;
+        }
+        s.voice_budget -= 1.0;
+        let Some(voice) = s.lock.as_mut().and_then(|l| l.0.open(data)).filter(|v| v.len() == voz::BLOCK) else { return };
+        let said = [&[id as u8], &voice[..]].concat();
+        for to in 0..self.slots.len() {
+            if !self.hears(id, to) {
+                continue;
+            }
+            let o = self.slots[to].as_mut().unwrap();
+            if let Some(sealed) = o.lock.as_mut().and_then(|l| l.0.seal(&said)) {
+                let mut w = W::new(s2c::VOICE);
+                w.0.extend(sealed);
+                let _ = self.sock.send_to(&w.0, o.addr);
+            }
+        }
+    }
+
     fn send_welcome(&self, id: usize) {
         let s = self.slots[id].as_ref().unwrap();
         let mut w = W::new(s2c::WELCOME);
@@ -642,6 +683,9 @@ impl Server {
         w.u32(self.tick);
         w.str(&self.cfg.name);
         w.u8(self.mode.id());
+        if let Some((_, key)) = &s.lock {
+            w.0.extend(key);
+        }
         let _ = self.sock.send_to(&w.0, s.addr);
     }
 
@@ -679,7 +723,7 @@ impl Server {
         }
     }
 
-    fn on_connect(&mut self, addr: SocketAddr, proto: u16, name: &str, map: u32) {
+    fn on_connect(&mut self, addr: SocketAddr, proto: u16, name: &str, map: u32, key: Option<&[u8]>) {
         if let Some(id) = self.slot_of(addr) {
             self.send_welcome(id);
             return;
@@ -735,6 +779,8 @@ impl Server {
         }
         let team = if self.mode == Mode::Zombies { ALLIES } else if self.mode.teams() { self.balanced_team() } else { 0 };
         let side = self.side_of(id, team);
+        // Claves nuevas para la voz de cada persona
+        let lock = key.and_then(|k| voz::Offer::new().and_then(|mut o| Some((o.agree(k, true)?, o.public))));
         self.slots[id] = Some(Slot {
             loadout: Loadout::default(),
             level: zkind::WALKER,
@@ -769,6 +815,8 @@ impl Server {
             history: VecDeque::new(),
             use_held: false,
             vault: None,
+            lock,
+            voice_budget: 0.0,
             progress: 0.0,
         });
         self.send_welcome(id);
@@ -2152,6 +2200,9 @@ impl Server {
         }
         self.run_bots();
         self.recent_shots.retain(|s| tick_age(s.2, self.tick) < TICK_HZ);
+        for s in self.slots.iter_mut().flatten() {
+            s.voice_budget = (s.voice_budget + 55.0 * dt).min(30.0);
+        }
 
         if self.cfg.training {
             for s in self.slots.iter_mut().flatten().filter(|s| s.alive && !s.is_bot()) {
@@ -2393,6 +2444,8 @@ impl Server {
             history: VecDeque::new(),
             use_held: false,
             vault: None,
+            lock: None,
+            voice_budget: 0.0,
             progress: 0.0,
             loadout: Loadout { class, perk: perk_id, guns },
             level: zkind::WALKER,

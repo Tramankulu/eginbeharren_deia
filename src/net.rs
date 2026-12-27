@@ -99,6 +99,10 @@ impl<'a> R<'a> {
         }
         Some((b[2], R { b, p: 3 }))
     }
+    /// Lo que queda por leer.
+    pub fn rest(&self) -> &'a [u8] {
+        &self.b[self.p..]
+    }
     pub fn take(&mut self, n: usize) -> Option<&'a [u8]> {
         if self.p + n > self.b.len() {
             return None;
@@ -177,6 +181,8 @@ pub mod c2s {
     pub const DISCOVER: u8 = 4;
     /// Trozos del mapa del anfitrión (ver `mapas.rs`)
     pub const MAP_GET: u8 = 5;
+    /// Voz cifrada (ver `voz.rs`)
+    pub const VOICE: u8 = 6;
 }
 
 pub mod s2c {
@@ -190,6 +196,8 @@ pub mod s2c {
     /// En vez de WELCOME: antes hay que tener este mapa
     pub const MAP_INFO: u8 = 7;
     pub const MAP_DATA: u8 = 8;
+    /// Voz cifrada: quién habla y lo que dice
+    pub const VOICE: u8 = 9;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -536,3 +536,59 @@ fn los_impactos_se_avisan_en_todos_los_modos() {
         assert!(hits + given > 0, "{mode:?}: sin impactos no se prueba nada");
     }
 }
+
+/// La voz: por equipos y en plena partida solo la oye el propio equipo; antes de empezar, todos.
+#[test]
+fn la_voz_llega_solo_a_quien_debe() {
+    use deia::voz;
+    for (mode, enemy_hears) in [(Mode::Tdm, false), (Mode::Sd, false), (Mode::Dm, true), (Mode::Zombies, true)] {
+        let mut s = server(vec![mode], None);
+        let world = World::village();
+        let addr = addr(&s);
+        let mut all: Vec<NetClient> = (0..4).map(|k| NetClient::connect(addr, &format!("Voz {k}")).unwrap()).collect();
+        let pcm: Vec<i16> = (0..voz::FRAME).map(|k| ((k as f32 * 0.2).sin() * 8000.0) as i16).collect();
+        let block = voz::encode(&pcm, &mut 0);
+        // Quién oye a la primera mientras se cumple `when`
+        let mut listen = |s: &mut Server, when: &dyn Fn(&Server) -> bool| {
+            for _ in 0..60 * TICK_HZ {
+                if when(s) {
+                    break;
+                }
+                all.iter_mut().for_each(|c| c.update(&FrameInput::default(), DT, &world));
+                s.update();
+            }
+            assert!(when(s), "{mode:?}: no se llega a la fase");
+            all.iter_mut().for_each(|c| c.heard.clear());
+            for _ in 0..20 {
+                all[0].say(&block);
+                all.iter_mut().for_each(|c| c.update(&FrameInput::default(), DT, &world));
+                s.update();
+            }
+            let team = |c: &NetClient| s.slots[c.my_id as usize].as_ref().unwrap().team;
+            (0..4).map(|k| (all[k].heard.len(), all[k].heard.iter().all(|h| h.0 == all[0].my_id && h.1.len() == voz::FRAME), team(&all[k]) == team(&all[0]))).collect::<Vec<_>>()
+        };
+        let before = listen(&mut s, &|s| s.phase == Phase::Warmup && s.human_count() == 4);
+        assert!(before[0].0 == 0 && before[1..].iter().all(|h| h.0 >= 15 && h.1), "{mode:?} antes de empezar: {before:?}");
+        let during = listen(&mut s, &|s| s.phase == Phase::Playing);
+        println!("{mode:?}: {during:?}");
+        for (k, &(n, right, mate)) in during.iter().enumerate().skip(1) {
+            assert!(right);
+            if mate || enemy_hears {
+                assert!(n >= 15, "{mode:?}: la persona {k} no la oye");
+            } else {
+                assert_eq!(n, 0, "{mode:?}: la oye el otro equipo");
+            }
+        }
+        assert!(enemy_hears || during.iter().any(|d| !d.2), "no hay nadie en el otro equipo");
+        // Quien manda mil paquetes de golpe no inunda a los demás
+        all.iter_mut().for_each(|c| c.heard.clear());
+        for _ in 0..1000 {
+            all[0].say(&block);
+        }
+        for _ in 0..10 {
+            all.iter_mut().for_each(|c| c.update(&FrameInput::default(), DT, &world));
+            s.update();
+        }
+        assert!(all.iter().all(|c| c.heard.len() < 60));
+    }
+}
