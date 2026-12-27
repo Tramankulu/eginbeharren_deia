@@ -41,7 +41,6 @@ actions! {
     Use "usar" "Usar / coger" Key(F), [];
     Gun1 "arma1" "Arma corta" Key(Key1), [];
     Gun2 "arma2" "Arma larga" Key(Key2), [];
-    Gun3 "arma3" "Pistola" Key(Key3), [];
     Swap "cambiar_arma" "Cambiar de arma" Key(Q), [];
     Kit "equipamiento" "Equipamiento" Key(KeyCode::L), [Key(B)];
     Team "equipo" "Equipo" Key(KeyCode::M), [];

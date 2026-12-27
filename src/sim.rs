@@ -338,7 +338,8 @@ pub struct Loadout {
     /// Con qué clase sale a la calle: la de asalto, con la corta en la mano; las demás, con la larga
     pub class: u8,
     pub perk: u8,
-    /// Arma corta, arma larga y pistola (255 = la de siempre de la nación)
+    /// Arma corta, arma larga y pistola (255 = la de siempre de la nación). La pistola solo se
+    /// elige en el entrenamiento; en la partida la pone el servidor
     pub guns: [u8; 3],
 }
 
@@ -451,7 +452,7 @@ pub struct PState {
     pub sprinting: bool,
     pub stamina: f32,
     pub ammo: [Ammo; 3],
-    /// Armas de las dos ranuras (principal y pistola), índices de `GUNS`
+    /// Arma corta, arma larga y pistola (índices de `GUNS`)
     pub guns: [u8; 3],
     pub nation: u8,
     pub perk: u8,
@@ -481,6 +482,13 @@ pub struct PState {
 }
 
 impl PState {
+    /// El arma que sale al pedir la de `want`: la corta o la larga, si le quedan balas; si no,
+    /// la otra. La pistola no se elige: sale sola cuando las dos están vacías.
+    pub fn slot_for(&self, want: u8) -> u8 {
+        let left = |k: u8| k < 2 && self.ammo[k as usize].mag + self.ammo[k as usize].reserve > 0;
+        [want, 0, 1].into_iter().find(|&k| left(k)).unwrap_or(2)
+    }
+
     /// Entrenamiento: las armas elegidas, sean del ejército que sean.
     pub fn any_guns(&mut self, lo: &Loadout) {
         for (k, g) in lo.guns.into_iter().enumerate() {

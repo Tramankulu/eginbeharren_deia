@@ -1529,6 +1529,12 @@ impl App {
         self.host.as_ref().is_some_and(|h| h.training)
     }
 
+    /// Equipamiento elegido. La pistola solo cuenta en el entrenamiento.
+    fn loadout(&self) -> Loadout {
+        let [short, long, pistol] = self.settings.guns;
+        Loadout { class: 1, perk: self.settings.perk, guns: [short, long, if self.training() { pistol } else { 255 }] }
+    }
+
     /// Número (desde 1) del arma que se lleva en la mano en el entrenamiento.
     fn training_gun(&self) -> usize {
         let g = self.client.as_ref().and_then(|c| c.pred.as_ref()).map(|p| p.guns[(p.slot as usize).min(2)]);
@@ -2267,9 +2273,6 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         if k.pressed(Gun2) {
             i.slot = Some(1);
         }
-        if k.pressed(Gun3) {
-            i.slot = Some(2);
-        }
         let (_, wy) = mouse_wheel();
         i.next_slot = if wy < -0.1 || k.pressed(Swap) { 1 } else { -((wy > 0.1) as i8) };
         i
@@ -2351,8 +2354,9 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         inp.look_yaw += want.0 - self.sway.0;
         inp.look_pitch += want.1 - self.sway.1;
         self.sway = want;
+        let (loadout, training) = (self.loadout(), self.training());
         if let Some(c) = self.client.as_mut() {
-            c.loadout = Loadout { class: 1, perk: self.settings.perk, guns: self.settings.guns };
+            (c.loadout, c.training) = (loadout, training);
         }
         // Los menús paran la partida de quien juega solo; al elegir armas para entrar, todavía no
         let chosen = self.client.as_ref().is_some_and(|c| c.ready);
@@ -3475,7 +3479,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 });
                 // Arma en el suelo
                 if near_turret.is_none() {
-                    if let Some(d) = s.drops.iter().filter(|d| d.pos.dist_flat(p.pos) < 1.4 && !matches!(d.gun, deia::sim::AMMO_BOX | deia::sim::AMMO_POUCH) && !p.guns.contains(&d.gun)).min_by(|a, b| a.pos.dist_flat(p.pos).partial_cmp(&b.pos.dist_flat(p.pos)).unwrap()) {
+                    if let Some(d) = s.drops.iter().filter(|d| d.pos.dist_flat(p.pos) < 1.4 && !matches!(d.gun, deia::sim::AMMO_BOX | deia::sim::AMMO_POUCH) && slot_of(gun(d.gun).kind) < 2 && !p.guns.contains(&d.gun)).min_by(|a, b| a.pos.dist_flat(p.pos).partial_cmp(&b.pos.dist_flat(p.pos)).unwrap()) {
                         txt_c(&format!("Pulsa {use_k} para cambiar tu {} por el {}", gun(p.guns[slot_of(gun(d.gun).kind)]).name, gun(d.gun).name), cx, cy + 150.0, 22.0, GOLD);
                     }
                 }
@@ -3997,13 +4001,14 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         if self.world.map_id == deia::world::STATION { vec![nation::RU, nation::DE] } else { vec![nation::US, nation::UK, nation::RU, nation::DE] }
     }
 
-    /// Armas (corta, larga y pistola) que se llevarán con el ejército a la vista.
-    fn kit_guns(&self) -> [u8; 3] {
+    /// Armas (corta y larga) que se llevarán con el ejército a la vista.
+    fn kit_guns(&self) -> [u8; 2] {
         let guns = self.settings.guns;
-        let (mut cur, _) = Loadout { class: 1, perk: self.settings.perk, guns }.resolve(self.kit_nation);
+        let ([short, long, _], _) = self.loadout().resolve(self.kit_nation);
+        let mut cur = [short, long];
         if self.training() {
             // Entrenando valen las de cualquier ejército
-            for (k, g) in guns.into_iter().enumerate() {
+            for (k, g) in guns.into_iter().take(2).enumerate() {
                 if TRAINING_GUNS.contains(&g) && slot_of(gun(g).kind) == k {
                     cur[k] = g;
                 }
@@ -4022,17 +4027,17 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
 
     /// El soldado del equipamiento, con lo elegido hasta ahora, sobre su peana.
     fn kit_soldier(&self, dg: &mut geo::Geo) {
-        let [short, long, pistol] = self.kit_guns();
+        let [short, long] = self.kit_guns();
         // Prueba cada arma; al pasar a la siguiente se cuelga las anteriores
-        let (held, spare) = [(figura::NO_GUN, [None; 2]), (short, [None; 2]), (long, [Some(short), None]), (pistol, [Some(long), Some(short)])][self.kit_act as usize];
+        let (held, spare) = [(figura::NO_GUN, [None; 2]), (short, [None; 2]), (long, [Some(short), None])][self.kit_act as usize];
         let (reload, aim, salute) = kit_pose(self.kit_act, self.kit_end(), self.kit_turn);
         let (back, up) = (-kit_side(), V3::UP);
         dg.set(geo::m::PLAIN);
         dg.obox(KIT_STAGE + back * 3.2 + up * 0.5, [back.cross(up).norm(), up, back], [18.0, 8.0, 0.05], [0.86, 0.84, 0.78, 1.0]);
         // Peana giratoria: gira ella y el soldado va encima, quieto. De frente mientras actúa,
-        // algo de lado al apuntar; con las tres armas, da la vuelta despacio
+        // algo de lado al apuntar; con las dos armas, da la vuelta despacio
         let idle = (self.kit_turn - self.kit_end()).max(0.0);
-        let turn = 0.55 * aim + if self.kit_act == 3 { idle * 0.45 } else { (idle * 0.7).sin() * 0.35 };
+        let turn = 0.55 * aim + if self.kit_act == 2 { idle * 0.45 } else { (idle * 0.7).sin() * 0.35 };
         let yaw = kit_side().yaw() + turn + 0.25;
         kit_stand(dg, yaw);
         let look = SoldierLook {
@@ -4065,7 +4070,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 self.kit_nation = n;
                 0
             } else {
-                let g = GUNS.iter().position(|d| d.name == name).expect("arma desconocida") as u8;
+                let g = GUNS.iter().position(|d| d.name == name && slot_of(d.kind) < 2).expect("arma corta o larga desconocida") as u8;
                 self.kit_nation = gun(g).nation;
                 let slot = slot_of(gun(g).kind);
                 self.settings.guns[slot] = g;
@@ -4117,8 +4122,8 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         // Pasos: se puede volver atrás pulsando en ellos
         let mouse: Vec2 = mouse_position().into();
         let click = is_mouse_button_pressed(MouseButton::Left);
-        for (k, name) in ["Ejército", "Arma corta", "Arma larga", "Pistola"].into_iter().enumerate() {
-            let r = Rect::new(px + k as f32 * (pw + 8.0) / 4.0, y + 14.0, (pw - 24.0) / 4.0, 40.0);
+        for (k, name) in ["Ejército", "Arma corta", "Arma larga"].into_iter().enumerate() {
+            let r = Rect::new(px + k as f32 * (pw + 8.0) / 3.0, y + 14.0, (pw - 16.0) / 3.0, 40.0);
             let on = self.kit_step == k as u8;
             let open = ready || k as u8 <= self.kit_step;
             round_rect(r, 8.0, if on { Color::new(0.62, 0.5, 0.28, 0.95) } else { Color::new(0.06, 0.10, 0.10, 0.75) });
@@ -4155,7 +4160,6 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             GunKind::Smg => "subfusil",
             GunKind::Support => "ametralladora ligera",
             GunKind::Sniper => "con mira telescópica",
-            GunKind::Pistol => "pistola",
             GunKind::Shotgun => "escopeta",
             GunKind::Rocket => "lanzacohetes",
             _ => "",
@@ -4165,15 +4169,15 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let all = Loadout::carryable(self.kit_nation);
         let list: Vec<u8> = match step {
             0 => armies.clone(),
-            1..=3 => all.into_iter().filter(|&g| slot_of(gun(g).kind) == step as usize - 1).collect(),
+            1 | 2 => all.into_iter().filter(|&g| slot_of(gun(g).kind) == step as usize - 1).collect(),
             _ => Vec::new(),
         };
         let cur = match step {
             0 => self.kit_nation,
-            k => guns[(k as usize - 1).min(2)],
+            k => guns[(k as usize - 1).min(1)],
         };
         let top = y + 66.0;
-        let foot = y + h - if step == 3 { 146.0 } else { 86.0 };
+        let foot = y + h - if step == 2 { 146.0 } else { 86.0 };
         let row = ((foot - top) / list.len().max(1) as f32).min(if step == 0 { 92.0 } else { 58.0 });
         let mut pick = None;
         let mut pictures = Vec::new();
@@ -4211,11 +4215,11 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 k => self.settings.guns[k as usize - 1] = g,
             }
             (self.kit_act, self.kit_turn) = (step, 0.0);
-            if go && step < 3 {
+            if go && step < 2 {
                 self.kit_step += 1;
             }
         }
-        if step == 3 {
+        if step == 2 {
             let (name, desc) = perk_info(self.settings.perk);
             let d = stepper(px, foot + 2.0, pw, "Ventaja", name) + is_key_pressed(KeyCode::E) as i32 - is_key_pressed(KeyCode::Q) as i32;
             self.settings.perk = (self.settings.perk as i32 + d).rem_euclid(perk::COUNT as i32) as u8;
@@ -4227,35 +4231,36 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let hint = "Ratón, o teclado: 1-9 elegir · Q/E ventaja · Intro seguir · Retroceso volver";
         let hint = lang::tr(hint);
         txt_c(&hint, px + pw / 2.0, by + 68.0, fit(FontKind::Ui, &hint, 14.0, pw), DIM);
-        if step > 0 && step < 4 && (button(Rect::new(px, by + 6.0, 150.0, 40.0), "Atrás") || is_key_pressed(KeyCode::Backspace)) {
+        if step > 0 && step < 3 && (button(Rect::new(px, by + 6.0, 150.0, 40.0), "Atrás") || is_key_pressed(KeyCode::Backspace)) {
             self.kit_step = step - 1;
             (self.kit_act, self.kit_turn) = (step - 1, 0.0);
         }
         let enter = is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter);
-        if step < 3 && (button(Rect::new(px + pw / 2.0 - 120.0, by + 6.0, 240.0, 40.0), "Siguiente") || enter) && pick.is_none() {
+        if step < 2 && (button(Rect::new(px + pw / 2.0 - 120.0, by + 6.0, 240.0, 40.0), "Siguiente") || enter) && pick.is_none() {
             self.kit_step = step + 1;
         }
-        let mut ok = step == 3 && (button(Rect::new(px + pw / 2.0 - 120.0, by + 6.0, 240.0, 40.0), "Aceptar") || enter);
+        let mut ok = step == 2 && (button(Rect::new(px + pw / 2.0 - 120.0, by + 6.0, 240.0, 40.0), "Aceptar") || enter);
         // Quien ya está jugando puede salir desde cualquier paso
-        if ready && step < 3 {
+        if ready && step < 2 {
             ok = button(Rect::new(px + pw - 150.0, by + 6.0, 150.0, 40.0), "Aceptar");
         }
 
         // Bajo el soldado, lo que lleva
         let cx = x / 2.0;
-        panel(Rect::new(cx - (x - 40.0) / 2.0, sh - 152.0, x - 40.0, 118.0), 0.9);
-        title_c(nation_name(self.kit_nation), cx, sh - 120.0, 28.0, CREAM);
+        panel(Rect::new(cx - (x - 40.0) / 2.0, sh - 129.0, x - 40.0, 95.0), 0.9);
+        title_c(nation_name(self.kit_nation), cx, sh - 97.0, 28.0, CREAM);
         for (k, g) in self.kit_guns().into_iter().enumerate().filter(|(k, _)| ready || self.kit_step as usize > *k) {
             let col = if self.kit_step as usize == k + 1 { GOLD } else { CREAM };
-            txt_c(gun(g).name, cx, sh - 96.0 + k as f32 * 23.0, fit(FontKind::Ui, gun(g).name, 20.0, x - 64.0), col);
+            txt_c(gun(g).name, cx, sh - 73.0 + k as f32 * 23.0, fit(FontKind::Ui, gun(g).name, 20.0, x - 64.0), col);
         }
         if self.in_own_game() {
             self.code_strip(cx, 18.0);
         }
         if ok {
             self.settings.army = self.kit_nation;
+            let loadout = self.loadout();
             if let Some(c) = self.client.as_mut() {
-                c.loadout = Loadout { class: 1, perk: self.settings.perk, guns: self.settings.guns };
+                c.loadout = loadout;
                 c.army = self.kit_nation;
                 c.team_req = if self.kit_nation == nation::DE { 2 } else { 1 };
                 c.ready = true;

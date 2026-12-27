@@ -1235,7 +1235,7 @@ impl Server {
         }
     }
 
-    /// Cambia el arma del mismo tipo (corta, larga o pistola) por la del suelo más cercana.
+    /// Cambia el arma del mismo tipo (corta o larga) por la del suelo más cercana.
     fn pickup_weapon(&mut self, id: usize) -> bool {
         let Some(s) = self.slots[id].as_ref() else { return false };
         if s.zombie || s.ps.busy || s.ps.is_mounted() || s.ps.is_carrying() {
@@ -1246,7 +1246,7 @@ impl Server {
             .drops
             .iter()
             .enumerate()
-            .filter(|(_, d)| d.0.pos.dist_flat(pos) < 1.4 && !matches!(d.0.gun, AMMO_BOX | AMMO_POUCH) && !s.ps.guns.contains(&d.0.gun))
+            .filter(|(_, d)| d.0.pos.dist_flat(pos) < 1.4 && !matches!(d.0.gun, AMMO_BOX | AMMO_POUCH) && slot_of(crate::sim::gun(d.0.gun).kind) < 2 && !s.ps.guns.contains(&d.0.gun))
             .min_by(|a, b| a.1 .0.pos.dist_flat(pos).partial_cmp(&b.1 .0.pos.dist_flat(pos)).unwrap_or(std::cmp::Ordering::Equal))
             .map(|(k, _)| k)
         else {
@@ -1348,7 +1348,13 @@ impl Server {
         let people = self.human_count().max(1) as f32;
         let zhealth = 60.0 + 12.0 * self.wave as f32;
         let s = self.slots[id].as_mut().unwrap();
-        s.ps = PState::equip(pos, yaw, side, if s.zombie { nation::ZOMBIE } else { nat }, &s.loadout);
+        let mut lo = s.loadout;
+        if !self.cfg.training && nat != nation::ZOMBIE {
+            // La pistola la pone el juego: una cualquiera de su ejército
+            let pistols: Vec<u8> = Loadout::carryable(nat).into_iter().filter(|&g| crate::sim::gun(g).kind == GunKind::Pistol).collect();
+            lo.guns[2] = pistols[self.rng.index(pistols.len())];
+        }
+        s.ps = PState::equip(pos, yaw, side, if s.zombie { nation::ZOMBIE } else { nat }, &lo);
         if self.cfg.training && !s.is_bot() {
             s.ps.any_guns(&s.loadout);
         }

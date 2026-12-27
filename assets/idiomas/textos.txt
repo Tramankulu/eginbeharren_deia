@@ -102,8 +102,6 @@ semiautomático | erdiautomatikoa | semi-automatic | semi-automatique | Selbstla
 subfusil | metraileta | submachine gun | pistolet-mitrailleur | Maschinenpistole | пистолет-пулемёт | subfusell | subfusil | | mitrailhetenn
 ametralladora ligera | metrailadore arina | light machine gun | fusil-mitrailleur | leichtes MG | ручной пулемёт | metralladora lleugera | metralladora lixeira | | mitrailherez skañv
 con mira telescópica | mira teleskopikoarekin | with telescopic sight | avec lunette | mit Zielfernrohr | с оптическим прицелом | amb mira telescòpica | con mira telescópica | | gant ur sell-pell
-pistola | pistola | pistol | pistolet | Pistole | пистолет | pistola | pistola | | pistolenn
-Pistola | Pistola | Pistol | Pistolet | Pistole | Пистолет | Pistola | Pistola | | Pistolenn
 {} · cargador {} | {} · kargagailua: {} | {} · magazine {} | {} · chargeur de {} | {} · Magazin {} | {} · магазин {} | {} · carregador de {} | {} · cargador de {} | | {} · karger {}
 Aceptar | Onartu | Accept | Valider | Übernehmen | Принять | D'acord | Aceptar | | Asantiñ
 Pulsa {} para cambiar de armas | Sakatu {} armak aldatzeko | Press {} to change weapons | Appuyez sur {} pour changer d'armes | Drücke {}, um die Waffen zu wechseln | Нажмите {}, чтобы сменить оружие | Prem {} per canviar d'armes | Preme {} para cambiar de armas | Prem {} per a canviar d'armes | Pouez war {} evit cheñch armoù

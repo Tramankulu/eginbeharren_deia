@@ -109,6 +109,8 @@ pub struct NetClient {
     pub army: u8,
     /// Equipamiento elegido (se manda en cada paquete)
     pub loadout: Loadout,
+    /// En el entrenamiento valen todas las armas, también las pistolas
+    pub training: bool,
     /// Ya se han elegido las armas: el servidor puede hacerle aparecer
     pub ready: bool,
     chat_id: u16,
@@ -169,6 +171,7 @@ impl NetClient {
             replay_rng: Rng::new(7),
             edges: 0,
             slot: 0,
+            training: false,
             team_req: 0,
             army: 255,
             loadout: Loadout::default(),
@@ -458,7 +461,7 @@ impl NetClient {
             self.slot = s.min(2);
         }
         if inp.next_slot != 0 {
-            self.slot = (self.slot as i8 + inp.next_slot).rem_euclid(3) as u8;
+            self.slot = if self.training { (self.slot as i8 + inp.next_slot).rem_euclid(3) as u8 } else { (self.slot == 0) as u8 };
         }
 
         if self.paused {
@@ -493,12 +496,8 @@ impl NetClient {
                 b |= btn::USE;
             }
             // Arma vacía del todo (cargador y reserva): se saca otra que tenga munición
-            if let Some(p) = self.pred.as_ref() {
-                let cur = (self.slot as usize).min(2);
-                let empty = |a: &Ammo| a.mag == 0 && a.reserve == 0;
-                if !p.is_mounted() && !p.is_carrying() && empty(&p.ammo[cur]) {
-                    self.slot = (1..3).map(|k| (cur + k) % 3).find(|&k| !empty(&p.ammo[k])).unwrap_or(cur) as u8;
-                }
+            if let Some(p) = self.pred.as_ref().filter(|p| !self.training && !p.is_mounted() && !p.is_carrying()) {
+                self.slot = p.slot_for(self.slot);
             }
             let cmd = Cmd {
                 seq: self.seq,

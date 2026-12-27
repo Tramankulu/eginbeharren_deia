@@ -607,8 +607,7 @@ impl Brain {
         if target.is_none() && a.mag * 3 < def.mag && a.reserve > 0 && ps.reload_t <= 0.0 {
             cmd.buttons |= btn::RELOAD;
         }
-        let left = |k: usize| ps.ammo[k].mag + ps.ammo[k].reserve > 0;
-        cmd.slot = [ps.slot as usize, 0, 1, 2].into_iter().find(|&k| left(k)).unwrap_or(2) as u8;
+        cmd.slot = ps.slot_for(ps.slot);
         cmd.yaw = self.yaw;
         cmd.pitch = self.pitch;
         cmd

@@ -310,8 +310,8 @@ fn no_aparece_hasta_elegir_armas() {
     // Corta, larga y pistola, y sale con la corta en la mano
     assert_eq!(p.guns.map(|g| slot_of(gun(g).kind)), [0, 1, 2]);
     assert_eq!(gun(p.guns[0]).kind, GunKind::Smg);
-    // Rotar pasa por las tres y vuelve a la primera
-    for want in [1, 2, 0] {
+    // Rotar va de la corta a la larga y vuelve: la pistola no se puede pedir
+    for want in [1, 0, 1, 0] {
         c.update(&FrameInput { next_slot: 1, ..Default::default() }, DT, &world);
         for _ in 0..TICK_HZ / 2 {
             s.update();
@@ -328,6 +328,20 @@ fn no_aparece_hasta_elegir_armas() {
         c.update(&FrameInput::default(), DT, &world);
     }
     assert_eq!(c.slot, 1, "no cambia de arma al quedarse sin balas");
+    let mut after = |s: &mut deia::server::Server, ammo: [u32; 2], slot: Option<u8>| {
+        for (k, n) in ammo.into_iter().enumerate() {
+            s.slots[me].as_mut().unwrap().ps.ammo[k] = Ammo { mag: n, reserve: 0 };
+        }
+        for k in 0..TICK_HZ {
+            s.update();
+            c.update(&FrameInput { slot: slot.filter(|_| k == 30), ..Default::default() }, DT, &world);
+        }
+        s.slots[me].as_ref().unwrap().ps.slot
+    };
+    assert_ne!(after(&mut s, [5, 5], Some(2)), 2, "se ha podido elegir la pistola");
+    assert_eq!(after(&mut s, [0, 0], None), 2, "la pistola no sale con las otras dos vacías");
+    assert_eq!(after(&mut s, [0, 0], Some(0)), 2, "ha guardado la pistola sin tener otra cosa");
+    assert_eq!(after(&mut s, [0, 5], None), 1, "con balas otra vez, no vuelve a su arma");
 }
 
 #[test]

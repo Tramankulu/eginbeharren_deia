@@ -195,8 +195,8 @@ cuando entra una persona.
 ### Naciones, clases y armas
 
 El Eje es siempre Alemania; los Aliados pueden ser estadounidenses, británicos o soviéticos
-(se elige al crear la partida), cada uno con su uniforme, su casco y sus armas. Al entrar en la partida, antes de aparecer, eliges (y luego con la tecla **L** cuando quieras) ejército, un arma corta (subfusil o escopeta), una larga y una pistola de ese
-ejército, y ventaja; el soldado sale al lado, sobre una peana giratoria: saluda al elegir ejército, recarga y encara cada arma que coges y se cuelga las demás. Si aún no has combatido desde que apareciste, el cambio es inmediato.
+(se elige al crear la partida), cada uno con su uniforme, su casco y sus armas. Al entrar en la partida, antes de aparecer, eliges (y luego con la tecla **L** cuando quieras) ejército, un arma corta (subfusil o escopeta), una larga de ese
+ejército, y ventaja. La pistola te la pone el juego y sale sola cuando las otras dos se quedan sin balas. El soldado sale al lado, sobre una peana giratoria: saluda al elegir ejército, recarga y encara cada arma que coges y se cuelga las demás. Si aún no has combatido desde que apareciste, el cambio es inmediato.
 
 | Clase | Estados Unidos | Reino Unido | Unión Soviética | Alemania |
 |---|---|---|---|---|
@@ -219,7 +219,7 @@ Blender se colocan con objetos llamados `AMETRALLADORA_ALIADOS` o `AMETRALLADORA
 **Armas en el suelo:** quien cae deja el arma que llevaba en la mano con su munición, y una
 cartuchera que da un cargador para cada una de tus armas al pasar por encima. Pasando
 por encima de un arma igual a una de las tuyas coges su munición; con **F** cambias la tuya del
-mismo tipo (corta, larga o pistola) por la del suelo.
+mismo tipo (corta o larga) por la del suelo.
 
 En el modo Zombis, los zombis dejan a veces **cajas de munición** (dos cargadores por arma y una
 granada).
@@ -257,11 +257,11 @@ Son las de serie; se cambian en *Ajustes → Teclas*.
 | WASD | Moverse |
 | Ratón | Mirar · clic izquierdo dispara · clic derecho apunta con la mira |
 | R | Recargar (la escopeta y el Nagant, cartucho a cartucho: disparar la interrumpe) |
-| 1 / 2 / 3 | Arma corta / larga / pistola |
+| 1 / 2 | Arma corta / larga (la pistola sale sola, sin balas en las otras dos) |
 | Q o rueda | Rotar entre las tres |
 | G | Granada |
 | F | Devolver una granada · mantener: colocar / desactivar bomba |
-| L | Equipamiento: ejército, arma corta, arma larga, pistola y ventaja |
+| L | Equipamiento: ejército, arma corta, arma larga y ventaja |
 | V, E o botón central | Culatazo |
 | H o 4 | Granada de humo |
 | F junto a un nido | Usar / soltar la ametralladora montada |

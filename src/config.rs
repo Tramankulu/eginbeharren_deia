@@ -169,7 +169,6 @@ impl Settings {
                 "arma_larga" => s.guns[1] = v.parse().unwrap_or(255),
                 "ventaja" => s.perk = v.parse().unwrap_or(0),
                 "ejercito" => s.army = crate::sim::parse_nation(v).unwrap_or(255),
-                "pistola" => s.guns[2] = v.parse().unwrap_or(255),
                 "idioma" if crate::lang::LANGS.iter().any(|l| l.0 == v) => s.lang = v.to_string(),
                 k => {
                     if let Some(a) = k.strip_prefix("tecla_") {
@@ -199,7 +198,7 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let mut t = self.base_text();
         t.push_str(&format!(
-            "servidor_bots={}\nservidor_nivel_bots={}\nservidor_aliados={}\nservidor_mapa={}\nservidor_mapas={}\nservidor_mapa_propio={}\nmusica={:.2}\narma_corta={}\narma_larga={}\nventaja={}\npistola={}\nejercito={}\nidioma={}\n",
+            "servidor_bots={}\nservidor_nivel_bots={}\nservidor_aliados={}\nservidor_mapa={}\nservidor_mapas={}\nservidor_mapa_propio={}\nmusica={:.2}\narma_corta={}\narma_larga={}\nventaja={}\nejercito={}\nidioma={}\n",
             self.host_bots,
             self.host_bot_skill,
             crate::sim::nation_short(self.host_nation),
@@ -210,7 +209,6 @@ impl Settings {
             self.guns[0],
             self.guns[1],
             self.perk,
-            self.guns[2],
             crate::sim::nation_short(self.army),
             self.lang
         ));
