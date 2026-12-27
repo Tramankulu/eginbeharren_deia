@@ -48,6 +48,12 @@ pub struct ServerConfig {
     pub shuffle: bool,
 }
 
+/// A cuántos metros se oye el aviso de un bot, y cada cuánto puede haber uno por equipo.
+const SAY_RANGE: f32 = 35.0;
+const SAY_EVERY: u32 = 10 * TICK_HZ;
+/// Hasta dónde llega «¡Seguidme!» y a cuántos bots.
+pub const ORDER_RANGE: f32 = 40.0;
+const ORDER_MAX: usize = 3;
 /// Lo que se espera, como mucho, a quien ve la repetición: nadie se queda fuera a propósito.
 const REPLAY_WAIT: f32 = 4.0;
 const KICKED: &str = "Quien aloja la partida te ha expulsado";
@@ -185,6 +191,8 @@ pub struct Slot {
     pub score: i16,
     pub ping: f32,
     pub last_chat: u16,
+    /// Hasta cuándo no se le hace caso si vuelve a llamar a los bots
+    next_order: u32,
     pub history: VecDeque<(u32, Body)>,
     pub use_held: bool,
     pub progress: f32,
@@ -219,6 +227,8 @@ pub struct Server {
     nests: Vec<Turret>,
     /// A quién ha echado quien aloja la partida
     banned: Vec<IpAddr>,
+    /// Hasta cuándo callan los bots de cada equipo
+    quiet_until: [u32; 2],
     pub slots: Vec<Option<Slot>>,
     pub tick: u32,
     pub rng: Rng,
@@ -328,6 +338,7 @@ impl Server {
             secret: Default::default(),
             nests: world.turrets.clone(),
             banned: Vec::new(),
+            quiet_until: [0; 2],
             world,
             slots: (0..MAX_PLAYERS).map(|_| None).collect(),
             tick: 0,
@@ -739,6 +750,7 @@ impl Server {
             score: 0,
             ping: 0.0,
             last_chat: 0,
+            next_order: 0,
             history: VecDeque::new(),
             use_held: false,
             progress: 0.0,
@@ -945,6 +957,9 @@ impl Server {
             let s = self.slots[id].as_mut().unwrap();
             s.use_held = true;
             return;
+        }
+        if cmd.has(btn::ORDER) && !frozen {
+            self.order(id);
         }
         // Una ametralladora montada solo la puede usar uno
         let mut cmd = *cmd;
@@ -1671,8 +1686,8 @@ impl Server {
             }
         };
         self.phase = Phase::Intermission;
-        // Quien aloja la partida necesita tiempo para elegir la siguiente
-        self.phase_t = if self.cfg.wait_humans { 15.0 } else { 12.0 };
+        // Primero se ve la mejor jugada; quien la aloja necesita además tiempo para elegir la siguiente
+        self.phase_t = if self.cfg.wait_humans { 22.0 } else { 19.0 };
         self.grenades.clear();
         self.announce(text, tone::ALERT);
     }
@@ -2341,6 +2356,7 @@ impl Server {
             score: 0,
             ping: 0.0,
             last_chat: 0,
+            next_order: 0,
             history: VecDeque::new(),
             use_held: false,
             progress: 0.0,
@@ -2421,6 +2437,8 @@ impl Server {
                     eye: s.ps.eye(),
                     crouch: s.ps.crouch,
                     zombie: s.zombie,
+                    bot: s.is_bot(),
+                    yaw: s.ps.yaw,
                     carrying: self.mode == Mode::Ctf && self.flags.iter().any(|f| f.state == flag_state::CARRIED && f.carrier as usize == i),
                     moving: s.ps.moving,
                     mounted: s.ps.mounted,
@@ -2446,6 +2464,48 @@ impl Server {
         }
     }
 
+    /// Un bot avisa a su equipo, si le sirve a alguien: a una persona que ande cerca, y sin atosigar.
+    fn bot_says(&mut self, id: usize, text: String) {
+        let s = self.slots[id].as_ref().unwrap();
+        let useful = self.slots.iter().flatten().any(|p| !p.is_bot() && p.alive && p.team == s.team && p.ps.pos.dist(s.ps.pos) < SAY_RANGE);
+        let quiet = &mut self.quiet_until[s.team as usize % 2];
+        if self.mode.teams() && s.alive && !s.zombie && useful && self.tick >= *quiet {
+            *quiet = self.tick + SAY_EVERY;
+            let name = s.name.clone();
+            self.push(Ev::Chat { from: id as u8, team_only: true, name, text });
+        }
+    }
+
+    /// «¡Seguidme!»: los bots más cercanos del equipo le siguen; si ya lo hacían, vuelven a lo suyo.
+    fn order(&mut self, id: usize) {
+        let tick = self.tick;
+        let s = self.slots[id].as_mut().unwrap();
+        if !self.mode.teams() || !s.alive || s.is_bot() || tick < s.next_order {
+            return;
+        }
+        s.next_order = tick + TICK_HZ;
+        let (team, pos) = (s.team, s.ps.pos);
+        let mut mates: Vec<(usize, f32, bool)> = (0..self.slots.len())
+            .filter_map(|i| {
+                let p = self.slots[i].as_ref().filter(|p| p.alive && !p.zombie && p.team == team && !p.ps.is_mounted())?;
+                Some((i, p.ps.pos.dist(pos), p.bot.as_ref()?.follow == Some(id as u8)))
+            })
+            .collect();
+        let release = mates.iter().any(|m| m.2);
+        mates.retain(|m| if release { m.2 } else { m.1 < ORDER_RANGE });
+        mates.sort_by(|a, b| a.1.total_cmp(&b.1));
+        mates.truncate(ORDER_MAX);
+        for m in &mates {
+            if let Some(b) = self.slots[m.0].as_mut().and_then(|p| p.bot.as_mut()) {
+                b.obey((!release).then_some(id as u8));
+            }
+        }
+        if let Some(&(i, ..)) = mates.first() {
+            let name = self.slots[i].as_ref().unwrap().name.clone();
+            self.push(Ev::Chat { from: i as u8, team_only: true, name, text: if release { "¡Entendido, seguimos por nuestra cuenta!" } else { "¡Te seguimos!" }.into() });
+        }
+    }
+
     fn run_bots(&mut self) {
         let ids: Vec<usize> = (0..self.slots.len()).filter(|&i| self.slots[i].as_ref().map(|s| s.is_bot()).unwrap_or(false)).collect();
         if ids.is_empty() {
@@ -2463,11 +2523,7 @@ impl Server {
                 (cmd, say)
             };
             if let Some(text) = say {
-                let s = self.slots[id].as_ref().unwrap();
-                if s.alive && !s.zombie {
-                    let name = s.name.clone();
-                    self.push(Ev::Chat { from: id as u8, team_only: self.mode.teams(), name, text });
-                }
+                self.bot_says(id, text);
             }
             let s = self.slots[id].as_mut().unwrap();
             s.last_seq = cmd.seq;
@@ -2803,6 +2859,132 @@ mod tests {
                 run(&mut s, &mut c, false);
             }
         }
+    }
+
+    /// Una persona con su cliente en una partida por equipos con bots, ya dentro.
+    fn with_bots(bots: usize) -> (Server, crate::client::NetClient, World) {
+        use crate::client::{FrameInput, NetClient};
+        let mut s = Server::bind(ServerConfig { port: 0, modes: vec![Mode::Tdm], min_players: 1, bots, ..Default::default() }).unwrap();
+        let world = World::load_map(0);
+        let mut c = NetClient::connect_map(format!("127.0.0.1:{}", s.local_port()).parse().unwrap(), "Uno", world.map_id).unwrap();
+        for _ in 0..20 * TICK_HZ {
+            s.slots.iter_mut().flatten().for_each(|p| p.health = MAX_HEALTH);
+            s.update();
+            c.update(&FrameInput::default(), DT, &world);
+        }
+        assert!(c.alive() && s.phase == Phase::Playing, "no ha entrado");
+        (s, c, world)
+    }
+
+    /// «¡Seguidme!»: van con quien los llama, se quedan a su lado y lo dejan si se les vuelve a llamar.
+    #[test]
+    fn los_bots_siguen_a_quien_los_llama() {
+        use crate::client::FrameInput;
+        let (mut s, mut c, world) = with_bots(8);
+        let me = c.my_id as usize;
+        let team = s.slots[me].as_ref().unwrap().team;
+        // Sin enemigos: aquí solo se mira si acompañan
+        let mates: Vec<usize> = (0..s.slots.len()).filter(|&i| s.slots[i].as_ref().is_some_and(|p| p.is_bot() && p.team == team)).collect();
+        assert!(mates.len() >= 3, "{} compañeros", mates.len());
+        let mut run = |s: &mut Server, order: bool, secs: u32, to: Option<V3>| {
+            for k in 0..secs * TICK_HZ {
+                for p in s.slots.iter_mut().flatten() {
+                    p.health = MAX_HEALTH;
+                    if p.team != team {
+                        (p.alive, p.respawn_t) = (false, 9.0);
+                    }
+                }
+                // Camina con sus teclas, por donde iría un bot
+                let mut inp = FrameInput { order: order && k == 0, ..Default::default() };
+                if let (Some(to), Some(p)) = (to, s.slots[me].as_ref()) {
+                    let d = (s.world.nav_target(p.ps.pos, to) - p.ps.pos).flat();
+                    if d.len() > 0.1 && p.ps.pos.dist_flat(to) > 1.0 {
+                        inp.look_yaw = wrap_angle(d.yaw() - c.view_yaw);
+                        inp.fwd = 1.0;
+                    }
+                }
+                s.update();
+                c.update(&inp, DT, &world);
+            }
+            c.events.clone()
+        };
+        // Que estén todos en pie y nadie en una ametralladora
+        run(&mut s, false, 9, None);
+        s.slots.iter_mut().flatten().for_each(|p| p.ps.mounted = NO_TURRET);
+        // En plena calle
+        let at = v3(-2.8, 0.0, -46.0);
+        s.slots[me].as_mut().unwrap().ps.pos = at;
+        for (k, &i) in mates.iter().enumerate() {
+            s.slots[i].as_mut().unwrap().ps.pos = at + v3(0.0, 0.0, 1.0 + k as f32);
+        }
+        run(&mut s, true, 1, None);
+        let following = |s: &Server| -> Vec<usize> { mates.iter().copied().filter(|&i| s.slots[i].as_ref().unwrap().bot.as_ref().unwrap().follow == Some(me as u8)).collect() };
+        assert_eq!(following(&s).len(), 3, "no le hacen caso");
+        let to = *s.world.waypoints.iter().filter(|w| (25.0..45.0).contains(&w.dist_flat(at))).min_by(|a, b| a.z.abs().total_cmp(&b.z.abs())).unwrap();
+        run(&mut s, false, 20, Some(to));
+        let here = s.slots[me].as_ref().unwrap().ps.pos;
+        assert!(here.dist_flat(at) > 15.0, "no se ha movido");
+        for i in following(&s) {
+            let d = s.slots[i].as_ref().unwrap().ps.pos.dist(here);
+            let p = s.slots[i].as_ref().unwrap();
+            assert!(d < 9.0, "uno se ha quedado a {d} m, en {:?}; quien guía, en {here:?} desde {at:?}", p.ps.pos);
+        }
+        assert_eq!(following(&s).len(), 3);
+        run(&mut s, true, 1, None);
+        assert!(following(&s).is_empty(), "no lo dejan");
+    }
+
+    /// Al acabar se ve la mejor jugada, no la última baja, y nada antes de tiempo.
+    #[test]
+    fn al_acabar_se_ve_la_mejor_jugada() {
+        use crate::client::FrameInput;
+        let (mut s, mut c, world) = with_bots(8);
+        let side = |s: &Server, t: u8| -> Vec<usize> { (0..s.slots.len()).filter(|&i| s.slots[i].as_ref().is_some_and(|p| p.is_bot() && p.team == t)).collect() };
+        let (a, b) = (side(&s, ALLIES), side(&s, AXIS));
+        let run = |s: &mut Server, c: &mut crate::client::NetClient, secs: f32| {
+            for _ in 0..(secs * TICK_HZ as f32) as u32 {
+                for p in s.slots.iter_mut().flatten() {
+                    p.health = MAX_HEALTH;
+                    p.ps.busy = p.is_bot();
+                }
+                s.update();
+                c.update(&FrameInput::default(), DT, &world);
+            }
+        };
+        // Todo lo de antes de esto queda atrás: aquí no dispara nadie más
+        run(&mut s, &mut c, 6.0);
+        s.kill(b[0], Some(a[0]), 0, false);
+        run(&mut s, &mut c, 1.5);
+        s.kill(b[1], Some(a[0]), 0, false);
+        run(&mut s, &mut c, 1.5);
+        s.kill(b[2], Some(a[0]), 0, false);
+        run(&mut s, &mut c, 7.0);
+        s.kill(a[1], Some(b[0]), 0, false);
+        run(&mut s, &mut c, 0.2);
+        assert_eq!(c.finale(), None);
+        s.end_match();
+        run(&mut s, &mut c, 1.0);
+        assert!(c.finale() >= Some(3) && c.watched().is_none(), "{:?}", c.finale());
+        run(&mut s, &mut c, 1.5);
+        assert_eq!(c.watched().map(|p| p.id as usize), Some(a[0]));
+        run(&mut s, &mut c, 9.0);
+        assert!(c.finale().is_none() && c.watched().is_none(), "no acaba");
+        assert_eq!(s.phase, Phase::Intermission, "no queda tiempo para el marcador");
+    }
+
+    /// Los avisos de los bots, pocos y solo de quien anda cerca.
+    #[test]
+    fn los_bots_no_llenan_el_chat() {
+        use crate::client::FrameInput;
+        let (mut s, mut c, world) = with_bots(12);
+        let mut said = 0;
+        for _ in 0..90 * TICK_HZ {
+            s.update();
+            c.update(&FrameInput::default(), DT, &world);
+            let mine = c.snap.as_ref().unwrap().my_team;
+            said += c.events.iter().filter(|e| matches!(e, Ev::Chat { from, .. } if c.snap.as_ref().unwrap().players.iter().any(|p| p.id == *from && p.team == mine))).count();
+        }
+        assert!(said <= 10, "{said} avisos en minuto y medio");
     }
 
     #[test]

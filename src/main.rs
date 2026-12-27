@@ -824,6 +824,14 @@ fn muzzle_flash(g: &mut Geo, p: V3, right: V3, up: V3, size: f32, t: f32) {
     }
 }
 
+/// ¿Hay bots del equipo al alcance de la voz? ¿Y en la partida?
+fn bot_mates(c: &NetClient) -> (bool, bool) {
+    let Some(s) = c.snap.as_ref().filter(|s| s.mode.teams()) else { return (false, false) };
+    let mine = |p: &&PlayerInfo| p.bot && p.team == s.my_team && p.nation != nation::ZOMBIE;
+    let near = |p: &PlayerInfo| p.alive && c.eye().is_some_and(|e| e.dist(p.pos) < deia::server::ORDER_RANGE);
+    (s.players.iter().filter(mine).any(near), s.players.iter().any(|p| mine(&p)))
+}
+
 /// Humo, chispas y tierra: un paso de `dt` segundos.
 fn step_fx(fx: &mut Vec<Fx>, dt: f32) {
     for f in fx.iter_mut() {
@@ -2273,6 +2281,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         i.melee = k.pressed(Melee);
         i.use_key = k.down(Use);
         i.mount = k.pressed(Use);
+        i.order = k.pressed(Order);
         if k.pressed(Gun1) {
             i.slot = Some(0);
         }
@@ -2346,6 +2355,9 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             // se avisa de que con L se eligen las armas
             self.loadout_shown = true;
             self.announces.push((format!("Pulsa {} para cambiar de armas", self.keys.label(Action::Kit)), tone::NEUTRAL, 6.0));
+            if self.client.as_ref().is_some_and(|c| bot_mates(c).1) {
+                self.announces.push((format!("Pulsa {} para que los bots de tu equipo te sigan", self.keys.label(Action::Order)), tone::NEUTRAL, 9.0));
+            }
         }
 
         let ads = self.client.as_ref().and_then(|c| c.pred.as_ref().map(|p| p.ads)).unwrap_or(0.0);
@@ -2372,6 +2384,12 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             h.live.paused.store(paused, Ordering::Relaxed);
         }
         let mut client = self.client.take().unwrap();
+        if inp.order && client.alive() {
+            let (mates, _) = bot_mates(&client);
+            if !mates {
+                self.announces.push(("No hay bots de tu equipo cerca".into(), tone::NEUTRAL, 2.5));
+            }
+        }
         client.paused = paused;
         client.update(&inp, dt, &self.world);
         // Las ametralladoras cambian de sitio: manda el servidor
@@ -2499,7 +2517,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let snap = c.snap.as_ref();
         let my_team = snap.map(|s| s.my_team).unwrap_or(0);
         let teams = snap.map(|s| s.mode.teams()).unwrap_or(false);
-        let ear = c.eye().unwrap_or(self.ear);
+        let ear = c.eye().filter(|_| c.watched().is_none()).unwrap_or(self.ear);
         // Voces y golpes: se apagan con la distancia hasta no oírse, y tras una pared llegan sordos
         let voice = |w: &World, p: V3, range: f32| (1.0 - p.dist(ear) / range).clamp(0.0, 1.0).powi(2) * if w.los(ear, p) { 1.0 } else { 0.45 };
         // Lo que revienta se oye de lejos y baja poco a poco; lo demás se apaga pronto
@@ -2907,10 +2925,15 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let c = self.client.as_ref().unwrap();
         let t = self.clock;
         let snap = c.snap.as_ref();
-        if snap.map(|s| s.phase == Phase::Intermission).unwrap_or(false) {
+        if snap.map(|s| s.phase == Phase::Intermission).unwrap_or(false) && c.watched().is_none() {
             let a = t * 0.06;
             let eye = v3(a.cos() * 34.0, 24.0, 12.0 + a.sin() * 34.0);
             return Cam { eye, fwd: (v3(0.0, 2.0, 12.0) - eye).norm(), up: V3::UP, fov: 55.0 };
+        }
+        // La repetición: con los ojos de quien ha disparado
+        if let Some(k) = c.watched() {
+            let eye = k.pos + V3::UP * stance(STAND_EYE, deia::sim::CROUCH_EYE, deia::sim::PRONE_EYE, k.crouch);
+            return Cam { eye, fwd: V3::from_yaw_pitch(k.yaw, k.pitch), up: V3::UP, fov: lerp(self.settings.fov, gun(k.gun).ads_fov, self.watch_ads) };
         }
         if let (Some(p), Some(eye)) = (c.pred.as_ref(), c.eye()) {
             // Un balazo sacude la vista (sube y se ladea) sin mover la puntería
@@ -2924,11 +2947,6 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             }
             let fov = lerp(self.settings.fov, p.gun().ads_fov, p.ads);
             return Cam { eye: e, fwd, up: (V3::UP + right * (0.09 * k * self.jolt.1)).norm(), fov };
-        }
-        // La repetición: con los ojos de quien ha disparado
-        if let Some(k) = c.watched() {
-            let eye = k.pos + V3::UP * stance(STAND_EYE, deia::sim::CROUCH_EYE, deia::sim::PRONE_EYE, k.crouch);
-            return Cam { eye, fwd: V3::from_yaw_pitch(k.yaw, k.pitch), up: V3::UP, fov: lerp(self.settings.fov, gun(k.gun).ads_fov, self.watch_ads) };
         }
         // Muerto: en Buscar y destruir se sigue a un compañero; si no, cámara de muerte
         if let Some(s) = snap {
@@ -3129,7 +3147,11 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
         // Ametralladoras montadas (la propia se ve en primera persona)
         if let Some(s) = snap {
-            let mine = c.pred.as_ref().map(|p| [p.mounted, p.carrying]).unwrap_or([watched.as_ref().map_or(NO_TURRET, |k| k.mounted), NO_TURRET]);
+            let mine = match (&watched, &c.pred) {
+                (Some(k), _) => [k.mounted, NO_TURRET],
+                (None, Some(p)) => [p.mounted, p.carrying],
+                _ => [NO_TURRET; 2],
+            };
             for (k, t) in self.world.turrets.iter().enumerate() {
                 if t.carried || mine.contains(&(k as u8)) {
                     continue;
@@ -3220,7 +3242,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             let vp = ViewParams { gun: g, nation: gun(g).nation, melee: 0.0, ads, bob: 0.0, moving: 0.0, recoil: 0.0, lowered: 0.0, sprint: false, motion };
             figura::viewmodel(&mut dg, cam.eye, cam.fwd, right, up, &vp);
             self.r.opaque(&dg);
-        } else if let (Some(p), false) = (c.pred.as_ref(), override_cam) {
+        } else if let (Some(p), false) = (c.pred.as_ref(), override_cam || watched.is_some() || snap.is_some_and(|s| s.phase == Phase::Intermission)) {
             dg.clear();
             let sun = sun_vis(&self.world, cam.eye);
             let right = V3::right_of_yaw(c.view_yaw);
@@ -3373,10 +3395,13 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let (cx, cy) = (sw / 2.0, sh / 2.0);
         let teams = s.mode.teams();
         let me = c.my_id;
+        let watched = c.watched();
+        // La mejor jugada, al acabar: nada propio en pantalla
+        let finale = c.finale().zip(watched.as_ref());
 
         // Sin barra de salud: el daño se ve en la pantalla (sangre en los
         // bordes, que late, y la imagen se emborrona y pierde color)
-        if s.my_alive {
+        if s.my_alive && watched.is_none() {
             let hurt = (1.0 - s.health / MAX_HEALTH).clamp(0.0, 1.0);
             self.r.hurt = hurt;
             if hurt > 0.01 {
@@ -3422,7 +3447,6 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
 
         // Nombres sobre las cabezas
         let remotes = c.remotes();
-        let watched = c.watched();
         if watched.as_ref().is_some_and(|k| gun(k.gun).scoped() && self.watch_ads > 0.85) {
             scope_overlay(sw, sh);
         }
@@ -3471,7 +3495,10 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             }
         }
 
-        if let Some(p) = c.pred.as_ref() {
+        if let Some((kills, k)) = finale {
+            let line = if kills > 1 { format!("{}: {} bajas seguidas", k.name, kills) } else { k.name.clone() };
+            self.replay_strip("LA MEJOR JUGADA", &line, if teams { team_color(k.team) } else { CREAM });
+        } else if let Some(p) = c.pred.as_ref().filter(|_| s.phase != Phase::Intermission) {
             // Retícula
             if p.ads < 0.4 && !p.sprinting && !p.busy {
                 let gap = 5.0 + p.spread() / (cam.fov.to_radians() * 0.5).tan() * sh * 0.5;
@@ -3602,18 +3629,12 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             } else {
                 "Esperando…".to_string()
             };
-            let mut y = sh * 0.72;
+            let who = self.killed_by.as_ref().map(|k| format!("Te ha abatido {k}")).unwrap_or_default();
             if watched.is_some() {
-                // En una franja abajo, para no tapar lo que se ve
-                y = sh - 94.0;
-                draw_rectangle(0.0, y - 34.0, sw, 104.0, Color::new(0.0, 0.0, 0.0, 0.55));
-                txt_c("REPETICIÓN", cx, y, 28.0, GOLD);
-                txt_c(&format!("{}: saltar la repetición", self.keys.label(Action::Jump)), cx, y + 54.0, 17.0, CREAM);
+                self.replay_strip("REPETICIÓN", &who, team_color(1));
             } else {
-                txt_c(&line, cx, y, 26.0, CREAM);
-            }
-            if let Some(k) = &self.killed_by {
-                txt_c(&format!("Te ha abatido {k}"), cx, y + 30.0, 22.0, team_color(1));
+                txt_c(&line, cx, sh * 0.72, 26.0, CREAM);
+                txt_c(&who, cx, sh * 0.72 + 30.0, 22.0, team_color(1));
             }
         }
 
@@ -3703,7 +3724,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
 
         // Marcador
-        if s.phase == Phase::Intermission || (self.keys.down(Action::Scores) && !typing) {
+        if s.phase == Phase::Intermission && c.finale().is_none() || (self.keys.down(Action::Scores) && !typing) {
             self.scoreboard(s, me);
         }
 
@@ -3725,6 +3746,15 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 txt_c(&format!("Entrenamiento · {}: siguiente arma ({} de {})", self.keys.label(Action::NextGun), n, TRAINING_GUNS.len()), cx, sh - 34.0, 17.0, GOLD);
             }
         }
+    }
+
+    /// Franja de las repeticiones: abajo, para no tapar lo que se ve.
+    fn replay_strip(&self, title: &str, line: &str, col: Color) {
+        let (sw, y) = (screen_width(), screen_height() - 94.0);
+        draw_rectangle(0.0, y - 34.0, sw, 104.0, Color::new(0.0, 0.0, 0.0, 0.55));
+        txt_c(title, sw / 2.0, y, 28.0, GOLD);
+        txt_c(line, sw / 2.0, y + 30.0, 22.0, col);
+        txt_c(&format!("{}: saltar la repetición", self.keys.label(Action::Jump)), sw / 2.0, y + 54.0, 17.0, CREAM);
     }
 
     fn hud_top(&self, s: &Snapshot, me: u8) {
@@ -3832,7 +3862,8 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             }
         };
         let w = text_w(&text, 19.0).max(text_w("OBJETIVO ACTUAL", 14.0)) + 62.0;
-        let (x, y) = (16.0, 14.0);
+        // Si no cabe al lado del marcador, debajo
+        let (x, y) = (16.0, if 16.0 + w > screen_width() / 2.0 - 330.0 { 100.0 } else { 14.0 });
         round_rect(Rect::new(x, y, w, 58.0), 6.0, Color::new(0.08, 0.08, 0.07, 0.55));
         txt_k(FontKind::Bold, "OBJETIVO ACTUAL", x + 14.0, y + 20.0, 14.0, with_alpha(CREAM, 0.85));
         diamond(x + 24.0, y + 39.0, 7.5, GOLD);
@@ -4005,7 +4036,8 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
     /// Al acabar la partida que se aloja, se elige en qué mapa y a qué se juega después.
     fn draw_next(&mut self) {
         let snap = self.client.as_ref().and_then(|c| c.snap.as_ref());
-        let ended = snap.is_some_and(|s| s.phase == Phase::Intermission);
+        // Lo siguiente se elige cuando acaba la mejor jugada
+        let ended = snap.is_some_and(|s| s.phase == Phase::Intermission) && self.client.as_ref().is_some_and(|c| c.finale().is_none());
         let over = snap.filter(|_| ended || self.changing).map(|s| s.mode);
         let Some(mode) = over.filter(|_| self.in_own_game()) else {
             if self.next.take().is_some() && !self.pause && !self.team_menu && !self.loadout_menu {

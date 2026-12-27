@@ -180,8 +180,8 @@ En Windows hay un acceso «Servidor dedicado de Eginbeharraren deia» en el men�
 
 Con bots, la partida espera a que quien la crea elija sus armas.
 Empieza cuando hay al menos dos jugadores (uno por equipo en los modos por equipos),
-o en cuanto entras si hay bots; mientras tanto se juega en calentamiento. Al acabar, marcador
-final y se salta al azar a otro de los mapas y modos marcados al crearla (en el servidor dedicado,
+o en cuanto entras si hay bots; mientras tanto se juega en calentamiento. Al acabar se ve la
+**mejor jugada** con los ojos de quien la hizo, sale el marcador final y se salta al azar a otro de los mapas y modos marcados al crearla (en el servidor dedicado,
 al siguiente de la rotación). Quien la aloja, y nadie más, puede cambiar de mapa y modo en plena partida:
 **Esc › Mapa y modo**. A quien moleste lo echa con **Esc › Expulsar**,
 y no puede volver a entrar. Jugando solo, los menús paran la partida. Caben hasta 20 jugadores.
@@ -190,8 +190,9 @@ y no puede volver a entrar. Jugando solo, los menús paran la partida. Caben has
 
 Al crear partida se elige cuántos bots rellenan los huecos y su nivel. Se mueven por el mapa,
 buscan cobertura cuando están heridos o recargando, flanquean, lanzan granadas a quien se esconde,
-huyen de las granadas y avisan al equipo («¡Recargo! ¡Cubridme!», «¡Flanqueo por la
-izquierda!»). Juegan los objetivos de cada modo (bomba, banderas, cuartel) y dejan su sitio
+huyen de las granadas y avanzan en escuadras de tres. Con **X** les pides a los tres más cercanos que te
+sigan, y con **X** otra vez los dejas ir. Avisan solo de lo útil («¡Granada! ¡A cubierto!», «¡Flanqueo por la
+derecha!») y solo si los tienes cerca. Juegan los objetivos de cada modo (bomba, banderas, cuartel) y dejan su sitio
 cuando entra una persona.
 
 ### Naciones, clases y armas
@@ -262,6 +263,7 @@ Son las de serie; se cambian en *Ajustes → Teclas*.
 | R | Recargar (la escopeta y el Nagant, cartucho a cartucho: disparar la interrumpe) |
 | 1 / 2 | Arma corta / larga (la pistola sale sola, sin balas en las otras dos) |
 | Q o rueda | Cambiar entre las dos |
+| X | «¡Seguidme!»: los bots cercanos de tu equipo te siguen; otra vez, y siguen por su cuenta |
 | G | Granada |
 | F | Devolver una granada · mantener: colocar / desactivar bomba |
 | L | Equipamiento: ejército, arma corta, arma larga y ventaja |

@@ -399,6 +399,8 @@ pub mod btn {
     /// Coger o soltar una ametralladora montada (flanco)
     pub const MOUNT: u16 = 2048;
     pub const PRONE: u16 = 4096;
+    /// Que los bots cercanos le sigan, o que dejen de hacerlo (flanco)
+    pub const ORDER: u16 = 8192;
 }
 
 /// Un paso de entrada del jugador (uno por tick de 1/60 s).

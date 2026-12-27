@@ -20,6 +20,8 @@ pub struct PView {
     pub eye: V3,
     pub crouch: f32,
     pub zombie: bool,
+    pub bot: bool,
+    pub yaw: f32,
     pub carrying: bool,
     /// Ametralladora fija que usa (255: ninguna)
     pub mounted: u8,
@@ -83,6 +85,8 @@ pub struct Brain {
     pub zombie_sprint: bool,
     /// Va arrastrándose
     pub zombie_crawls: bool,
+    /// La persona a la que sigue porque se lo ha pedido
+    pub follow: Option<u8>,
     /// Frase que gritar al equipo (la recoge el servidor)
     pub say: Option<String>,
     rng: Rng,
@@ -124,6 +128,9 @@ pub struct Brain {
     via_done: bool,
     /// Cuándo puede volver a pensar en una ametralladora fija
     gun_after: f32,
+    /// Guiando la escuadra: hasta cuándo espera a los demás y cuándo puede volver a hacerlo
+    wait_until: f32,
+    wait_after: f32,
 }
 
 const FOV_COS: f32 = 0.35;
@@ -156,6 +163,7 @@ impl Brain {
             zombie_speed: 0.6,
             zombie_sprint: false,
             zombie_crawls: false,
+            follow: None,
             say: None,
             seq: 0,
             t: 0.0,
@@ -191,6 +199,8 @@ impl Brain {
             via_done: false,
             noticing: None,
             gun_after: rng.range(0.0, 20.0),
+            wait_until: 0.0,
+            wait_after: 0.0,
             rng,
         }
     }
@@ -221,6 +231,7 @@ impl Brain {
             self.via = None;
             self.via_done = false;
             self.target = None;
+            self.follow = None;
             self.plan = Plan::Advance;
             self.prev_health = MAX_HEALTH;
             return cmd;
@@ -328,9 +339,6 @@ impl Brain {
                     // El primer disparo va desviado (más cuanto más lejos); se corrige con el tiempo
                     let e = ((1.0 - self.skill) * 1.2 + 0.3) * (1.0 + eye.dist(chest) / 20.0);
                     self.aim_err = v3(self.rng.range(-e, e), self.rng.range(-e * 0.6, e * 0.6), self.rng.range(-e, e));
-                    if !self.zombie && self.rng.chance(0.3) {
-                        self.shout_any(&["¡Enemigo a la vista!", "¡Contacto!", "¡Ahí hay uno!", "¡Fuego a discreción!"]);
-                    }
                 }
                 self.seen_for += dt;
                 self.last_known = Some((chest - V3::UP * 1.2, 0.0));
@@ -374,7 +382,7 @@ impl Brain {
                 Plan::Gun { until, k } if self.t < until && health > 55.0 && target.as_ref().map_or(true, |t| t.pos.dist(ps.pos) > 12.0) && gun_free(v, world, me, k) => {}
                 _ => {
                     self.plan = Plan::Advance;
-                    if target.is_none() && self.t > self.gun_after {
+                    if target.is_none() && self.follow.is_none() && self.t > self.gun_after {
                         self.gun_after = self.t + 6.0;
                         if let Some(k) = self.pick_gun(me, my_team, v, world, ps) {
                             self.plan = Plan::Gun { k, until: self.t + 15.0 };
@@ -386,11 +394,6 @@ impl Brain {
                         if let Some(threat) = target.as_ref().map(|t| t.eye).or(self.last_known.map(|l| l.0 + V3::UP * 1.5)) {
                             if let Some(at) = self.find_cover(world, ps.pos, threat) {
                                 self.plan = Plan::Cover { at, until: self.t + self.rng.range(2.5, 5.0) };
-                                if reloading {
-                                    self.shout_any(&["¡Recargo! ¡Cubridme!", "¡Cambio cargador!"]);
-                                } else {
-                                    self.shout_any(&["¡Me han dado!", "¡Estoy herido, me pongo a cubierto!"]);
-                                }
                             }
                         }
                     } else if target.is_none() {
@@ -411,7 +414,7 @@ impl Brain {
                                     return cmd;
                                 }
                             }
-                            if age > 2.0 && age < 8.0 && self.rng.chance(0.25) {
+                            if age > 2.0 && age < 8.0 && self.follow.is_none() && self.rng.chance(0.25) {
                                 let side = if self.rng.chance(0.5) { 1.0 } else { -1.0 };
                                 let to = (lk - ps.pos).flat().norm();
                                 let perp = to.cross(V3::UP).norm() * side;
@@ -427,7 +430,7 @@ impl Brain {
             self.goal = match self.plan {
                 Plan::Cover { at, .. } | Plan::Flank { at, .. } | Plan::Evade { at, .. } => at,
                 Plan::Gun { k, .. } => world.turrets[k as usize].stand,
-                Plan::Advance => self.objective(me, my_team, v, world, ps),
+                Plan::Advance => self.advance(me, my_team, v, world, ps),
             };
         }
 
@@ -492,7 +495,7 @@ impl Brain {
             let d = target.as_ref().map(|t| t.pos.dist(ps.pos)).unwrap_or(30.0);
             // A distancia, no avanzar en campo abierto: disparar. Salvo si hay
             // un objetivo que tomar: entonces se sigue avanzando mientras se dispara
-            let pushing = matches!(v.mode, Mode::Ctf | Mode::Sd | Mode::Hq) && self.goal.dist_flat(ps.pos) > 12.0;
+            let pushing = (self.follow.is_some() || matches!(v.mode, Mode::Ctf | Mode::Sd | Mode::Hq)) && self.goal.dist_flat(ps.pos) > 12.0;
             if !pushing && (d < 45.0 && !matches!(def.kind, GunKind::Smg | GunKind::Shotgun) || d < if def.kind == GunKind::Shotgun { 6.0 } else { 12.0 }) {
                 move_dir = move_dir * 0.3;
             } else if pushing {
@@ -502,6 +505,9 @@ impl Brain {
         } else if target.is_none() && self.last_known.is_none() && move_dir.len() > 0.1 {
             // Mirar hacia donde se camina
             self.turn_to(move_dir.yaw(), 0.0, 4.0);
+        } else if target.is_none() && self.last_known.is_none() && self.follow.is_some() {
+            // Parado junto a quien sigue: vigila a los lados
+            self.turn_to(self.yaw + (self.t * 0.6 + self.role as f32).sin(), 0.0, 0.7);
         }
         self.crouch_t -= dt;
         self.prone_t -= dt;
@@ -539,7 +545,7 @@ impl Brain {
             let r = V3::right_of_yaw(self.yaw);
             cmd.fwd = Cmd::axis(m.dot(f));
             cmd.strafe = Cmd::axis(m.dot(r));
-            let far = self.goal.dist_flat(ps.pos) > 15.0;
+            let far = self.goal.dist_flat(ps.pos) > if self.follow.is_some() { 6.0 } else { 15.0 };
             if target.is_none() && far && !crouch || matches!(self.plan, Plan::Evade { .. }) {
                 cmd.buttons |= btn::SPRINT;
             }
@@ -822,6 +828,43 @@ impl Brain {
         v.bomb_state == bomb_state::PLANTED && my_team != v.attackers && near(v.bomb_sites[v.bomb_site as usize % 2])
     }
 
+    /// Empieza a seguir a `who` (o deja de hacerlo).
+    pub fn obey(&mut self, who: Option<u8>) {
+        self.follow = who;
+        self.plan = Plan::Advance;
+        self.think_t = 0.0;
+    }
+
+    /// Hacia dónde avanzar: con quien se lo ha pedido, con su escuadra o a su objetivo.
+    fn advance(&mut self, me: u8, team: u8, v: &BotView, world: &World, ps: &PState) -> V3 {
+        let boss = self.follow.and_then(|id| v.players.iter().find(|p| p.id == id && p.alive && p.team == team));
+        if boss.is_none() {
+            self.follow = None;
+        }
+        let carrying = v.players.iter().any(|p| p.id == me && p.carrying);
+        if let Some(b) = boss.filter(|_| !carrying) {
+            return beside(b, me, 2.8, world, ps);
+        }
+        let own = self.objective(me, team, v, world, ps);
+        // Lejos del objetivo se avanza con la escuadra; al llegar, cada uno a lo suyo
+        if carrying || own.dist_flat(ps.pos) < 20.0 {
+            return own;
+        }
+        let squad = squad(me, team, v);
+        match squad.iter().find(|p| p.alive) {
+            Some(l) if l.id != me => if l.pos.dist(ps.pos) < 60.0 { beside(l, me, 4.5, world, ps) } else { own },
+            // Quien guía espera un poco a los que vienen detrás
+            _ => {
+                let late = squad.iter().any(|p| p.alive && (12.0..60.0).contains(&p.pos.dist(ps.pos)));
+                if late && self.t > self.wait_after {
+                    self.wait_until = self.t + 5.0;
+                    self.wait_after = self.t + 20.0;
+                }
+                if late && self.t < self.wait_until && self.last_known.is_none() { ps.pos } else { own }
+            }
+        }
+    }
+
     /// Hacia dónde ir según el modo de juego.
     fn objective(&mut self, me: u8, team: u8, v: &BotView, world: &World, ps: &PState) -> V3 {
         let enemy_near = |v: &BotView| {
@@ -899,6 +942,26 @@ impl Brain {
             }
         }
     }
+}
+
+/// Cuántos bots avanzan juntos.
+const SQUAD: usize = 3;
+
+/// La escuadra de `me`, él incluido. La guía el primero que siga en pie.
+fn squad(me: u8, team: u8, v: &BotView) -> Vec<&PView> {
+    let bots: Vec<&PView> = v.players.iter().filter(|p| v.teams && p.bot && !p.zombie && p.team == team).collect();
+    let k = bots.iter().position(|p| p.id == me).unwrap_or(0);
+    bots.chunks(SQUAD).nth(k / SQUAD).unwrap_or_default().to_vec()
+}
+
+/// Un sitio detrás de `l`, a un lado o al otro según `me`; si `l` se para cerca, donde esté.
+fn beside(l: &PView, me: u8, gap: f32, world: &World, ps: &PState) -> V3 {
+    if l.moving < 0.2 && l.pos.dist(ps.pos) < gap + 3.0 {
+        return ps.pos;
+    }
+    let turn = std::f32::consts::PI + (me % 3) as f32 * 0.8 - 0.8;
+    let want = l.pos + V3::from_yaw(l.yaw + turn) * gap;
+    if world.body_free(want, 0.4, 1.8) && world.walk_clear(l.pos, want) { want } else { l.pos }
 }
 
 /// ¿Está la ametralladora `k` en su sitio y sin nadie vivo al lado, aparte de `me`?

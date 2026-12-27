@@ -279,7 +279,7 @@ fn partida_por_equipos_completa() {
     assert!(ended, "la partida no terminó; marcador {:?}", s.team_scores);
     assert!(s.team_scores.iter().any(|&t| t >= 8));
     // Rotación al siguiente modo
-    run(&mut s, &mut cs, &world, 60 * 13, idle);
+    run(&mut s, &mut cs, &world, 60 * 20, idle);
     assert_eq!(s.mode, Mode::Dm);
     assert_eq!(cs[0].snap.as_ref().unwrap().mode, Mode::Dm);
 }

@@ -46,6 +46,7 @@ actions! {
     Team "equipo" "Equipo" Key(KeyCode::M), [];
     Chat "chat" "Chat" Key(T), [];
     TeamChat "chat_equipo" "Chat de equipo" Key(Y), [];
+    Order "ordenes" "¡Seguidme! (a los bots)" Key(X), [];
     Scores "marcador" "Marcador" Key(Tab), [];
     NextGun "arma_siguiente" "Siguiente arma (entrenamiento)" Key(N), [];
 }

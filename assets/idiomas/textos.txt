@@ -267,15 +267,7 @@ Repetir la oleada | Olatua errepikatu | Replay the wave | Rejouer la vague | Wel
 ¡Oleada {} superada! La siguiente llega en 10 segundos | {}. olatua gaindituta! Hurrengoa 10 segundo barru dator | Wave {} cleared! The next one arrives in 10 seconds | Vague {} repoussée ! La suivante arrive dans 10 secondes | Welle {} überstanden! Die nächste kommt in 10 Sekunden | Волна {} отбита! Следующая через 10 секунд | Onada {} superada! La següent arriba d'aquí a 10 segons | Vaga {} superada! A seguinte chega en 10 segundos | Onada {} superada! La següent arriba en 10 segons | Gwagenn {} trec'het ! An hini war-lerc'h a erruo a-benn 10 eilenn
 
 # ---------------------------------------------------------------- Avisos de los bots
-¡Enemigo a la vista! | Etsaia bistan! | Enemy spotted! | Ennemi en vue ! | Feind in Sicht! | Враг на виду! | Enemic a la vista! | Inimigo á vista! | | Enebour war wel !
-¡Contacto! | Kontaktua! | Contact! | Contact ! | Feindkontakt! | Контакт! | Contacte! | Contacto! | | Darempred !
-¡Ahí hay uno! | Hor dago bat! | There's one! | Il y en a un ! | Da ist einer! | Вон один! | N'hi ha un allà! | Aí hai un! | N'hi ha un ahí! | Unan a zo du-hont !
-¡Fuego a discreción! | Su askea! | Fire at will! | Feu à volonté ! | Feuer frei! | Огонь по готовности! | Foc a discreció! | Lume a discreción! | | Tennit d'ho mennad !
 ¡Granada! ¡A cubierto! | Granada! Babestu! | Grenade! Take cover! | Grenade ! À couvert ! | Granate! In Deckung! | Граната! В укрытие! | Granada! A cobert! | Granada! Ao cuberto! | | Grenadenn ! En em warezit !
-¡Recargo! ¡Cubridme! | Kargatzen! Babestu nazazue! | Reloading! Cover me! | Je recharge ! Couvrez-moi ! | Lade nach! Gebt mir Deckung! | Перезаряжаюсь! Прикройте! | Recarrego! Cobriu-me! | Recargo! Cubrídeme! | Recarregue! Cobriu-me! | Adkargañ a ran ! Gwarezit ac'hanon !
-¡Cambio cargador! | Kargagailua aldatzen! | Changing mag! | Je change de chargeur ! | Magazinwechsel! | Меняю магазин! | Canvio carregador! | Cambio cargador! | Canvie carregador! | O cheñch karger !
-¡Me han dado! | Jo naute! | I'm hit! | Je suis touché ! | Ich bin getroffen! | Меня задело! | M'han tocat! | Déronme! | | Tizhet on !
-¡Estoy herido, me pongo a cubierto! | Zaurituta nago, babesten noa! | I'm wounded, taking cover! | Je suis blessé, je me mets à couvert ! | Ich bin verwundet, gehe in Deckung! | Я ранен, ухожу в укрытие! | Estic ferit, em poso a cobert! | Estou ferido, póñome a cuberto! | Estic ferit, em pose a cobert! | Gloazet on, en em warezañ a ran !
 ¡Granada va! | Granada doa! | Grenade out! | Grenade lancée ! | Granate raus! | Граната пошла! | Granada va! | Vai granada! | | Grenadenn o vont !
 ¡Fuego en el agujero! | Sua zuloan! | Fire in the hole! | Attention, ça va sauter ! | Achtung, Sprengung! | Ложись, взрыв! | Foc al forat! | Lume no burato! | | Tan en toull !
 ¡Granada! | Granada! | Grenade! | Grenade ! | Granate! | Граната! | Granada! | Granada! | | Grenadenn !
@@ -411,3 +403,10 @@ Quien aloja la partida te ha expulsado | Partidaren antolatzaileak kanporatu zai
 Expulsar | Kanporatu | Kick | Expulser | Hinauswerfen | Исключить | Expulsa | Expulsar | Expulsa | Skarzhañ
 ¿Seguro? | Ziur? | Sure? | Sûr ? | Sicher? | Точно? | Segur? | Seguro? | | Sur?
 ¿A quién expulsas? | Nor kanporatuko duzu? | Who do you want to kick? | Qui expulser ? | Wen willst du hinauswerfen? | Кого исключить? | Qui vols expulsar? | A quen expulsas? | | Piv skarzhañ?
+LA MEJOR JUGADA | JOKALDIRIK ONENA | BEST PLAY | LA MEILLEURE ACTION | DIE BESTE AKTION | ЛУЧШИЙ МОМЕНТ | LA MILLOR JUGADA | A MELLOR XOGADA | | AR C'HOARI GWELLAÑ
+{}: {} bajas seguidas | {}: {} hildako jarraian | {}: {} kills in a row | {} : {} victimes d'affilée | {}: {} Abschüsse in Folge | {}: {} подряд | {}: {} baixes seguides | {}: {} baixas seguidas | | {}: {} lazhet diouzh renk
+¡Seguidme! (a los bots) | Jarraitu niri! (botei) | Follow me! (to bots) | Suivez-moi ! (aux bots) | Folgt mir! (an die Bots) | За мной! (ботам) | Seguiu-me! (als bots) | Seguídeme! (aos bots) | | Heuliit ac'hanon! (d'ar botoù)
+¡Te seguimos! | Zurekin goaz! | We're with you! | On te suit ! | Wir folgen dir! | Идём за тобой! | Et seguim! | Seguímoste! | | Da heul a reomp!
+¡Entendido, seguimos por nuestra cuenta! | Ulertuta, gure kabuz jarraituko dugu! | Got it, we'll carry on alone! | Compris, on continue seuls ! | Verstanden, wir machen allein weiter! | Понял, дальше сами! | Entesos, seguim pel nostre compte! | Entendido, seguimos pola nosa conta! | | Komprenet, kenderc'hel a reomp hon-unan!
+No hay bots de tu equipo cerca | Ez dago zure taldeko botik inguruan | No bots from your team nearby | Aucun bot de ton équipe à proximité | Keine Bots deines Teams in der Nähe | Рядом нет ботов твоей команды | No hi ha bots del teu equip a prop | Non hai bots do teu equipo preto | | N'eus bot ebet eus da skipailh tost
+Pulsa {} para que los bots de tu equipo te sigan | Sakatu {} zure taldeko botek jarrai zaitzaten | Press {} to have your team's bots follow you | Appuie sur {} pour que les bots de ton équipe te suivent | Drücke {}, damit dir die Bots deines Teams folgen | Нажми {}, чтобы боты твоей команды шли за тобой | Prem {} perquè els bots del teu equip et segueixin | Preme {} para que os bots do teu equipo te sigan | Prem {} perquè els bots del teu equip et seguisquen | Pouez war {} evit ma heulio botoù da skipailh ac'hanout

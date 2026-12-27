@@ -7,7 +7,7 @@ use crate::net::*;
 use crate::sim::*;
 use crate::world::World;
 use std::path::PathBuf;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket};
 use std::time::Instant;
@@ -27,7 +27,35 @@ const REPLAY_BEFORE: f64 = 3.5;
 const REPLAY_AFTER: f64 = 0.7;
 const REPLAY_WAIT: f64 = 1.3;
 /// Lo que se guarda para la repetición, en pasos del servidor
-const REPLAY_KEPT: f64 = 8.0 * TICK_HZ as f64;
+const REPLAY_KEPT: f64 = 11.0 * TICK_HZ as f64;
+
+/// La mejor jugada: bajas seguidas, con esto como mucho entre dos y en total.
+const COMBO_GAP: f64 = 4.0;
+const COMBO_LONG: f64 = 4.8;
+/// Lo que tarda en salir al acabar la partida
+const FINALE_WAIT: f64 = 2.0;
+/// Lo que se ve antes de la primera baja
+const COMBO_BEFORE: f64 = 2.5;
+
+type Frame = (u32, Vec<PlayerInfo>, Vec<GrenadeInfo>);
+
+/// Una racha en curso: la primera baja, la última y cuántas van (y si ya se ha guardado).
+struct Combo {
+    first: f64,
+    last: f64,
+    kills: u8,
+    saved: bool,
+}
+
+/// Una jugada guardada para verla al acabar la partida.
+struct Clip {
+    killer: u8,
+    kills: u8,
+    from: f64,
+    to: f64,
+    frames: VecDeque<Frame>,
+    past: VecDeque<(f64, Ev)>,
+}
 
 /// Los últimos segundos, vistos por quien te ha dado. Todo en pasos del servidor.
 struct Replay {
@@ -36,6 +64,8 @@ struct Replay {
     start: f64,
     from: f64,
     to: f64,
+    /// Es la mejor jugada: se ve lo guardado en `best`
+    best: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -63,6 +93,8 @@ pub struct FrameInput {
     pub smoke: bool,
     /// Coger o soltar la ametralladora montada (flanco)
     pub mount: bool,
+    /// Que los bots cercanos le sigan, o que lo dejen (flanco)
+    pub order: bool,
 }
 
 /// Efectos del propio jugador predichos localmente (sin esperar al servidor).
@@ -109,7 +141,11 @@ pub struct NetClient {
     pub recoil: f32,
     pub muzzle: f32,
     pub snap: Option<Snapshot>,
-    buf: VecDeque<(u32, Vec<PlayerInfo>, Vec<GrenadeInfo>)>,
+    buf: VecDeque<Frame>,
+    combos: HashMap<u8, Combo>,
+    best: Option<Clip>,
+    /// Cuándo empieza a verse la mejor jugada
+    finale_at: Option<f64>,
     replay: Option<Replay>,
     /// Lo ocurrido en los últimos segundos, para la repetición
     past: VecDeque<(f64, Ev)>,
@@ -182,6 +218,9 @@ impl NetClient {
             buf: VecDeque::new(),
             replay: None,
             past: VecDeque::new(),
+            combos: HashMap::new(),
+            best: None,
+            finale_at: None,
             clock: 0.0,
             have_clock: false,
             last_event: 0,
@@ -280,6 +319,62 @@ impl NetClient {
         self.replay.as_ref().filter(|r| self.clock >= r.start).map(|r| r.from + self.clock - r.start)
     }
 
+    /// Lo grabado que se está viendo: lo reciente o la mejor jugada.
+    fn film(&self) -> (&VecDeque<Frame>, &VecDeque<(f64, Ev)>) {
+        match &self.best {
+            Some(b) if self.replay.as_ref().is_some_and(|r| r.best) => (&b.frames, &b.past),
+            _ => (&self.buf, &self.past),
+        }
+    }
+
+    /// Mientras se ve (o está a punto de verse) la mejor jugada: cuántas bajas tiene.
+    pub fn finale(&self) -> Option<u8> {
+        (self.finale_at.is_some() || self.replay.as_ref().is_some_and(|r| r.best)).then(|| self.best.as_ref().map(|b| b.kills)).flatten()
+    }
+
+    /// Apunta una baja, por si es de la mejor jugada de la partida.
+    fn count_kill(&mut self, killer: u8, victim: u8) {
+        let Some(s) = self.snap.as_ref().filter(|s| s.phase == Phase::Playing) else { return };
+        let of = |id: u8| s.players.iter().find(|p| p.id == id);
+        let (Some(k), Some(v)) = (of(killer), of(victim)) else { return };
+        if killer == victim || k.nation == nation::ZOMBIE || s.mode.teams() && k.team == v.team {
+            return;
+        }
+        let (now, hz) = (self.clock, TICK_HZ as f64);
+        let c = self.combos.entry(killer).or_insert(Combo { first: now, last: now, kills: 0, saved: false });
+        if now - c.last > COMBO_GAP * hz || now - c.first > COMBO_LONG * hz {
+            (c.first, c.kills) = (now, 0);
+        }
+        (c.last, c.kills, c.saved) = (now, c.kills + 1, false);
+    }
+
+    /// Guarda las jugadas que igualan o mejoran a la mejor, en cuanto se ha visto cómo acaban.
+    fn save_best(&mut self) {
+        let hz = TICK_HZ as f64;
+        for (&killer, c) in self.combos.iter_mut() {
+            if c.saved || self.clock < c.last + (REPLAY_AFTER + 0.2) * hz {
+                continue;
+            }
+            c.saved = true;
+            if self.best.as_ref().is_some_and(|b| b.kills > c.kills) {
+                continue;
+            }
+            // Solo mientras quien la hace siga en pie: no se mira con los ojos de un caído
+            let since = c.first - COMBO_BEFORE * hz;
+            let mut frames: VecDeque<Frame> = VecDeque::new();
+            for f in self.buf.iter().rev().filter(|f| (f.0 as f64) <= c.last + REPLAY_AFTER * hz) {
+                let alive = f.1.iter().any(|p| p.id == killer && p.alive);
+                if (f.0 as f64) < since || !alive && (f.0 as f64) < c.last {
+                    break;
+                }
+                frames.push_front(f.clone());
+            }
+            let Some(from) = frames.front().map(|f| f.0 as f64).filter(|f| c.last - f > hz) else { continue };
+            let past = self.past.iter().filter(|e| e.0 >= from && e.0 <= c.last + REPLAY_AFTER * hz).cloned().collect();
+            self.best = Some(Clip { killer, kills: c.kills, from, to: c.last + REPLAY_AFTER * hz, frames, past });
+        }
+    }
+
     fn draw_tick(&self) -> f64 {
         self.replay_tick().unwrap_or(self.render_tick())
     }
@@ -307,7 +402,7 @@ impl NetClient {
         }
         if self.clock - from > TICK_HZ as f64 {
             let hz = TICK_HZ as f64;
-            self.replay = Some(Replay { killer, start: self.clock + REPLAY_WAIT * hz, from, to: self.clock + REPLAY_AFTER * hz });
+            self.replay = Some(Replay { killer, start: self.clock + REPLAY_WAIT * hz, from, to: self.clock + REPLAY_AFTER * hz, best: false });
         }
     }
 
@@ -318,9 +413,15 @@ impl NetClient {
         while self.past.front().is_some_and(|e| e.0 < self.clock - REPLAY_KEPT) {
             self.past.pop_front();
         }
+        self.save_best();
+        if self.finale_at.is_some_and(|t| self.clock >= t) {
+            self.finale_at = None;
+            self.replay = self.best.as_ref().map(|b| Replay { killer: b.killer, start: self.clock, from: b.from, to: b.to, best: true });
+        }
         let Some(now) = self.replay_tick() else { return };
+        let then: Vec<Ev> = self.film().1.iter().filter(|e| e.0 > before && e.0 <= now).map(|e| e.1.clone()).collect();
         self.events.retain(|e| !world(e));
-        self.events.extend(self.past.iter().filter(|e| e.0 > before && e.0 <= now).map(|e| e.1.clone()));
+        self.events.extend(then);
         if self.replay.as_ref().is_some_and(|r| now >= r.to) {
             self.replay = None;
         }
@@ -418,6 +519,7 @@ impl NetClient {
                     }
                 }
                 if let Ev::Kill { killer, victim, .. } = e {
+                    self.count_kill(killer, victim);
                     if victim == self.my_id && killer != victim {
                         self.plan_replay(killer);
                     }
@@ -445,11 +547,20 @@ impl NetClient {
         while self.buf.front().is_some_and(|b| (b.0 as f64) < t - REPLAY_KEPT) {
             self.buf.pop_front();
         }
-        if self.snap.as_ref().is_some_and(|p| p.map != s.map || p.phase != s.phase && s.phase == Phase::Intermission) {
-            // Otro mapa o fin de la partida: lo de antes ya no viene a cuento
+        let (was, map) = self.snap.as_ref().map_or((s.phase, s.map), |p| (p.phase, p.map));
+        if map != s.map {
+            // En otro mapa, lo de antes ya no viene a cuento
             self.replay = None;
             self.past.clear();
             self.buf.drain(..self.buf.len() - 1);
+        }
+        if was != s.phase && s.phase == Phase::Intermission {
+            self.replay = None;
+            self.finale_at = Some(t + FINALE_WAIT * TICK_HZ as f64);
+        } else if was != s.phase && matches!(was, Phase::Intermission | Phase::Warmup) {
+            // Empieza otra partida
+            (self.replay, self.finale_at, self.best) = (None, None, None);
+            self.combos.clear();
         }
         // Reconciliación de la predicción
         self.pending.retain(|c| c.seq > s.ack);
@@ -542,6 +653,9 @@ impl NetClient {
         if inp.mount {
             self.edges |= btn::MOUNT;
         }
+        if inp.order {
+            self.edges |= btn::ORDER;
+        }
         if let Some(s) = inp.slot {
             self.slot = s.min(2);
         }
@@ -555,7 +669,7 @@ impl NetClient {
         }
         if inp.jump {
             // Se salta la repetición
-            self.replay = None;
+            (self.replay, self.finale_at) = (None, None);
         }
         self.clock += dt as f64 * TICK_HZ as f64;
         self.replay_events(before);
@@ -690,8 +804,9 @@ impl NetClient {
             Some(x) => x,
             None => return Vec::new(),
         };
-        let (ta, pa, _) = &self.buf[a];
-        let (tb, pb, _) = &self.buf[b];
+        let film = self.film().0;
+        let (ta, pa, _) = &film[a];
+        let (tb, pb, _) = &film[b];
         let t = if tb > ta { ((rt - *ta as f64) / (*tb - *ta) as f64).clamp(0.0, 1.0) as f32 } else { 1.0 };
         pb.iter()
             .filter(|p| replay || p.id != self.my_id)
@@ -714,8 +829,9 @@ impl NetClient {
     pub fn grenades(&self) -> Vec<GrenadeInfo> {
         let rt = self.draw_tick();
         let Some((a, b)) = self.bracket(rt) else { return Vec::new() };
-        let (ta, _, ga) = &self.buf[a];
-        let (tb, _, gb) = &self.buf[b];
+        let film = self.film().0;
+        let (ta, _, ga) = &film[a];
+        let (tb, _, gb) = &film[b];
         let t = if tb > ta { ((rt - *ta as f64) / (*tb - *ta) as f64).clamp(0.0, 1.0) as f32 } else { 1.0 };
         gb.iter()
             .map(|g| {
@@ -729,17 +845,18 @@ impl NetClient {
     }
 
     fn bracket(&self, rt: f64) -> Option<(usize, usize)> {
-        if self.buf.is_empty() {
+        let film = self.film().0;
+        if film.is_empty() {
             return None;
         }
-        let last = self.buf.len() - 1;
-        if rt >= self.buf[last].0 as f64 {
+        let last = film.len() - 1;
+        if rt >= film[last].0 as f64 {
             return Some((last, last));
         }
-        if rt <= self.buf[0].0 as f64 {
+        if rt <= film[0].0 as f64 {
             return Some((0, 0));
         }
-        let i = self.buf.partition_point(|b| (b.0 as f64) < rt);
+        let i = film.partition_point(|b| (b.0 as f64) < rt);
         Some((i - 1, i))
     }
 }
