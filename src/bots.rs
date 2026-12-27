@@ -85,6 +85,10 @@ pub struct Brain {
     pub zombie_sprint: bool,
     /// Va arrastrándose
     pub zombie_crawls: bool,
+    /// Puerta o ventana por la que quiere pasar el zombi (ver `World::gaps`)
+    pub gap: Option<usize>,
+    /// Dónde estaba y desde cuándo no se mueve de ahí, por si se ha quedado encajado
+    pub parked: (V3, f32),
     /// La persona a la que sigue porque se lo ha pedido
     pub follow: Option<u8>,
     /// Frase que gritar al equipo (la recoge el servidor)
@@ -123,6 +127,8 @@ pub struct Brain {
     hurt_t: f32,
     /// Llevaba la bandera la última vez que decidió a dónde ir
     had_flag: bool,
+    /// Ya está delante del hueco por el que va a pasar
+    lined: bool,
     /// A quién está empezando a ver y cuánto (llega a 0,35 para reaccionar)
     noticing: Option<(u8, f32)>,
     /// Rodeo hacia el objetivo (por un flanco) y si ya se ha pasado por él
@@ -165,6 +171,8 @@ impl Brain {
             zombie_speed: 0.6,
             zombie_sprint: false,
             zombie_crawls: false,
+            gap: None,
+            parked: (V3::ZERO, 0.0),
             follow: None,
             say: None,
             seq: 0,
@@ -198,6 +206,7 @@ impl Brain {
             prev_health: MAX_HEALTH,
             hurt_t: 99.0,
             had_flag: false,
+            lined: false,
             via: None,
             via_done: false,
             noticing: None,
@@ -706,14 +715,31 @@ impl Brain {
             cmd.buttons |= btn::PRONE;
         }
         let Some(prey) = prey else { return cmd };
+        let d = prey.pos.dist_flat(ps.pos);
+        self.pick_gap(world, ps.pos, prey.pos);
+        self.parked = if self.parked.0.dist(ps.pos) > 1.5 || d < 4.0 { (ps.pos, 0.0) } else { (self.parked.0, self.parked.1 + DT) };
         self.repath -= DT;
-        if self.repath <= 0.0 || self.next.dist_flat(ps.pos) < 0.8 {
+        let mut at_boards = false;
+        if let Some(g) = self.gap.map(|k| world.gaps[k]) {
+            // Por qué lado está: el de la casa, que en mitad del hueco cambia una sola vez
+            let near = if world.house_of(ps.pos) == Some(g.house) { -1.0 } else { 1.0 };
+            let foot = g.foot(near * 0.75);
+            let lined = ps.pos.y < 1.0 && (foot.dist_flat(ps.pos) < 0.45 || self.lined && foot.dist_flat(ps.pos) < 1.2);
+            self.lined = lined;
+            if lined {
+                // Delante del hueco: a través, y si está tapiado o es una ventana ya decide el servidor
+                self.next = g.foot(-near);
+                at_boards = true;
+            } else if self.repath <= 0.0 {
+                self.repath = 0.4;
+                self.next = world.nav_target(ps.pos, foot);
+            }
+        } else if self.repath <= 0.0 || self.next.dist_flat(ps.pos) < 0.8 {
             self.repath = 0.4;
             self.next = world.nav_target(ps.pos, prey.pos);
         }
         let to = (self.next - ps.pos).flat();
-        let d = prey.pos.dist_flat(ps.pos);
-        let face = if d < 6.0 { (prey.pos - ps.pos).flat() } else { to };
+        let face = if d < 6.0 && !at_boards { (prey.pos - ps.pos).flat() } else { to };
         if face.len() > 0.1 {
             // Tambaleo
             let wobble = (self.t * 1.7 + self.seq as f32 * 0.0).sin() * 0.15;
@@ -731,8 +757,13 @@ impl Brain {
         }
         // Atascado
         self.stuck_t += DT;
+        if at_boards {
+            self.stuck_t = 0.0;
+        }
         if self.stuck_t > 1.2 {
             if ps.pos.dist_flat(self.stuck_from) < 0.4 && d > 1.5 {
+                // Quizá le corte el paso una casa tapiada que solo tenía que cruzar
+                self.gap = world.gap_near(ps.pos).filter(|&k| world.planks[k] > 0);
                 cmd.buttons |= btn::JUMP;
                 self.repath = 0.0;
             }
@@ -742,6 +773,33 @@ impl Brain {
         cmd.yaw = self.yaw;
         cmd.pitch = self.pitch;
         cmd
+    }
+
+    /// Para entrar en una casa, o salir de ella, el zombi elige un hueco: el más a mano, con algo
+    /// de azar para que no vayan todos al mismo, y mejor si no está tapiado.
+    fn pick_gap(&mut self, world: &World, from: V3, to: V3) {
+        let (a, b) = (world.house_of(from), world.house_of(to));
+        if world.planks.is_empty() || a == b {
+            // Un hueco cogido por ir a cruzar una casa se suelta en cuanto se abre
+            self.gap = self.gap.filter(|&k| world.planks.get(k).is_some_and(|n| *n > 0) && world.gaps[k].foot(0.0).dist_flat(from) < 2.0);
+            return;
+        }
+        // Primero se sale de la propia
+        let house = a.or(b);
+        if self.gap.is_some_and(|k| Some(world.gaps[k].house) == house) {
+            return;
+        }
+        let mut best = (None, f32::MAX);
+        for (k, g) in world.gaps.iter().enumerate().filter(|(_, g)| !g.sealed && Some(g.house) == house) {
+            // Contando lo que quede luego: quien sale de una casa, que salga por el lado bueno
+            let cost = g.foot(0.0).dist_flat(from) + g.foot(0.0).dist_flat(to) + world.planks[k] as f32 * 1.5 + self.rng.range(0.0, 7.0);
+            if cost < best.1 {
+                best = (Some(k), cost);
+            }
+        }
+        self.gap = best.0;
+        self.repath = 0.0;
+        self.lined = false;
     }
 
     fn turn_to(&mut self, yaw: f32, pitch: f32, rate: f32) {

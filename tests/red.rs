@@ -115,6 +115,7 @@ fn serializacion_ida_y_vuelta() {
         my_alive: true,
         respawn_in: 0.0,
         turrets: deia::world::World::village().turrets,
+        planks: vec![4, 0, 3, 1, 2],
         health: 80.0,
         me: Some(ps.clone()),
         players: vec![PlayerInfo {

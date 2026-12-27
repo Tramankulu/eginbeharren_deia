@@ -922,6 +922,33 @@ pub fn ammo_pouch(g: &mut Geo, pos: V3, yaw: f32) {
 }
 
 /// Caja de munición (la dejan los zombis).
+/// Los `n` tablones clavados de través en una puerta o una ventana, cada uno a su aire.
+pub fn planks(g: &mut Geo, gap: &crate::world::Gap, n: u8, seed: u64) {
+    let (c, size) = (gap.b.center(), gap.b.size());
+    let along = gap.out.cross(V3::UP).norm();
+    let w = size.x * along.x.abs() + size.z * along.z.abs();
+    let mut r = Rng::new(seed * 97 + 5);
+    for k in 0..crate::world::PLANKS {
+        let (tilt, shade, slide) = (r.range(-0.13, 0.13), r.range(0.85, 1.12), r.range(-0.06, 0.06));
+        if k >= n {
+            break;
+        }
+        // En una puerta se empieza por el medio, que es lo que más tapa
+        let row = [1.0, 2.0, 0.0, 3.0][k as usize];
+        let y = gap.b.min.y + size.y * (0.14 + 0.24 * row);
+        let ax_u = (along + V3::UP * tilt).norm();
+        let at = V3 { y, ..c } + gap.out * (0.22 + 0.012 * k as f32) + along * slide;
+        g.set(m::WOOD);
+        g.obox(at, [ax_u, gap.out.cross(ax_u).norm(), gap.out], [w * 0.5 + 0.20, 0.115, 0.022], [0.62 * shade, 0.45 * shade, 0.27 * shade, 1.0]);
+        g.set(m::METAL);
+        for s in [-1.0f32, 1.0] {
+            for d in [-0.045f32, 0.045] {
+                g.obox(at + ax_u * (s * (w * 0.5 + 0.10)) + V3::UP * d + gap.out * 0.026, [along, V3::UP, gap.out], [0.012, 0.012, 0.006], [0.25, 0.24, 0.24, 1.0]);
+            }
+        }
+    }
+}
+
 pub fn ammo_box(g: &mut Geo, pos: V3, yaw: f32) {
     let f = V3::from_yaw(yaw);
     let r = V3::right_of_yaw(yaw);

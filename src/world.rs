@@ -388,12 +388,40 @@ pub struct Turret {
     pub carried: bool,
 }
 
+/// Puerta o ventana de la planta baja de una casa. En Zombis se tapian con tablones.
+#[derive(Clone, Copy, Debug)]
+pub struct Gap {
+    pub b: Aabb,
+    /// Hacia la calle
+    pub out: V3,
+    pub door: bool,
+    /// Ventana condenada: ni se abre ni se rompe
+    pub sealed: bool,
+    /// Planta de su casa: x0, x1, z0, z1
+    pub house: [f32; 4],
+}
+
+impl Gap {
+    /// Al pie del hueco, `d` metros hacia la calle (o hacia dentro, si es negativo).
+    pub fn foot(&self, d: f32) -> V3 {
+        self.b.center().flat() + self.out * d
+    }
+}
+
+/// Tablones que caben en un hueco.
+pub const PLANKS: u8 = 4;
+
 /// Distancia máxima entre puntos de paso vecinos
 const LINK_MAX: f32 = 13.0;
 
 pub struct World {
     /// Ametralladoras montadas
     pub turrets: Vec<Turret>,
+    /// Puertas y ventanas que se pueden tapiar
+    pub gaps: Vec<Gap>,
+    /// Tablones que tiene puestos cada uno (vacío si no se juega a zombis). Cortan el paso, pero
+    /// entre ellos se ve y se dispara
+    pub planks: Vec<u8>,
     /// Copas de árbol y matorrales: tapan la vista (no las balas). (centro, radio)
     pub foliage: Vec<(V3, f32)>,
     /// Trigales: tapan la vista de quien está tumbado dentro (no las balas)
@@ -435,7 +463,13 @@ impl World {
         let bb = Self::body_box(pos, r, h);
         pos.x.abs() < self.half - r
             && pos.z.abs() < self.half - r
-            && !self.blocks.iter().any(|b| b.b.overlaps(&bb))
+            && !self.solid().any(|b| b.overlaps(&bb))
+    }
+
+    /// Todo lo que corta el paso: el mapa y lo tapiado.
+    fn solid(&self) -> impl Iterator<Item = &Aabb> {
+        let boards = self.gaps.iter().zip(&self.planks).filter(|(_, n)| **n > 0).map(|(g, _)| &g.b);
+        self.blocks.iter().map(|b| &b.b).chain(boards)
     }
 
     /// Dónde está quien dispara una ametralladora mirando a `yaw`: detrás de las asas, y gira con
@@ -566,7 +600,7 @@ impl World {
                 let bb = Self::body_box(p, r, h);
                 if axis != 1 && d.y <= 0.0 {
                     // Un escalón bajo se sube andando
-                    let top = self.blocks.iter().filter(|b| b.b.overlaps(&bb)).fold(p.y, |t, b| t.max(b.b.max.y));
+                    let top = self.solid().filter(|b| b.overlaps(&bb)).fold(p.y, |t, b| t.max(b.max.y));
                     let up = v3(p.x, top + 1e-3, p.z);
                     if top > p.y && top - p.y <= STEP_UP && self.body_free(up, r, h) {
                         p = up;
@@ -574,24 +608,24 @@ impl World {
                         continue;
                     }
                 }
-                for b in &self.blocks {
-                    if !b.b.overlaps(&bb) {
+                for b in self.solid() {
+                    if !b.overlaps(&bb) {
                         continue;
                     }
                     match axis {
                         1 => {
                             if da > 0.0 {
-                                p.y = p.y.min(b.b.min.y - h - 1e-3);
+                                p.y = p.y.min(b.min.y - h - 1e-3);
                             } else {
-                                p.y = p.y.max(b.b.max.y + 1e-3);
+                                p.y = p.y.max(b.max.y + 1e-3);
                                 grounded = true;
                             }
                         }
                         _ => {
                             let v = if da > 0.0 {
-                                (b.b.min.get(axis) - r - 1e-3).min(p.get(axis))
+                                (b.min.get(axis) - r - 1e-3).min(p.get(axis))
                             } else {
-                                (b.b.max.get(axis) + r + 1e-3).max(p.get(axis))
+                                (b.max.get(axis) + r + 1e-3).max(p.get(axis))
                             };
                             p.set(axis, v);
                             blocked = true;
@@ -615,7 +649,7 @@ impl World {
             let mut probe = Self::body_box(p, r * 0.9, h);
             probe.min.y -= 0.03;
             probe.max.y = probe.min.y + 0.05;
-            grounded = p.y <= self.floor_at(p) + 0.02 || self.blocks.iter().any(|b| b.b.overlaps(&probe));
+            grounded = p.y <= self.floor_at(p) + 0.02 || self.solid().any(|b| b.overlaps(&probe));
         }
         (p, grounded, blocked)
     }
@@ -910,6 +944,8 @@ impl World {
         use Side::*;
         let mut w = World {
             turrets: Vec::new(),
+            gaps: Vec::new(),
+            planks: Vec::new(),
             foliage: Vec::new(),
             crops: Vec::new(),
             blocks: Vec::new(),
@@ -1190,6 +1226,59 @@ impl World {
         w.build_links();
         w.keep_connected();
         w.compute_foliage();
+        w.find_gaps();
+    }
+
+    /// Puertas y ventanas de las casas en las que se entra. Por las puertas y por un par de
+    /// ventanas se puede pasar; las demás quedan condenadas, que doce huecos no hay quien los defienda.
+    fn find_gaps(&mut self) {
+        let mut gaps = Vec::new();
+        for p in &self.props {
+            let Prop::House(h) = p else { continue };
+            if !matches!(h.kind, Kind::Open | Kind::Stairs) {
+                continue;
+            }
+            let mut windows = 0;
+            // Primero las fachadas sin puerta, para que haya que vigilar los cuatro lados
+            let (back, front): (Vec<Side>, Vec<Side>) = SIDES.iter().partition(|s| !h.doors.contains(s));
+            for side in back.into_iter().chain(front) {
+                let (a0, _, _) = h.wall_line(side);
+                let bays = h.bays(side);
+                let (n, mut used) = (bays.len(), false);
+                for (k, (q, door)) in bays.into_iter().enumerate() {
+                    let (w, y0, y1) = if door { (DOOR_W, 0.0, DOOR_H) } else { (WIN_W, WIN_Y0[0], WIN_Y1) };
+                    let b = Aabb::new(h.at(side, a0 + q - w / 2.0, y0, 0.0), h.at(side, a0 + q + w / 2.0, y1, -WALL_T));
+                    let mut g = Gap { b, out: side.normal(), door, sealed: false, house: [h.x0, h.x1, h.z0, h.z1] };
+                    if door {
+                        // Alguna da a la escalera y por ahí no se cabe
+                        g.sealed = !self.body_free(g.foot(-0.75), 0.4, 1.8) || !self.body_free(g.foot(0.75), 0.4, 1.8);
+                    } else {
+                        // La del medio, si por los dos lados cabe alguien y se llega andando
+                        let reach = |d: f32| self.body_free(g.foot(d), 0.4, 1.8) && self.waypoints.iter().any(|w| w.y == 0.0 && w.dist_flat(g.foot(d)) < 8.0 && self.walk_clear(*w, g.foot(d)));
+                        g.sealed = used || windows == 2 || k + 1 < n.div_ceil(2) || !reach(1.0) || !reach(-1.0);
+                        used |= !g.sealed;
+                        windows += !g.sealed as u8;
+                    }
+                    gaps.push(g);
+                }
+            }
+        }
+        self.gaps = gaps;
+    }
+
+    /// Prepara los tablones para una partida de zombis, o los quita.
+    pub fn board_up(&mut self, on: bool) {
+        self.planks = self.gaps.iter().filter(|_| on).map(|g| if g.sealed { PLANKS } else { 0 }).collect();
+    }
+
+    /// Casa en la que está `p`, si está en alguna que se pueda tapiar.
+    pub fn house_of(&self, p: V3) -> Option<[f32; 4]> {
+        self.gaps.iter().map(|g| g.house).find(|h| p.x > h[0] && p.x < h[1] && p.z > h[2] && p.z < h[3])
+    }
+
+    /// El hueco que se puede tapiar o romper desde `p`, si hay alguno a mano.
+    pub fn gap_near(&self, p: V3) -> Option<usize> {
+        (0..self.planks.len()).filter(|&k| !self.gaps[k].sealed && p.y < 1.0 && self.gaps[k].foot(0.0).dist_flat(p) < 1.7).min_by(|&a, &b| self.gaps[a].foot(0.0).dist_flat(p).total_cmp(&self.gaps[b].foot(0.0).dist_flat(p)))
     }
 
     /// Quita los puntos de paso a los que no se llega desde la salida aliada.
@@ -1410,6 +1499,8 @@ impl World {
         let at = |k: usize| v3(g[k][12] * s, g[k][13] * s, g[k][14] * s);
         let mut w = World {
             turrets: Vec::new(),
+            gaps: Vec::new(),
+            planks: Vec::new(),
             foliage: Vec::new(),
             crops: Vec::new(),
             blocks: Vec::new(),

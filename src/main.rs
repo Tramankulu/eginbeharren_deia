@@ -26,7 +26,7 @@ use deia::tunel::{State as TunnelState, Tunnel};
 use teclas::{Action, Keys, ACTIONS};
 use deia::model::OwnMap;
 use deia::sim::{arms, choices, gun, slot_of, zkind, TRAINING_GUNS, mounted_gun, MOUNT_RANGE, NO_TURRET, nation, nation_name, perk, perk_info, team_name, GunKind, Loadout, GUNS, MAX_HEALTH, stance, STAND_EYE};
-use deia::world::{Aabb, World};
+use deia::world::{Aabb, World, PLANKS};
 use macroquad::audio::{load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
 use macroquad::miniquad::{BlendState, BlendValue, Equation};
 use macroquad::prelude::*;
@@ -2402,6 +2402,10 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         if let Some(s) = client.snap.as_ref().filter(|s| s.turrets.len() == self.world.turrets.len()) {
             self.world.turrets.clone_from(&s.turrets);
         }
+        // Lo tapiado corta el paso también aquí: si no, la predicción lo atravesaría
+        if let Some(s) = client.snap.as_ref().filter(|s| s.planks.is_empty() || s.planks.len() == self.world.gaps.len()) {
+            self.world.planks.clone_from(&s.planks);
+        }
         if let Status::Failed(why) = client.status.clone() {
             self.client = Some(client);
             self.leave(Some(why));
@@ -2752,6 +2756,13 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                         self.pops.push((t, 2.0));
                     } else {
                         self.sounds.part(Pieza::Municion, 0.25 * near(*pos, 12.0));
+                    }
+                }
+                Ev::Plank { pos, up } => {
+                    let k = (self.rng.range(0.0, 3.0) as usize).min(2);
+                    self.sounds.play_at(&self.sounds.bash[k], if *up { 0.7 } else { 1.0 } * voice(&self.world, *pos, 30.0), *pos, ear, yaw);
+                    if !up {
+                        spray(&mut self.fx, &mut self.rng, *pos, 14, [0.45, 0.30, 0.17], 2.8, 1.6, 0.09, 0.7, 9.0, 0.0, 1.0);
                     }
                 }
                 Ev::Smoke { pos } => {
@@ -3169,6 +3180,12 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 let legs = self.world.raycast(t.pos, -V3::UP, 2.0).unwrap_or(0.14);
                 figura::turret(&mut dg, t.pos, yaw, pitch, mounted_gun(nat), legs, self.belts.get(&(k as u8)).map_or(0.0, |b| b.0));
             }
+            for (k, (g, &n)) in self.world.gaps.iter().zip(&self.world.planks).enumerate() {
+                if n > 0 && visible(cam, &g.b, 400.0) {
+                    dg.lod = self.r.lod(cam, g.b.center());
+                    geo::planks(&mut dg, g, n, k as u64);
+                }
+            }
             // Humo: bolas grises que crecen y se deshacen
             for (k, (sp, age)) in s.smokes.iter().enumerate() {
                 let age = age - c.ago();
@@ -3581,6 +3598,14 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                     txt_c(&format!("Pulsa {use_k} para usar la {}", gun(mounted_gun(nat)).name), cx, cy + 150.0, 22.0, GOLD);
                 }
             }
+            // Puerta o ventana a mano, en Zombis
+            if let Some(n) = self.world.gap_near(p.pos).map(|k| self.world.planks[k]) {
+                if n < PLANKS {
+                    txt_c(&format!("Mantén {use_k} para tapiar ({n} de {PLANKS})"), cx, cy + 140.0, 22.0, GOLD);
+                } else {
+                    txt_c(&format!("Tapiado. {}: romperlo para pasar", self.keys.label(Action::Melee)), cx, cy + 140.0, 18.0, DIM);
+                }
+            }
             if p.ammo.iter().all(|a| a.mag == 0 && a.reserve == 0) {
                 txt_c(&format!("Sin munición: coge un arma del suelo ({use_k})"), cx, cy + 90.0, 20.0, Color::new(1.0, 0.6, 0.4, 1.0));
             }
@@ -3711,7 +3736,8 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 tone::ALERT => GOLD,
                 _ => DIM,
             };
-            txt_c(text, cx, sh * 0.2 + k as f32 * 28.0, 22.0, with_alpha(col, a));
+            // Por debajo del recuadro del objetivo, que un aviso largo lo pisaría
+            txt_c(text, cx, (sh * 0.2).max(184.0) + k as f32 * 28.0, 22.0, with_alpha(col, a));
         }
 
         // Chat
@@ -3790,6 +3816,8 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             txt_c(&format!("Oleada {}", s.wave.max(1)), cx, 40.0, 32.0, Color::new(0.75, 0.95, 0.6, 1.0));
             let sub = if s.zombies_left == 0 && s.timer > 0.0 { format!("La siguiente oleada llega en {:.0} s", s.timer.ceil()) } else { format!("Quedan {} zombis", s.zombies_left) };
             txt_c(&sub, cx, 66.0, 18.0, DIM);
+            let boxes = s.drops.iter().filter(|d| d.gun == deia::sim::AMMO_BOX).count();
+            txt_c(&format!("Cajas de munición por encontrar: {boxes}"), cx, 88.0, 16.0, DIM);
             return;
         }
         if s.mode.teams() {
@@ -3844,6 +3872,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 hq_state::HELD => "Destruye el cuartel general enemigo".to_string(),
                 _ => "Prepárate: va a aparecer un cuartel general".to_string(),
             },
+            Mode::Zombies if s.zombies_left == 0 => "Tapia las casas y busca munición".to_string(),
             Mode::Zombies => format!("Sobrevive · oleada {} · quedan {} zombis", s.wave, s.zombies_left),
             Mode::Tdm => format!("Elimina a {enemy}"),
             Mode::Ctf => {

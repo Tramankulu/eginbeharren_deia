@@ -40,6 +40,8 @@ impl World {
         use Side::*;
         let mut w = World {
             turrets: Vec::new(),
+            gaps: Vec::new(),
+            planks: Vec::new(),
             foliage: Vec::new(),
             crops: Vec::new(),
             blocks: Vec::new(),

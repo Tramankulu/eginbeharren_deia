@@ -327,6 +327,8 @@ pub enum Ev {
     Smoke { pos: V3 },
     /// Alguien coge un arma o munición del suelo
     Pickup { who: u8, pos: V3, gun: u8, weapon: bool },
+    /// Un tablón que se clava en un hueco (`up`) o que se rompe
+    Plank { pos: V3, up: bool },
 }
 
 pub mod tone {
@@ -417,6 +419,11 @@ impl Ev {
                 w.u8(15);
                 w.near(*pos);
             }
+            Ev::Plank { pos, up } => {
+                w.u8(17);
+                w.near(*pos);
+                w.bool(*up);
+            }
             Ev::Pickup { who, pos, gun, weapon } => {
                 w.u8(16);
                 w.u8(*who);
@@ -450,6 +457,7 @@ impl Ev {
             13 => Ev::Growl { who: r.u8()?, pos: r.near()?, attack: r.bool()? },
             14 => Ev::Melee { who: r.u8()?, pos: r.near()?, hit: r.bool()? },
             15 => Ev::Smoke { pos: r.near()? },
+            17 => Ev::Plank { pos: r.near()?, up: r.bool()? },
             16 => Ev::Pickup { who: r.u8()?, pos: r.near()?, gun: r.u8()?, weapon: r.bool()? },
             _ => return None,
         })
@@ -813,6 +821,8 @@ pub struct Snapshot {
     pub health: f32,
     /// Dónde está cada ametralladora: se pueden cambiar de sitio
     pub turrets: Vec<Turret>,
+    /// Tablones de cada hueco (ver `World::gaps`); vacío si no se juega a zombis
+    pub planks: Vec<u8>,
     pub me: Option<PState>,
     pub players: Vec<PlayerInfo>,
     pub grenades: Vec<GrenadeInfo>,
@@ -956,6 +966,11 @@ impl Snapshot {
         w.bool(self.my_alive);
         w.f32(self.respawn_in);
         w.f32(self.health);
+        // Dos huecos por byte
+        w.u8(self.planks.len() as u8);
+        for p in self.planks.chunks(2) {
+            w.u8(p[0] | p.get(1).unwrap_or(&0) << 4);
+        }
         w.u8(self.turrets.len() as u8);
         for t in &self.turrets {
             w.v3(t.pos);
@@ -1032,6 +1047,13 @@ impl Snapshot {
         let my_alive = r.bool()?;
         let respawn_in = r.f32()?;
         let health = r.f32()?;
+        let np = r.u8()? as usize;
+        let mut planks = Vec::with_capacity(np + 1);
+        for _ in 0..np.div_ceil(2) {
+            let b = r.u8()?;
+            planks.extend([b & 15, b >> 4]);
+        }
+        planks.truncate(np);
         let nt = r.u8()? as usize;
         let mut turrets = Vec::with_capacity(nt);
         for _ in 0..nt {
@@ -1087,6 +1109,7 @@ impl Snapshot {
             respawn_in,
             health,
             turrets,
+            planks,
             me,
             players,
             grenades,

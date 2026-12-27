@@ -6,7 +6,7 @@ use crate::math::*;
 use crate::net::*;
 use crate::sim::*;
 use crate::mapas::{self, Info};
-use crate::world::{builtin, Turret, World, STATION};
+use crate::world::{builtin, Turret, World, PLANKS, STATION};
 use std::collections::VecDeque;
 use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
@@ -128,6 +128,11 @@ pub fn bot_skill_of(level: u8) -> f32 {
 pub const SD_ROUND_TIME: f32 = 150.0;
 /// Jugando solo a zombis no se pierde al caer: se gana al superar esta oleada.
 pub const SOLO_WAVES: u16 = 10;
+/// Tiempo para tapiar y buscar munición antes de cada oleada.
+pub const WAVE_BREAK: f32 = 20.0;
+/// Lo que se tarda en clavar un tablón y lo que tarda un zombi en saltar una ventana.
+pub const PLANK_TIME: f32 = 0.7;
+const VAULT_TIME: f32 = 0.9;
 pub const SD_BOMB_TIME: f32 = 45.0;
 pub const SD_PLANT_TIME: f32 = 5.0;
 pub const SD_DEFUSE_TIME: f32 = 7.0;
@@ -198,6 +203,8 @@ pub struct Slot {
     next_order: u32,
     pub history: VecDeque<(u32, Body)>,
     pub use_held: bool,
+    /// Zombi que está saltando una ventana: de dónde, a dónde y cuánto lleva (0 a 1)
+    vault: Option<(V3, V3, f32)>,
     pub progress: f32,
     pub loadout: Loadout,
     /// En un zombi, su clase (`sim::zkind`)
@@ -761,6 +768,7 @@ impl Server {
             next_order: 0,
             history: VecDeque::new(),
             use_held: false,
+            vault: None,
             progress: 0.0,
         });
         self.send_welcome(id);
@@ -983,7 +991,7 @@ impl Server {
         let out = {
             let s = self.slots[id].as_mut().unwrap();
             s.use_held = cmd.has(btn::USE);
-            if !s.alive || frozen {
+            if !s.alive || frozen || s.vault.is_some() {
                 s.ps.yaw = cmd.yaw;
                 s.ps.pitch = cmd.pitch;
                 return;
@@ -1071,6 +1079,9 @@ impl Server {
         self.push(Ev::Melee { who: id as u8, pos, hit: best.is_some() });
         if let Some((victim, _)) = best {
             self.damage(victim, MELEE_DAMAGE, Some(id), weapon::BASH, false, eye);
+        } else if let Some(k) = self.world.gap_near(self.slots[id].as_ref().unwrap().ps.pos).filter(|&k| self.world.planks[k] > 0 && (self.world.gaps[k].foot(0.0) - eye).flat().norm().dot(flat) > 0.5) {
+            // Quien se ha encerrado tiene que poder salir
+            self.break_boards(k, 2);
         }
     }
 
@@ -1209,7 +1220,9 @@ impl Server {
         self.next_drop = self.next_drop.wrapping_add(1).max(1);
         self.drops.push((DropInfo { id, pos: v3(pos.x, pos.y + 0.06, pos.z), yaw, gun }, mag, reserve, DROP_TIME));
         while self.drops.len() > 32 {
-            self.drops.remove(0);
+            // Las cajas escondidas no caducan
+            let old = self.drops.iter().position(|d| d.3 <= DROP_TIME).unwrap_or(0);
+            self.drops.remove(old);
         }
     }
 
@@ -1238,6 +1251,10 @@ impl Server {
                     continue;
                 }
                 if matches!(info.gun, AMMO_BOX | AMMO_POUCH) {
+                    // Las cajas escondidas son para la gente: un bot solo coge si anda justo
+                    if info.gun == AMMO_BOX && s.is_bot() && (0..2).any(|k| s.ps.ammo[k].reserve > crate::sim::gun(s.ps.guns[k]).start_reserve / 3) {
+                        continue;
+                    }
                     // La cartuchera da un cargador para cada arma; la caja, dos y una granada
                     let mags = if info.gun == AMMO_BOX { 2 } else { 1 };
                     let mut got = false;
@@ -1329,9 +1346,9 @@ impl Server {
                 self.drop_gun(pos, yaw, g, a.mag, a.reserve);
                 self.push_drop(pos + V3::right_of_yaw(yaw) * 0.45, yaw, AMMO_POUCH, 0, 0);
             } else if v.zombie && v.alive {
-                // Los zombis dejan a veces una caja de munición
+                // La munición hay que buscarla: solo la dejan los grandes
                 let (pos, yaw) = (v.ps.pos, v.ps.yaw);
-                if self.rng.chance(0.45) {
+                if matches!(v.level, zkind::BRUTE | zkind::GIANT) {
                     self.push_drop(pos, yaw, AMMO_BOX, 0, 0);
                 }
             }
@@ -1519,6 +1536,7 @@ impl Server {
         self.wave = 0;
         self.zombies_to_spawn = 0;
         self.wave_break = 0.0;
+        self.world.board_up(self.mode == Mode::Zombies);
         self.smokes.clear();
         self.drops.clear();
         self.team_scores = [0, 0];
@@ -1600,7 +1618,10 @@ impl Server {
             for i in ids {
                 self.spawn(i);
             }
-            self.start_wave();
+            self.world.board_up(true);
+            self.hide_ammo();
+            self.wave_break = WAVE_BREAK;
+            self.announce("Tapia puertas y ventanas y busca munición: ¡vienen zombis!", tone::ALERT);
         } else if self.mode == Mode::Sd {
             self.start_round();
         } else {
@@ -1746,7 +1767,8 @@ impl Server {
                 }
                 self.zombies_to_spawn = 0;
                 self.wave = self.wave.saturating_sub(1);
-                self.wave_break = 3.0;
+                self.world.board_up(true);
+                self.wave_break = 10.0;
                 self.phase = Phase::Playing;
             }
             (Choice::Play(mode, map), _) if crate::world::builtin(map) => {
@@ -2237,6 +2259,7 @@ impl Server {
                 respawn_in: if s.alive { 0.0 } else { s.respawn_t.max(0.0) },
                 health: s.health.max(0.0),
                 turrets: self.world.turrets.clone(),
+                planks: self.world.planks.clone(),
                 me: if s.alive { Some(s.ps.clone()) } else { None },
                 players: players.clone(),
                 grenades: grenades.clone(),
@@ -2369,6 +2392,7 @@ impl Server {
             next_order: 0,
             history: VecDeque::new(),
             use_held: false,
+            vault: None,
             progress: 0.0,
             loadout: Loadout { class, perk: perk_id, guns },
             level: zkind::WALKER,
@@ -2658,13 +2682,17 @@ impl Server {
         self.zombies_to_spawn = 4 + self.wave * 3 + humans.saturating_sub(1) * 2;
         self.wave_break = 0.0;
         self.giant_due = self.wave % 10 == 0;
-        // Revivir a los caídos
+        self.revive();
+        self.announce(if self.giant_due { format!("Oleada {}: ¡viene el gigante!", self.wave) } else { format!("Oleada {}: ¡ya vienen!", self.wave) }, tone::ALERT);
+        self.push(Ev::Whistle);
+    }
+
+    /// Los caídos vuelven entre oleadas, a tiempo de ayudar.
+    fn revive(&mut self) {
         let ids: Vec<usize> = (0..self.slots.len()).filter(|&i| self.slots[i].as_ref().map(|s| !s.zombie && !s.alive && s.ready).unwrap_or(false)).collect();
         for i in ids {
             self.spawn(i);
         }
-        self.announce(if self.giant_due { format!("Oleada {}: ¡viene el gigante!", self.wave) } else { format!("Oleada {}: ¡ya vienen!", self.wave) }, tone::ALERT);
-        self.push(Ev::Whistle);
     }
 
     fn zombie_spawn(&mut self, _id: usize) -> (V3, f32) {
@@ -2677,7 +2705,9 @@ impl Server {
             let eye = c + V3::UP * 1.5;
             let d = humans.iter().map(|h| h.dist(eye)).fold(200.0f32, f32::min);
             let seen = humans.iter().any(|h| h.dist(eye) < 50.0 && self.world.los(*h, eye));
-            let score = if d < 14.0 { -100.0 } else { 50.0 - (d - 30.0).abs() } - if seen { 40.0 } else { 0.0 } + self.rng.range(0.0, 15.0);
+            // Ni dentro de la casa en la que se defienden
+            let shared = self.world.house_of(c).is_some_and(|h| humans.iter().any(|p| self.world.house_of(*p) == Some(h)));
+            let score = if d < 14.0 || shared { -100.0 } else { 50.0 - (d - 30.0).abs() } - if seen { 40.0 } else { 0.0 } + self.rng.range(0.0, 15.0);
             if score > best.1 {
                 best = (c, score);
             }
@@ -2687,6 +2717,7 @@ impl Server {
     }
 
     fn update_zombies(&mut self, dt: f32) {
+        self.build_boards(dt);
         // Ataques cuerpo a cuerpo
         let humans: Vec<(usize, V3)> = (0..self.slots.len())
             .filter_map(|i| self.slots[i].as_ref().filter(|s| !s.zombie && s.alive).map(|s| (i, s.ps.pos)))
@@ -2696,7 +2727,12 @@ impl Server {
         for &z in &zombies {
             let s = self.slots[z].as_mut().unwrap();
             s.melee_cd -= dt;
-            if !s.alive || s.melee_cd > 0.0 {
+            if !s.alive {
+                continue;
+            }
+            self.breach(z, dt);
+            let s = self.slots[z].as_mut().unwrap();
+            if s.melee_cd > 0.0 {
                 continue;
             }
             let (zp, zf) = (s.ps.pos, V3::from_yaw(s.ps.yaw));
@@ -2712,6 +2748,14 @@ impl Server {
         }
         // Retirar zombis caídos y hacer salir nuevos
         for &z in &zombies {
+            // Uno encajado en algún sitio no puede dejar la oleada sin acabar
+            if self.slots[z].as_ref().is_some_and(|s| s.alive && s.vault.is_none() && s.bot.as_ref().is_some_and(|b| b.parked.1 > 12.0)) {
+                let (pos, _) = self.zombie_spawn(z);
+                let s = self.slots[z].as_mut().unwrap();
+                s.ps.pos = pos;
+                s.bot.as_mut().unwrap().parked = (pos, 0.0);
+                s.bot.as_mut().unwrap().gap = None;
+            }
             let s = self.slots[z].as_ref().unwrap();
             if !s.alive && s.respawn_t < -2.0 {
                 self.slots[z] = None;
@@ -2760,8 +2804,99 @@ impl Server {
                 self.end_match();
                 return;
             }
-            self.announce(format!("¡Oleada {} superada! La siguiente llega en 10 segundos", self.wave), tone::ALLIES);
-            self.wave_break = 10.0;
+            self.announce(format!("¡Oleada {} superada! La siguiente llega en 20 segundos", self.wave), tone::ALLIES);
+            self.wave_break = WAVE_BREAK;
+            self.revive();
+            self.hide_ammo();
+        }
+    }
+
+    /// Repone las cajas de munición escondidas por el mapa: dentro de las casas y lejos de la gente.
+    fn hide_ammo(&mut self) {
+        let people: Vec<V3> = self.slots.iter().flatten().filter(|s| !s.zombie && s.alive).map(|s| s.ps.pos).collect();
+        let want = (3 + people.len()).min(8);
+        loop {
+            let boxes: Vec<V3> = self.drops.iter().filter(|d| d.0.gun == AMMO_BOX).map(|d| d.0.pos).collect();
+            if boxes.len() >= want {
+                return;
+            }
+            let near = |p: V3| people.iter().map(|q| q.dist(p)).fold(f32::MAX, f32::min);
+            let spots: Vec<V3> = self.world.waypoints.iter().copied().filter(|p| (12.0..60.0).contains(&near(*p)) && boxes.iter().all(|b| b.dist(*p) > 12.0)).collect();
+            let indoors: Vec<V3> = spots.iter().copied().filter(|p| self.world.house_of(*p).is_some()).collect();
+            let from = if indoors.is_empty() || self.rng.chance(0.25) { spots } else { indoors };
+            if from.is_empty() {
+                return;
+            }
+            let (p, yaw) = (from[self.rng.index(from.len())], self.rng.range(-3.0, 3.0));
+            self.push_drop(p, yaw, AMMO_BOX, 0, 0);
+            // Espera a que la encuentren
+            self.drops.last_mut().unwrap().3 = f32::MAX;
+        }
+    }
+
+    /// Tapiar a base de mantener «usar» junto a una puerta o una ventana.
+    fn build_boards(&mut self, dt: f32) {
+        for id in 0..self.slots.len() {
+            let Some(s) = self.slots[id].as_ref().filter(|s| !s.zombie) else { continue };
+            let pos = s.ps.pos;
+            let free = |k: &usize| {
+                let g = &self.world.gaps[*k];
+                // Ni con alguien en medio ni con un zombi ya encima
+                self.world.planks[*k] < PLANKS
+                    && !self.slots.iter().flatten().any(|o| o.alive && (World::body_box(o.ps.pos, crate::sim::PLAYER_R, 1.8).overlaps(&g.b) || o.zombie && o.ps.pos.dist_flat(g.foot(0.0)) < 1.6))
+            };
+            let gap = Some(()).filter(|_| s.alive && s.use_held && s.ps.grounded && !s.ps.is_mounted() && !s.ps.is_carrying()).and_then(|_| self.world.gap_near(pos)).filter(free);
+            let s = self.slots[id].as_mut().unwrap();
+            let Some(k) = gap else {
+                s.progress = 0.0;
+                continue;
+            };
+            s.progress += dt / PLANK_TIME;
+            if s.progress >= 1.0 {
+                s.progress = 0.0;
+                self.world.planks[k] += 1;
+                let pos = self.world.gaps[k].b.center();
+                self.push(Ev::Plank { pos, up: true });
+            }
+        }
+    }
+
+    /// Arranca `n` tablones de un hueco.
+    fn break_boards(&mut self, k: usize, n: u8) {
+        self.world.planks[k] = self.world.planks[k].saturating_sub(n);
+        let pos = self.world.gaps[k].b.center();
+        self.push(Ev::Plank { pos, up: false });
+    }
+
+    /// Los zombis rompen lo tapiado y saltan por las ventanas abiertas.
+    fn breach(&mut self, z: usize, dt: f32) {
+        let s = self.slots[z].as_mut().unwrap();
+        if let Some((from, to, t)) = s.vault {
+            let t = (t + dt / VAULT_TIME).min(1.0);
+            s.ps.pos = from.lerp(to, t) + V3::UP * ((t * std::f32::consts::PI).sin() * 1.05);
+            s.ps.vel = V3::ZERO;
+            s.vault = (t < 1.0).then_some((from, to, t));
+            return;
+        }
+        let Some(k) = s.bot.as_ref().and_then(|b| b.gap) else { return };
+        let (Some(&n), pos) = (self.world.planks.get(k), s.ps.pos) else { return };
+        let g = self.world.gaps[k];
+        let d = (pos - g.foot(0.0)).dot(g.out);
+        let along = (pos - g.foot(0.0) - g.out * d).flat().len();
+        if d.abs() > 1.1 || along > 0.6 || pos.y > 0.6 {
+            return;
+        }
+        if n > 0 && s.melee_cd <= 0.0 {
+            s.melee_cd = 1.1;
+            let force = match s.level {
+                zkind::GIANT => PLANKS,
+                zkind::BRUTE => 2,
+                _ => 1,
+            };
+            self.push(Ev::Growl { who: z as u8, pos, attack: true });
+            self.break_boards(k, force);
+        } else if n == 0 && !g.door && d.abs() > 0.3 {
+            s.vault = Some((pos, V3 { y: pos.y, ..g.foot(-d.signum()) }, 0.0));
         }
     }
 }
