@@ -4,10 +4,10 @@ Shooter **multijugador en línea** de la Segunda Guerra Mundial, escrito en Rust
 los clásicos de 2005. Aliados contra Eje en Normandía, Túnez y Stalingrado.
 
 - **Windows y Ubuntu**, con instaladores de doble clic.
-- **Siete mapas**: Carentan, de calles y casas; la granja, de campos abiertos entre setos; Túnez, de
+- **Nueve mapas**: Carentan, de calles y casas; la granja, de campos abiertos entre setos; Túnez, de
   callejones y azoteas; Sainte-Mère-Église, con la plaza y su iglesia al amanecer; la estación de
-  Stalingrado, nevada y llena de vagones; la batería de Brécourt, de trincheras y cañones; y un
-  pueblo de Borgoña, con viñas y bodega, el lago de Barañáin y el casco viejo de Pamplona. Quien aloja puede jugar en uno suyo hecho en Blender: el juego se lo manda a los demás.
+  Stalingrado, nevada y llena de vagones; la batería de Brécourt, de trincheras y cañones; un
+  pueblo de Borgoña, con viñas y bodega; el lago de Barañáin y el casco viejo de Pamplona. Quien aloja puede jugar en uno suyo hecho en Blender: el juego se lo manda a los demás.
 - **Seis modos**: Todos contra todos, Por equipos, Buscar y destruir, Captura la bandera, Cuartel General y Zombis.
 - **Como en los viejos tiempos**: cualquiera crea partida desde el menú o lanza un servidor
   dedicado; los demás entran con un código o la ven aparecer sola en la red local.
@@ -101,13 +101,14 @@ sigue dibujando como siempre. Qué hay que encargar o comprar y cómo prepararlo
 | ![En primera persona](docs/capturas/primera-persona.jpg) | ![Recargando el Garand](docs/capturas/recarga.jpg) |
 | ![Apuntando](docs/capturas/apuntando.jpg) | ![Soldados de tres ejércitos](docs/capturas/soldados.jpg) |
 | ![De rodillas, tumbados y de pie](docs/capturas/posturas.jpg) | ![Elegir equipo](docs/capturas/equipamiento.jpg) |
+| ![La repetición de tu caída](docs/capturas/repeticion.jpg) | ![Calle mayor](docs/capturas/calle-mayor.jpg) |
 | ![El mercado](docs/capturas/mercado.jpg) | ![La bodega](docs/capturas/bodega.jpg) |
 | ![En la trinchera](docs/capturas/trinchera.jpg) | ![Un obús en su pozo](docs/capturas/obus.jpg) |
 | ![Sobre los trenes](docs/capturas/pasarela.jpg) | ![El vestíbulo](docs/capturas/vestibulo.jpg) |
 | ![La plaza](docs/capturas/plaza.jpg) | ![La iglesia desde la plaza](docs/capturas/iglesia-plaza.jpg) |
 | ![La mezquita](docs/capturas/mezquita.jpg) | ![El ksar](docs/capturas/ksar.jpg) |
 | ![El corral de la granja](docs/capturas/corral.jpg) | ![El trigal](docs/capturas/trigal.jpg) |
-| ![Calle mayor](docs/capturas/calle-mayor.jpg) | ![La iglesia](docs/capturas/iglesia.jpg) |
+| ![La iglesia](docs/capturas/iglesia.jpg) | |
 
 ## Instalar
 
@@ -182,7 +183,8 @@ Empieza cuando hay al menos dos jugadores (uno por equipo en los modos por equip
 o en cuanto entras si hay bots; mientras tanto se juega en calentamiento. Al acabar, marcador
 final y se salta al azar a otro de los mapas y modos marcados al crearla (en el servidor dedicado,
 al siguiente de la rotación). Quien la aloja, y nadie más, puede cambiar de mapa y modo en plena partida:
-**Esc › Mapa y modo**. Jugando solo, los menús paran la partida. Caben hasta 20 jugadores.
+**Esc › Mapa y modo**. A quien moleste lo echa con **Esc › Expulsar**,
+y no puede volver a entrar. Jugando solo, los menús paran la partida. Caben hasta 20 jugadores.
 
 ### Bots
 
@@ -239,7 +241,8 @@ daño de bala). Como en CoD2, no hay rangos ni desbloqueos: todo está disponibl
 emborrona y oyes el corazón; si te cubres unos segundos te recuperas. Un arco rojo señala de dónde
 viene cada disparo y un aspa en el centro avisa de que has dado a alguien (roja si ha caído). Las granadas que caen
 cerca aparecen señaladas y se pueden **devolver con F**. Al morir, la cámara se separa de tu
-cuerpo y se vuelve hacia quien te ha abatido. Los disparos y explosiones suenan a izquierda o
+cuerpo y enseguida ves **la repetición**: tus últimos segundos con los ojos de quien te ha dado, que se saltan con
+Espacio. Los disparos y explosiones suenan a izquierda o
 derecha según de dónde vengan.
 
 ### Entrenamiento
@@ -258,7 +261,7 @@ Son las de serie; se cambian en *Ajustes → Teclas*.
 | Ratón | Mirar · clic izquierdo dispara · clic derecho apunta con la mira |
 | R | Recargar (la escopeta y el Nagant, cartucho a cartucho: disparar la interrumpe) |
 | 1 / 2 | Arma corta / larga (la pistola sale sola, sin balas en las otras dos) |
-| Q o rueda | Rotar entre las tres |
+| Q o rueda | Cambiar entre las dos |
 | G | Granada |
 | F | Devolver una granada · mantener: colocar / desactivar bomba |
 | L | Equipamiento: ejército, arma corta, arma larga y ventaja |

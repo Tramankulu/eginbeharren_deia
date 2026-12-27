@@ -22,6 +22,22 @@ pub enum Status {
     Failed(String),
 }
 
+/// Segundos de antes y de después de caer que se vuelven a ver, y lo que tarda en empezar.
+const REPLAY_BEFORE: f64 = 3.5;
+const REPLAY_AFTER: f64 = 0.7;
+const REPLAY_WAIT: f64 = 1.3;
+/// Lo que se guarda para la repetición, en pasos del servidor
+const REPLAY_KEPT: f64 = 8.0 * TICK_HZ as f64;
+
+/// Los últimos segundos, vistos por quien te ha dado. Todo en pasos del servidor.
+struct Replay {
+    killer: u8,
+    /// Cuándo empieza a verse y qué trozo se ve
+    start: f64,
+    from: f64,
+    to: f64,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FrameInput {
     pub fwd: f32,
@@ -94,6 +110,9 @@ pub struct NetClient {
     pub muzzle: f32,
     pub snap: Option<Snapshot>,
     buf: VecDeque<(u32, Vec<PlayerInfo>, Vec<GrenadeInfo>)>,
+    replay: Option<Replay>,
+    /// Lo ocurrido en los últimos segundos, para la repetición
+    past: VecDeque<(f64, Ev)>,
     clock: f64,
     have_clock: bool,
     last_event: u32,
@@ -161,6 +180,8 @@ impl NetClient {
             muzzle: 0.0,
             snap: None,
             buf: VecDeque::new(),
+            replay: None,
+            past: VecDeque::new(),
             clock: 0.0,
             have_clock: false,
             last_event: 0,
@@ -254,6 +275,57 @@ impl NetClient {
         self.clock - INTERP_TICKS
     }
 
+    /// El instante que se está viendo, si es una repetición.
+    fn replay_tick(&self) -> Option<f64> {
+        self.replay.as_ref().filter(|r| self.clock >= r.start).map(|r| r.from + self.clock - r.start)
+    }
+
+    fn draw_tick(&self) -> f64 {
+        self.replay_tick().unwrap_or(self.render_tick())
+    }
+
+    /// Hace cuántos segundos pasó lo que se está viendo (0 si no es una repetición).
+    pub fn ago(&self) -> f32 {
+        self.replay_tick().map_or(0.0, |t| ((self.render_tick() - t) / TICK_HZ as f64) as f32)
+    }
+
+    /// Quien te ha dado, mientras se ve la repetición desde sus ojos.
+    pub fn watched(&self) -> Option<PlayerInfo> {
+        self.replay_tick()?;
+        let id = self.replay.as_ref()?.killer;
+        self.remotes().into_iter().find(|p| p.id == id)
+    }
+
+    /// Prepara la repetición, si quien ha disparado estuvo vivo y a la vista el tiempo suficiente.
+    fn plan_replay(&mut self, killer: u8) {
+        let mut from = self.clock;
+        for (tick, players, _) in self.buf.iter().rev() {
+            if self.clock - *tick as f64 > REPLAY_BEFORE * TICK_HZ as f64 || !players.iter().any(|p| p.id == killer && p.alive) {
+                break;
+            }
+            from = *tick as f64;
+        }
+        if self.clock - from > TICK_HZ as f64 {
+            let hz = TICK_HZ as f64;
+            self.replay = Some(Replay { killer, start: self.clock + REPLAY_WAIT * hz, from, to: self.clock + REPLAY_AFTER * hz });
+        }
+    }
+
+    /// Durante la repetición se oye y se ve lo de entonces, no lo de ahora.
+    fn replay_events(&mut self, before: f64) {
+        let world = |e: &Ev| matches!(e, Ev::Shot { .. } | Ev::Hurt { .. } | Ev::Explosion { .. } | Ev::Bounce { .. } | Ev::Throw { .. } | Ev::Reload { .. } | Ev::Ping { .. } | Ev::Growl { .. } | Ev::Melee { .. } | Ev::Smoke { .. });
+        self.past.extend(self.events.iter().filter(|e| world(e)).map(|e| (self.clock, e.clone())));
+        while self.past.front().is_some_and(|e| e.0 < self.clock - REPLAY_KEPT) {
+            self.past.pop_front();
+        }
+        let Some(now) = self.replay_tick() else { return };
+        self.events.retain(|e| !world(e));
+        self.events.extend(self.past.iter().filter(|e| e.0 > before && e.0 <= now).map(|e| e.1.clone()));
+        if self.replay.as_ref().is_some_and(|r| now >= r.to) {
+            self.replay = None;
+        }
+    }
+
     pub fn alive(&self) -> bool {
         self.pred.is_some()
     }
@@ -345,6 +417,11 @@ impl NetClient {
                         self.slot = slot_of(crate::sim::gun(gun).kind) as u8;
                     }
                 }
+                if let Ev::Kill { killer, victim, .. } = e {
+                    if victim == self.my_id && killer != victim {
+                        self.plan_replay(killer);
+                    }
+                }
                 self.events.push(e);
             }
         }
@@ -365,8 +442,14 @@ impl NetClient {
             self.clock += (t - self.clock) * 0.05;
         }
         self.buf.push_back((s.tick, s.players.clone(), s.grenades.clone()));
-        while self.buf.len() > 30 {
+        while self.buf.front().is_some_and(|b| (b.0 as f64) < t - REPLAY_KEPT) {
             self.buf.pop_front();
+        }
+        if self.snap.as_ref().is_some_and(|p| p.map != s.map || p.phase != s.phase && s.phase == Phase::Intermission) {
+            // Otro mapa o fin de la partida: lo de antes ya no viene a cuento
+            self.replay = None;
+            self.past.clear();
+            self.buf.drain(..self.buf.len() - 1);
         }
         // Reconciliación de la predicción
         self.pending.retain(|c| c.seq > s.ack);
@@ -382,6 +465,7 @@ impl NetClient {
                         self.pred_err = if err.len() < 2.0 { self.pred_err + err } else { V3::ZERO };
                     }
                     None => {
+                        self.replay = None;
                         // Acabamos de reaparecer: mirar hacia donde el servidor indica
                         self.view_yaw = ps.yaw;
                         self.view_pitch = 0.0;
@@ -400,6 +484,7 @@ impl NetClient {
     pub fn update(&mut self, inp: &FrameInput, dt: f32, world: &World) {
         self.events.clear();
         self.local.clear();
+        let before = self.replay_tick().unwrap_or(f64::MAX);
         self.recv(world);
 
         match self.status {
@@ -468,7 +553,12 @@ impl NetClient {
             self.send_cmds();
             return;
         }
+        if inp.jump {
+            // Se salta la repetición
+            self.replay = None;
+        }
         self.clock += dt as f64 * TICK_HZ as f64;
+        self.replay_events(before);
         self.acc += dt;
         let mut n = 0;
         while self.acc >= DT && n < 6 {
@@ -573,6 +663,7 @@ impl NetClient {
             w.u8(g);
         }
         w.bool(self.ready);
+        w.bool(self.replay.is_some());
         match self.chat_pending.as_mut() {
             Some((team_only, text, left)) => {
                 w.u16(self.chat_id);
@@ -591,9 +682,10 @@ impl NetClient {
         self.send(&w);
     }
 
-    /// Jugadores remotos interpolados en el tiempo de dibujo.
+    /// Los demás jugadores, en el instante que se dibuja. En la repetición, también uno mismo.
     pub fn remotes(&self) -> Vec<PlayerInfo> {
-        let rt = self.render_tick();
+        let rt = self.draw_tick();
+        let replay = self.replay_tick().is_some();
         let (a, b) = match self.bracket(rt) {
             Some(x) => x,
             None => return Vec::new(),
@@ -602,7 +694,7 @@ impl NetClient {
         let (tb, pb, _) = &self.buf[b];
         let t = if tb > ta { ((rt - *ta as f64) / (*tb - *ta) as f64).clamp(0.0, 1.0) as f32 } else { 1.0 };
         pb.iter()
-            .filter(|p| p.id != self.my_id)
+            .filter(|p| replay || p.id != self.my_id)
             .map(|p| {
                 let mut out = p.clone();
                 if let Some(o) = pa.iter().find(|o| o.id == p.id) {
@@ -620,7 +712,7 @@ impl NetClient {
     }
 
     pub fn grenades(&self) -> Vec<GrenadeInfo> {
-        let rt = self.render_tick();
+        let rt = self.draw_tick();
         let Some((a, b)) = self.bracket(rt) else { return Vec::new() };
         let (ta, _, ga) = &self.buf[a];
         let (tb, _, gb) = &self.buf[b];
@@ -647,12 +739,8 @@ impl NetClient {
         if rt <= self.buf[0].0 as f64 {
             return Some((0, 0));
         }
-        for i in 0..last {
-            if self.buf[i].0 as f64 <= rt && rt <= self.buf[i + 1].0 as f64 {
-                return Some((i, i + 1));
-            }
-        }
-        Some((last, last))
+        let i = self.buf.partition_point(|b| (b.0 as f64) < rt);
+        Some((i - 1, i))
     }
 }
 

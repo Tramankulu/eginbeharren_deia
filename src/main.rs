@@ -1259,6 +1259,10 @@ struct App {
     my_death: Option<(V3, f32, f32)>,
     killed_by: Option<String>,
     killer_id: Option<u8>,
+    /// Cuánto apunta quien se ve en la repetición (0..1)
+    watch_ads: f32,
+    /// Lista para echar a alguien: vacía al abrirla y, tras elegir, el nombre por confirmar
+    kick_list: Option<String>,
     /// Menú de equipamiento (clase, arma y ventaja)
     loadout_menu: bool,
     /// Ya se ha mostrado el menú de equipamiento al entrar
@@ -1371,6 +1375,8 @@ impl App {
             my_death: None,
             killed_by: None,
             killer_id: None,
+            watch_ads: 0.0,
+            kick_list: None,
             loadout_menu: false,
             loadout_shown: false,
             pops: Vec::new(),
@@ -2321,6 +2327,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 self.changing = false;
             } else if is_key_pressed(KeyCode::Escape) {
                 self.pause = true;
+                self.kick_list = None;
                 self.grab(false);
             }
         } else if !self.options && is_key_pressed(KeyCode::Escape) {
@@ -2498,7 +2505,10 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         // Lo que revienta se oye de lejos y baja poco a poco; lo demás se apaga pronto
         let boom = |p: V3, range: f32| (1.0 - p.dist(ear) / range).clamp(0.0, 1.0);
         let near = |p: V3, range: f32| boom(p, range).powi(2);
-        let yaw = c.view_yaw;
+        let watched = c.watched();
+        let yaw = watched.as_ref().map_or(c.view_yaw, |k| k.yaw);
+        // En la repetición, a uno mismo se le ve desde fuera, como a los demás
+        let own = if watched.is_some() { 255 } else { me };
         let team_of = |id: u8| snap.and_then(|s| s.players.iter().find(|p| p.id == id)).map(|p| p.team).unwrap_or(0);
 
         for fx in &c.local {
@@ -2557,7 +2567,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                             spray(&mut self.fx, &mut self.rng, q, 2, [0.55, 0.5, 0.42], 1.8, 1.2, 0.05, 0.4, 9.0, 0.0, 1.0);
                         }
                     }
-                    if *shooter != me && !rocket {
+                    if *shooter != own && !rocket {
                         // La bala pasa silbando cerca
                         let seg = *to - *from;
                         let len = seg.len().max(0.01);
@@ -2571,7 +2581,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                         self.sounds.play_at(&self.sounds.impact, 0.35 * near(*to, 25.0), *to, ear, yaw);
                     }
                     spray(&mut self.fx, &mut self.rng, *to, 5, [0.55, 0.5, 0.42], 2.2, 1.4, 0.07, 0.5, 9.0, 0.0, 1.0);
-                    if *shooter != me {
+                    if *shooter != own {
                         self.flash.insert(*shooter, 0.05);
                         self.fired.insert(*shooter, 0.0);
                         if let Some(o) = snap.and_then(|s| s.players.iter().find(|p| p.id == *shooter && p.mounted != NO_TURRET)) {
@@ -2603,7 +2613,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 Ev::Hit { .. } => {}
                 Ev::Hurt { victim, from } => {
                     let k = self.rng.index(4);
-                    if *victim == me {
+                    if *victim == own {
                         // Varios balazos del mismo sitio son un solo arco: si no, se suman y ciegan
                         self.indicators.retain(|i| i.0.dist(*from) > 3.0);
                         self.indicators.push((*from, 1.2));
@@ -2660,8 +2670,8 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                     self.shake = (self.shake + (1.0 - pos.dist(ear) / (30.0 * k)).max(0.0)).min(1.2);
                 }
                 Ev::Bounce { pos } => self.sounds.play(&self.sounds.bounce, 0.5 * near(*pos, 30.0)),
-                Ev::Throw { who, pos } if *who != me => self.sounds.play(&self.sounds.throw, 0.4 * near(*pos, 25.0)),
-                Ev::Reload { who, pos } if *who != me => {
+                Ev::Throw { who, pos } if *who != own => self.sounds.play(&self.sounds.throw, 0.4 * near(*pos, 25.0)),
+                Ev::Reload { who, pos } if *who != own => {
                     // De los demás se oye meter la munición
                     if let Some(p) = c.remotes().iter().find(|p| p.id == *who) {
                         self.reloading.insert(*who, (p.gun, 0.0));
@@ -2670,7 +2680,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                         }
                     }
                 }
-                Ev::Ping { who, pos } if *who != me => self.sounds.play(&self.sounds.ping, 0.6 * near(*pos, 40.0)),
+                Ev::Ping { who, pos } if *who != own => self.sounds.play(&self.sounds.ping, 0.6 * near(*pos, 40.0)),
                 Ev::Throw { .. } | Ev::Reload { .. } | Ev::Ping { .. } => {}
                 Ev::Chat { from, team_only, name, text } => {
                     let t = team_of(*from);
@@ -2699,7 +2709,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                     if *hit {
                         let k = (self.rng.range(0.0, 3.0) as usize).min(2);
                         self.sounds.play_at(&self.sounds.bash[k], 0.9 * voice(&self.world, *pos, 25.0), *pos, ear, yaw);
-                    } else if *who != me {
+                    } else if *who != own {
                         self.sounds.play(&self.sounds.swing, 0.4 * near(*pos, 12.0));
                     }
                 }
@@ -2780,7 +2790,11 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             }
             _ => {}
         }
-        self.alive_prev.insert(me, c.pred.is_some());
+        if watched.is_none() {
+            self.alive_prev.insert(me, c.pred.is_some());
+        }
+        let up = watched.is_some_and(|k| k.ads);
+        self.watch_ads = (self.watch_ads + if up { dt * 6.0 } else { -dt * 6.0 }).clamp(0.0, 1.0);
         if let Some(d) = self.my_death.as_mut() {
             d.2 += dt;
         }
@@ -2911,6 +2925,11 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             let fov = lerp(self.settings.fov, p.gun().ads_fov, p.ads);
             return Cam { eye: e, fwd, up: (V3::UP + right * (0.09 * k * self.jolt.1)).norm(), fov };
         }
+        // La repetición: con los ojos de quien ha disparado
+        if let Some(k) = c.watched() {
+            let eye = k.pos + V3::UP * stance(STAND_EYE, deia::sim::CROUCH_EYE, deia::sim::PRONE_EYE, k.crouch);
+            return Cam { eye, fwd: V3::from_yaw_pitch(k.yaw, k.pitch), up: V3::UP, fov: lerp(self.settings.fov, gun(k.gun).ads_fov, self.watch_ads) };
+        }
         // Muerto: en Buscar y destruir se sigue a un compañero; si no, cámara de muerte
         if let Some(s) = snap {
             let sd_wait = s.mode == Mode::Sd && (s.phase == Phase::Playing || s.phase == Phase::RoundEnd);
@@ -2969,6 +2988,9 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         self.r.begin(cam, self.clock);
         let c = self.client.as_ref().unwrap();
         let snap = c.snap.as_ref();
+        let watched = c.watched();
+        let hidden = watched.as_ref().map(|k| k.id);
+        let allied = snap.map_or(nation::US, |s| s.allied_nation);
         let mut dg = std::mem::take(&mut self.dg);
         let mut pg = std::mem::take(&mut self.pg);
         dg.clear();
@@ -3009,7 +3031,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         };
         let right = cam.fwd.cross(cam.up).norm();
         let up = right.cross(cam.fwd).norm();
-        for p in c.remotes().iter().filter(|p| p.alive && visible(cam, &Aabb::cs(p.pos + V3::UP * 0.9, v3(2.4, 2.4, 2.4)), 400.0)) {
+        for p in c.remotes().iter().filter(|p| p.alive && hidden != Some(p.id) && visible(cam, &Aabb::cs(p.pos + V3::UP * 0.9, v3(2.4, 2.4, 2.4)), 400.0)) {
             // En una fija se agarra la que hay en el trípode, sea del ejército que sea
             let nest = self.world.turrets.get(p.mounted as usize);
             let nest_gun = nest.map(|t| mounted_gun(if t.side == 1 { nation::DE } else { snap.map_or(nation::US, |s| s.allied_nation) }));
@@ -3107,7 +3129,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
         // Ametralladoras montadas (la propia se ve en primera persona)
         if let Some(s) = snap {
-            let mine = c.pred.as_ref().map(|p| [p.mounted, p.carrying]).unwrap_or([NO_TURRET; 2]);
+            let mine = c.pred.as_ref().map(|p| [p.mounted, p.carrying]).unwrap_or([watched.as_ref().map_or(NO_TURRET, |k| k.mounted), NO_TURRET]);
             for (k, t) in self.world.turrets.iter().enumerate() {
                 if t.carried || mine.contains(&(k as u8)) {
                     continue;
@@ -3121,6 +3143,10 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             }
             // Humo: bolas grises que crecen y se deshacen
             for (k, (sp, age)) in s.smokes.iter().enumerate() {
+                let age = age - c.ago();
+                if age < 0.0 {
+                    continue;
+                }
                 let fade = (age / 1.5).min(1.0) * ((deia::server::SMOKE_TIME - age) / 5.0).clamp(0.0, 1.0);
                 let grow = (age / 4.0).min(1.0);
                 let mut r = Rng::new(k as u64 * 31 + 7 + (sp.x * 10.0) as u64);
@@ -3252,6 +3278,35 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             }
         }
 
+        // En la repetición, el arma de quien ha disparado
+        if let Some(k) = watched.as_ref().filter(|k| !override_cam && k.alive && !(gun(k.gun).scoped() && self.watch_ads > 0.85)) {
+            dg.clear();
+            let nest = self.world.turrets.get(k.mounted as usize);
+            let g = nest.map_or(k.gun, |t| mounted_gun(if t.side == 1 { nation::DE } else { allied }));
+            let shot = self.fired.get(&k.id).copied().unwrap_or(9.0);
+            let vp = ViewParams {
+                gun: g,
+                nation: k.nation,
+                melee: self.bash.get(&k.id).map_or(0.0, |t| if *t < 0.75 { t / 0.75 } else { 0.0 }),
+                ads: self.watch_ads,
+                bob: self.walk.get(&k.id).map_or(0.0, |w| w.1),
+                moving: k.moving,
+                recoil: (1.0 - shot * 7.0).max(0.0),
+                lowered: 0.0,
+                sprint: k.sprint,
+                motion: if nest.is_some() {
+                    armas::Motion { belt: self.belts.get(&k.mounted).map_or(0.0, |b| b.0), ..Default::default() }
+                } else {
+                    armas::motion(g, shot, false, self.reloading.get(&k.id).filter(|r| r.0 == g && r.1 < 1.0).map(|r| r.1), 4)
+                },
+            };
+            let held = figura::viewmodel(&mut dg, cam.eye, cam.fwd, right, up, &vp);
+            self.r.opaque(&dg);
+            if self.flash.get(&k.id).is_some_and(|t| *t > 0.0) && k.nation != nation::ZOMBIE {
+                muzzle_flash(&mut pg, held.tip + cam.fwd * 0.05, right, up, 0.13, self.clock);
+            }
+        }
+
         // Humo, polvo, fogonazos y sombras de contacto
         draw_fx(&self.fx, &mut pg, right, up);
         self.r.transparent(&pg, cam.eye);
@@ -3356,6 +3411,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
 
         // Dentro de una nube de humo no se ve casi nada
         let inside = s.smokes.iter().map(|(p, age)| {
+            let age = (age - c.ago()).max(0.0);
             let d = (*p + V3::UP * 1.5).dist(cam.eye);
             let k = (1.0 - d / deia::server::SMOKE_RADIUS).clamp(0.0, 1.0) * (age / 2.0).min(1.0) * ((deia::server::SMOKE_TIME - age) / 5.0).clamp(0.0, 1.0);
             k
@@ -3366,7 +3422,11 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
 
         // Nombres sobre las cabezas
         let remotes = c.remotes();
-        for p in remotes.iter().filter(|p| p.alive) {
+        let watched = c.watched();
+        if watched.as_ref().is_some_and(|k| gun(k.gun).scoped() && self.watch_ads > 0.85) {
+            scope_overlay(sw, sh);
+        }
+        for p in remotes.iter().filter(|p| p.alive && watched.is_none()) {
             let head = p.pos + V3::UP * (stance(2.05, 1.5, 0.8, p.crouch));
             let mate = teams && p.team == s.my_team;
             let Some(sp) = project(cam, head) else { continue };
@@ -3542,9 +3602,18 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             } else {
                 "Esperando…".to_string()
             };
-            txt_c(&line, cx, sh * 0.72, 26.0, CREAM);
+            let mut y = sh * 0.72;
+            if watched.is_some() {
+                // En una franja abajo, para no tapar lo que se ve
+                y = sh - 94.0;
+                draw_rectangle(0.0, y - 34.0, sw, 104.0, Color::new(0.0, 0.0, 0.0, 0.55));
+                txt_c("REPETICIÓN", cx, y, 28.0, GOLD);
+                txt_c(&format!("{}: saltar la repetición", self.keys.label(Action::Jump)), cx, y + 54.0, 17.0, CREAM);
+            } else {
+                txt_c(&line, cx, y, 26.0, CREAM);
+            }
             if let Some(k) = &self.killed_by {
-                txt_c(&format!("Te ha abatido {k}"), cx, sh * 0.72 + 32.0, 22.0, team_color(1));
+                txt_c(&format!("Te ha abatido {k}"), cx, y + 30.0, 22.0, team_color(1));
             }
         }
 
@@ -3568,7 +3637,9 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
         self.hud_top(s, me);
         self.hud_objective(c, s);
-        self.hud_compass(c, s);
+        if watched.is_none() {
+            self.hud_compass(c, s);
+        }
 
         // Muertes (arriba a la derecha)
         let mut y = 100.0;
@@ -4308,6 +4379,10 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let (sw, sh) = (screen_width(), screen_height());
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.0, 0.0, 0.0, 0.45));
         let cx = sw / 2.0;
+        if let Some(sure) = self.kick_list.take() {
+            self.kick_list = self.draw_kick(sure);
+            return;
+        }
         panel(Rect::new(cx - 220.0, sh * 0.25 - 50.0, 440.0, 420.0), 0.9);
         txt_c(if self.alone() { "EN PAUSA" } else { "MENÚ" }, cx, sh * 0.25 - 10.0, 34.0, CREAM);
         let hosting = self.in_own_game();
@@ -4330,7 +4405,12 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             self.pause = false;
         }
         let label = if hosting { "Cerrar la partida" } else { "Desconectar" };
-        let quit = button(Rect::new(cx - 180.0, sh * 0.25 + 240.0, 360.0, 48.0), label);
+        // Echar a alguien, si hay a quién
+        let company = hosting && !self.alone();
+        let quit = button(Rect::new(cx - 180.0, sh * 0.25 + 240.0, if company { 175.0 } else { 360.0 }, 48.0), label);
+        if company && button(Rect::new(cx + 5.0, sh * 0.25 + 240.0, 175.0, 48.0), "Expulsar") {
+            self.kick_list = Some(String::new());
+        }
         if back {
             self.pause = false;
             self.last_mouse = None;
@@ -4343,6 +4423,33 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         if quit {
             self.leave(None);
         }
+    }
+
+    /// Lista de personas para echar a una. `sure` es a quién se ha elegido, por confirmar;
+    /// devuelve cómo queda la lista (`None`: cerrada).
+    fn draw_kick(&self, mut sure: String) -> Option<String> {
+        const ROWS: usize = 8;
+        let c = self.client.as_ref()?;
+        let people: Vec<&PlayerInfo> = c.snap.as_ref()?.players.iter().filter(|p| !p.bot && p.id != c.my_id).collect();
+        let (cx, y) = (screen_width() / 2.0, screen_height() * 0.25);
+        let cols = people.len().div_ceil(ROWS).max(1) as f32;
+        let (w, rows) = (cols * 380.0, people.len().clamp(1, ROWS) as f32);
+        let x = cx - w / 2.0;
+        panel(Rect::new(x - 20.0, y - 50.0, w + 40.0, 140.0 + rows * 44.0), 0.95);
+        txt_c("¿A quién expulsas?", cx, y - 14.0, 28.0, CREAM);
+        for (k, p) in people.iter().enumerate() {
+            let (px, py) = (x + (k / ROWS) as f32 * 380.0, y + 10.0 + (k % ROWS) as f32 * 44.0);
+            txt(&p.name, px + 10.0, py + 25.0, 20.0, CREAM);
+            let chosen = sure == p.name;
+            if small_button(Rect::new(px + 230.0, py, 140.0, 36.0), if chosen { "¿Seguro?" } else { "Expulsar" }) {
+                if let (true, Some(h)) = (chosen, &self.host) {
+                    *h.live.choice.lock().unwrap() = Some(Choice::Kick(p.id));
+                    return None;
+                }
+                sure = p.name.clone();
+            }
+        }
+        (!button(Rect::new(cx - 100.0, y + 26.0 + rows * 44.0, 200.0, 44.0), "Volver")).then_some(sure)
     }
 
     fn frame(&mut self) {

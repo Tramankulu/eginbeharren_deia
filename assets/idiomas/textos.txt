@@ -404,3 +404,10 @@ Tu ejército | Zure armada | Your army | Ton armée | Deine Armee | Твоя а�
 Jugar | Jokatu | Play | Jouer | Spielen | Играть | Juga | Xogar | Juga | C'hoari
 Munición | Munizioa | Ammo | Munitions | Munition | Патроны | Munició | Munición | Munició | Munision
 Intro: saltar | Sartu: saltatu | Enter: skip | Entrée : passer | Enter: überspringen | Enter: пропустить | Retorn: omet | Intro: saltar | Retorn: ometre | Enankañ: lammat dreist
+REPETICIÓN | ERREPIKAPENA | REPLAY | REDIFFUSION | WIEDERHOLUNG | ПОВТОР | REPETICIÓ | REPETICIÓN | | ADWEL
+{}: saltar la repetición | {}: errepikapena saltatu | {}: skip the replay | {} : passer le replay | {}: Wiederholung überspringen | {}: пропустить повтор | {}: omet la repetició | {}: saltar a repetición | {}: ometre la repetició | {}: lammat dreist d'an adwel
+Quien aloja la partida te ha expulsado | Partidaren antolatzaileak kanporatu zaitu | The host has kicked you out | L'hôte vous a expulsé | Der Gastgeber hat dich hinausgeworfen | Хозяин игры исключил вас | Qui allotja la partida t'ha expulsat | Quen aloxa a partida expulsoute | | Skarzhet oc'h bet gant an ostiz
+{} ha sido expulsado de la partida | {} partidatik kanporatu dute | {} has been kicked out | {} a été expulsé de la partie | {} wurde hinausgeworfen | {}: исключён из игры | {} ha estat expulsat de la partida | {} foi expulsado da partida | {} ha sigut expulsat de la partida | {} zo bet skarzhet eus ar c'hoariadenn
+Expulsar | Kanporatu | Kick | Expulser | Hinauswerfen | Исключить | Expulsa | Expulsar | Expulsa | Skarzhañ
+¿Seguro? | Ziur? | Sure? | Sûr ? | Sicher? | Точно? | Segur? | Seguro? | | Sur?
+¿A quién expulsas? | Nor kanporatuko duzu? | Who do you want to kick? | Qui expulser ? | Wen willst du hinauswerfen? | Кого исключить? | Qui vols expulsar? | A quen expulsas? | | Piv skarzhañ?

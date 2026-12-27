@@ -9,7 +9,7 @@ use crate::mapas::{self, Info};
 use crate::world::{builtin, Turret, World, STATION};
 use std::collections::VecDeque;
 use std::io::ErrorKind;
-use std::net::{SocketAddr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -48,6 +48,10 @@ pub struct ServerConfig {
     pub shuffle: bool,
 }
 
+/// Lo que se espera, como mucho, a quien ve la repetición: nadie se queda fuera a propósito.
+const REPLAY_WAIT: f32 = 4.0;
+const KICKED: &str = "Quien aloja la partida te ha expulsado";
+
 /// Lo que puede pedir quien aloja la partida.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Choice {
@@ -55,6 +59,8 @@ pub enum Choice {
     Wave,
     /// Este modo en este mapa, ahora mismo
     Play(Mode, u32),
+    /// Echar a este jugador, y que no vuelva a entrar
+    Kick(u8),
 }
 
 /// Lo que comparte una partida en marcha con el menú de quien la aloja.
@@ -162,6 +168,8 @@ pub struct Slot {
     pub health: f32,
     pub since_hit: f32,
     pub respawn_t: f32,
+    /// Está viendo la repetición de su caída: se le espera para reaparecer
+    pub watching: bool,
     pub last_seq: u32,
     pub last_recv: Instant,
     pub event_ack: u32,
@@ -209,6 +217,8 @@ pub struct Server {
     bag: Vec<(Mode, u32)>,
     /// Las ametralladoras en su sitio de siempre: cada partida empieza así
     nests: Vec<Turret>,
+    /// A quién ha echado quien aloja la partida
+    banned: Vec<IpAddr>,
     pub slots: Vec<Option<Slot>>,
     pub tick: u32,
     pub rng: Rng,
@@ -317,6 +327,7 @@ impl Server {
             map_queue: VecDeque::new(),
             secret: Default::default(),
             nests: world.turrets.clone(),
+            banned: Vec::new(),
             world,
             slots: (0..MAX_PLAYERS).map(|_| None).collect(),
             tick: 0,
@@ -656,6 +667,10 @@ impl Server {
             reject(self, "Versión del juego distinta a la del servidor");
             return;
         }
+        if self.banned.contains(&addr.ip()) {
+            reject(self, KICKED);
+            return;
+        }
         if self.human_count() >= self.cfg.max_players {
             reject(self, "El servidor está lleno");
             return;
@@ -710,6 +725,7 @@ impl Server {
             health: MAX_HEALTH,
             since_hit: 99.0,
             respawn_t: 0.5,
+            watching: false,
             last_seq: 0,
             last_recv: Instant::now(),
             event_ack: self.next_event - 1,
@@ -768,6 +784,20 @@ impl Server {
         self.slots[id] = None;
     }
 
+    fn kick(&mut self, id: usize) {
+        let Some(addr) = self.slots.get(id).and_then(|s| s.as_ref()).filter(|s| !s.is_bot()).map(|s| s.addr) else { return };
+        // En este mismo equipo solo está quien aloja: vetarlo le cerraría su partida
+        if addr.ip() != Ipv4Addr::LOCALHOST {
+            self.banned.push(addr.ip());
+        }
+        let mut w = W::new(s2c::KICKED);
+        w.str(KICKED);
+        for _ in 0..3 {
+            let _ = self.sock.send_to(&w.0, addr);
+        }
+        self.remove(id, "ha sido expulsado de la partida");
+    }
+
     pub fn remove(&mut self, id: usize, why: &str) {
         if self.slots[id].is_none() {
             return;
@@ -779,8 +809,8 @@ impl Server {
     }
 
     fn on_cmds(&mut self, id: usize, r: &mut R) {
-        let (Some(snap_tick), Some(ev_ack), Some(team_req), Some(army), Some(class), Some(perk_id), Some(short), Some(long), Some(pistol), Some(ready), Some(chat_id)) =
-            (r.u32(), r.u32(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.bool(), r.u16())
+        let (Some(snap_tick), Some(ev_ack), Some(team_req), Some(army), Some(class), Some(perk_id), Some(short), Some(long), Some(pistol), Some(ready), Some(watching), Some(chat_id)) =
+            (r.u32(), r.u32(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.bool(), r.bool(), r.u16())
         else {
             return;
         };
@@ -803,6 +833,7 @@ impl Server {
             }
             s.loadout = new;
             s.ready = s.ready || ready;
+            s.watching = watching;
         }
         let chat = if chat_id != 0 {
             let (Some(team_only), Some(text)) = (r.bool(), r.str()) else { return };
@@ -1707,6 +1738,7 @@ impl Server {
             }
             // El mismo mapa propio, con otro modo
             (Choice::Play(mode, 255), _) if self.world.scene.is_some() => self.start_mode(mode),
+            (Choice::Kick(id), _) => self.kick(id as usize),
             _ => {}
         }
     }
@@ -2064,7 +2096,8 @@ impl Server {
                 }
             } else {
                 s.respawn_t -= dt;
-                if s.respawn_t <= 0.0 && (can_respawn || solo && !s.is_bot()) {
+                let watching = s.watching && s.respawn_t > -REPLAY_WAIT;
+                if s.respawn_t <= 0.0 && !watching && (can_respawn || solo && !s.is_bot()) {
                     to_spawn.push(i);
                 }
             }
@@ -2294,6 +2327,7 @@ impl Server {
             health: MAX_HEALTH,
             since_hit: 99.0,
             respawn_t: 0.5 + self.rng.range(0.0, 1.0),
+            watching: false,
             last_seq: 0,
             last_recv: Instant::now(),
             event_ack: self.next_event - 1,
@@ -2717,6 +2751,60 @@ mod tests {
         s.apply_cmd(0, &cmd);
     }
 
+    /// Al caer se ven los últimos segundos con los ojos de quien ha disparado, sin reaparecer
+    /// a medias; si se salta, se vuelve al combate sin esperar más de lo normal.
+    #[test]
+    fn se_repite_la_caida_vista_por_quien_dispara() {
+        use crate::client::{FrameInput, NetClient, Status};
+        let mut s = Server::bind(ServerConfig { port: 0, modes: vec![Mode::Tdm], min_players: 1, bots: 2, ..Default::default() }).unwrap();
+        let world = World::load_map(0);
+        let mut c = NetClient::connect_map(format!("127.0.0.1:{}", s.local_port()).parse().unwrap(), "Uno", world.map_id).unwrap();
+        let run = |s: &mut Server, c: &mut NetClient, jump: bool| {
+            // El enemigo camina en línea recta y nadie más hace daño
+            for p in s.slots.iter_mut().flatten() {
+                p.health = MAX_HEALTH;
+                p.ps.busy = p.is_bot();
+            }
+            for p in s.slots.iter_mut().flatten().filter(|p| p.is_bot()) {
+                p.ps.pos.x = -2.0 + (s.tick % 600) as f32 * 0.005;
+            }
+            s.update();
+            c.update(&FrameInput { jump, ..Default::default() }, DT, &world);
+        };
+        for _ in 0..12 * TICK_HZ {
+            run(&mut s, &mut c, false);
+        }
+        assert!(c.status == Status::Connected && c.alive(), "no ha entrado");
+        let me = c.my_id as usize;
+        let foe = s.slots.iter().position(|p| p.as_ref().is_some_and(|p| p.is_bot() && p.alive)).unwrap();
+        for skip in [false, true] {
+            let mut seen: Vec<(f32, V3)> = Vec::new();
+            s.kill(me, Some(foe), 0, false);
+            let mut wait = 0;
+            while !c.alive() || wait < 10 {
+                run(&mut s, &mut c, skip && seen.len() > 20);
+                wait += 1;
+                assert!(wait < 10 * TICK_HZ, "no reaparece");
+                if let Some(k) = c.watched() {
+                    assert_eq!(k.id as usize, foe);
+                    assert!(!c.alive(), "ha reaparecido a media repetición");
+                    assert!(c.remotes().iter().any(|p| p.id as usize == me), "no se ve a quien cae");
+                    seen.push((c.ago(), k.pos));
+                }
+            }
+            let secs = wait as f32 / TICK_HZ as f32;
+            if skip {
+                assert!(seen.len() < 30 && secs < 3.6, "saltada: {} cuadros y {secs} s", seen.len());
+            } else {
+                assert!(seen.len() as u32 > 3 * TICK_HZ && secs < 6.5, "{} cuadros y {secs} s", seen.len());
+                assert!(seen[0].0 > 4.0 && seen.windows(2).filter(|w| w[0].1.dist(w[1].1) > 0.0).count() > seen.len() / 2, "no se mueve");
+            }
+            for _ in 0..5 * TICK_HZ {
+                run(&mut s, &mut c, false);
+            }
+        }
+    }
+
     #[test]
     fn la_escopeta_mata_de_cerca_y_apenas_hiere_de_lejos() {
         let mut near = duel("Winchester M1897", 5.0);
@@ -2804,6 +2892,7 @@ mod tests {
             for _ in 0..7 {
                 c.u8(255);
             }
+            c.u8(1);
             c.u8(1);
             c.u16(0);
             write_cmds(&mut c, &[cmd]);

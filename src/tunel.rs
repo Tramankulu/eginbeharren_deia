@@ -109,7 +109,10 @@ impl Tunnel {
     pub fn join(code: String) -> Tunnel {
         Tunnel::start(code, move |code, state| async move {
             let to = key_of(&code).public().into();
-            let ep = Endpoint::bind(presets::N0).await.ok()?;
+            // La misma identidad mientras el juego esté abierto: así vale el veto de quien aloja
+            static ME: std::sync::OnceLock<SecretKey> = std::sync::OnceLock::new();
+            let me = ME.get_or_init(SecretKey::generate).clone();
+            let ep = Endpoint::builder(presets::N0).secret_key(me).bind().await.ok()?;
             Some((ep.clone(), call(ep, to, state)))
         })
     }
@@ -166,6 +169,11 @@ impl Drop for Tunnel {
 /// el equipo de quien aloja abriendo miles.
 const MAX_CONNS: usize = 40;
 
+/// Dirección de este equipo (127.x.x.x) para un invitado, siempre la misma para la misma identidad.
+fn local_of(id: &[u8; 32]) -> Ipv4Addr {
+    Ipv4Addr::new(127, 1 + id[0] % 254, id[1], 1 + id[2] % 254)
+}
+
 async fn accept(ep: Endpoint, port: u16) {
     let room = Arc::new(tokio::sync::Semaphore::new(MAX_CONNS));
     while let Some(incoming) = ep.accept().await {
@@ -176,8 +184,8 @@ async fn accept(ep: Endpoint, port: u16) {
         tokio::spawn(async move {
             let _place = place;
             let Ok(Ok(conn)) = timeout(Duration::from_secs(10), async { incoming.await }).await else { return };
-            // Cada amigo, desde su propio puerto
-            let Ok(sock) = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await else { return };
+            // Cada amigo, desde su propia dirección: así el servidor los distingue y puede vetar a uno
+            let Ok(sock) = UdpSocket::bind((local_of(conn.remote_id().as_bytes()), 0)).await else { return };
             bridge(&conn, &sock, Some((Ipv4Addr::LOCALHOST, port).into())).await;
         });
     }
@@ -307,7 +315,7 @@ mod tests {
         use crate::client::*;
         use crate::server::*;
         let server = Server::bind(ServerConfig { port: 0, bots: 12, ..Default::default() }).unwrap();
-        let port = server.local_port();
+        let (port, live) = (server.local_port(), server.live.clone());
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let s2 = stop.clone();
         let game = std::thread::spawn(move || server.run(s2));
@@ -337,6 +345,22 @@ mod tests {
         }
         assert_eq!(c.status, Status::Connected);
         assert!(c.snap.as_ref().is_some_and(|s| s.players.len() >= 12), "no llegan las instantáneas grandes");
+        // Lo echan: sale, y no puede volver por la misma conexión
+        assert!(live.humans.load(std::sync::atomic::Ordering::Relaxed) == 1);
+        *live.choice.lock().unwrap() = Some(Choice::Kick(c.my_id));
+        let until = |c: &mut NetClient| {
+            let t = std::time::Instant::now();
+            while t.elapsed().as_secs() < 5 && !matches!(c.status, Status::Failed(_)) {
+                c.update(&FrameInput::default(), 1.0 / 60.0, &world);
+                std::thread::sleep(Duration::from_millis(16));
+            }
+            c.status.clone()
+        };
+        let out = Status::Failed("Quien aloja la partida te ha expulsado".into());
+        assert_eq!(until(&mut c), out);
+        c.status = Status::Connecting;
+        c.map_ready(world.map_id);
+        assert_eq!(until(&mut c), out, "ha vuelto a entrar");
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         game.join().unwrap();
     }
