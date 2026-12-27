@@ -168,17 +168,6 @@ pub fn approach_angle(cur: f32, target: f32, step: f32) -> f32 {
     }
 }
 
-/// Distancia mínima entre un punto y un segmento.
-pub fn seg_point_dist(a: V3, b: V3, p: V3) -> f32 {
-    let ab = b - a;
-    let l2 = ab.len_sq();
-    if l2 < 1e-8 {
-        return a.dist(p);
-    }
-    let t = ((p - a).dot(ab) / l2).clamp(0.0, 1.0);
-    (a + ab * t).dist(p)
-}
-
 /// Hash determinista de una posición, en [0, 1).
 pub fn hash3(v: V3) -> f32 {
     let mut h = (v.x * 73.13).to_bits() as u64;
@@ -223,13 +212,6 @@ impl Rng {
             0
         } else {
             (self.next_u64() % n as u64) as usize
-        }
-    }
-    pub fn sign(&mut self) -> f32 {
-        if self.chance(0.5) {
-            1.0
-        } else {
-            -1.0
         }
     }
     /// Dirección aleatoria uniforme en la esfera.

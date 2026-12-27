@@ -116,32 +116,12 @@ pub enum Mat {
     Metal,
     Roof,
     Bark,
-    Leaves,
     Hay,
-}
-
-impl Mat {
-    pub fn color(self) -> [f32; 3] {
-        match self {
-            Mat::Ground => [0.36, 0.38, 0.25],
-            Mat::Stone | Mat::Ashlar => [0.62, 0.55, 0.45],
-            Mat::Plaster => [0.72, 0.67, 0.56],
-            Mat::Wood => [0.47, 0.34, 0.20],
-            Mat::Sandbag => [0.60, 0.54, 0.38],
-            Mat::Hedge => [0.22, 0.33, 0.16],
-            Mat::Metal => [0.27, 0.30, 0.24],
-            Mat::Roof => [0.42, 0.23, 0.18],
-            Mat::Bark => [0.30, 0.23, 0.16],
-            Mat::Leaves => [0.24, 0.36, 0.17],
-            Mat::Hay => [0.74, 0.64, 0.36],
-        }
-    }
 }
 
 pub struct Block {
     pub b: Aabb,
     pub mat: Mat,
-    pub tint: f32,
     /// Solo colisión: lo dibuja un `Prop` con una forma más bonita.
     pub hidden: bool,
     /// Muro de una casa en ruinas (se dibuja con el borde roto).
@@ -263,12 +243,6 @@ impl Car {
             _ => 11.0,
         }
     }
-}
-
-pub struct RayHit {
-    pub t: f32,
-    pub n: V3,
-    pub mat: Mat,
 }
 
 /// Orientación de una fachada: sur (-Z), norte (+Z), oeste (-X), este (+X).
@@ -493,7 +467,7 @@ impl World {
         if near || !self.los(pos + V3::UP * 1.35, top + f * 0.3) {
             return None;
         }
-        let rest = top.y - self.raycast(top, -V3::UP, 1.6)?.t - pos.y;
+        let rest = top.y - self.raycast(top, -V3::UP, 1.6)? - pos.y;
         let h = if rest > 0.6 { rest + 0.12 } else { 1.17 };
         (rest < 1.15).then_some(Turret { pos: pos + f * 1.15 + V3::UP * h, stand: pos, yaw, side: 0, carried: false })
     }
@@ -503,10 +477,10 @@ impl World {
         self.pits.iter().find(|q| p.x >= q.min.x && p.x <= q.max.x && p.z >= q.min.z && p.z <= q.max.z).map_or(0.0, |q| q.min.y)
     }
 
-    /// Rayo contra el mapa (incluido el suelo). `d` debe estar normalizado.
-    pub fn raycast(&self, o: V3, d: V3, max_t: f32) -> Option<RayHit> {
+    /// Distancia a lo primero que toca un rayo (incluido el suelo). `d` debe estar normalizado.
+    pub fn raycast(&self, o: V3, d: V3, max_t: f32) -> Option<f32> {
         let mut lim = max_t;
-        let mut best: Option<RayHit> = None;
+        let mut best = None;
         if d.y < -1e-6 {
             let mut last = f32::NAN;
             for y in std::iter::once(0.0).chain(self.pits.iter().map(|p| p.min.y)) {
@@ -517,15 +491,15 @@ impl World {
                 let t = (y - o.y) / d.y;
                 if t >= 0.0 && t < lim && self.floor_at(o + d * t) == y {
                     lim = t;
-                    best = Some(RayHit { t, n: V3::UP, mat: Mat::Ground });
+                    best = Some(t);
                 }
             }
         }
         for b in &self.blocks {
-            if let Some((t, n)) = b.b.ray(o, d, lim) {
+            if let Some((t, _)) = b.b.ray(o, d, lim) {
                 if t < lim {
                     lim = t;
-                    best = Some(RayHit { t, n, mat: b.mat });
+                    best = Some(t);
                 }
             }
         }
@@ -652,8 +626,7 @@ impl World {
 
     pub(crate) fn add(&mut self, a: V3, b: V3, mat: Mat) {
         let bb = Aabb::new(a, b);
-        let tint = 0.88 + 0.24 * hash3(bb.min);
-        self.blocks.push(Block { b: bb, mat, tint, hidden: false, ruin: false });
+        self.blocks.push(Block { b: bb, mat, hidden: false, ruin: false });
     }
 
     /// Bloque de colisión que no se dibuja como caja.
@@ -1404,17 +1377,8 @@ pub fn builtin(map_id: u32) -> bool {
 }
 
 impl World {
-    /// El escenario del catálogo si lo hay (y es válido); si no, el pueblo.
-    pub fn load() -> World {
-        World::load_map(0)
-    }
-
-    /// Igual, con otro de los mapas del juego.
+    /// Uno de los mapas del juego.
     pub fn load_map(map_id: u32) -> World {
-        World::base(map_id)
-    }
-
-    pub fn base(map_id: u32) -> World {
         match map_id {
             FARM => World::farm(),
             TUNIS => World::tunis(),
@@ -1505,7 +1469,7 @@ impl World {
                     Mat::Stone
                 };
                 let b = Aabb::new(v3(lo[0] * s, lo[1] * s, lo[2] * s), v3(hi[0] * s, hi[1] * s, hi[2] * s));
-                w.blocks.push(Block { b, mat, tint: 0.0, hidden: true, ruin: false });
+                w.blocks.push(Block { b, mat, hidden: true, ruin: false });
             } else if name.starts_with("SALIDA_ALIADO") {
                 w.allied_spawns.push(v3(p.x, p.y.max(0.0), p.z));
             } else if name.starts_with("SALIDA_EJE") {

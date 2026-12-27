@@ -615,7 +615,6 @@ def zigzag():
     r = np.random.default_rng(77)
     cols, filas = 10, 20
     w, h = N / cols, N / filas
-    fila = np.floor(Y / h).astype(int)
     onda = lambda x: np.clip(np.abs(((x / w) % 1) * 2 - 1) * 2.4 - 0.7, 0, 1) * 13
     v = Y + onda(X)
     f = np.floor(v / h).astype(int)

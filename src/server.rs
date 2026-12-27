@@ -181,6 +181,7 @@ pub struct Slot {
     pub use_held: bool,
     pub progress: f32,
     pub loadout: Loadout,
+    /// En un zombi, su clase (`sim::zkind`)
     pub level: u8,
     /// Controlado por el servidor (bot) en lugar de por un jugador
     pub bot: Option<Box<Brain>>,
@@ -695,7 +696,7 @@ impl Server {
         let side = self.side_of(id, team);
         self.slots[id] = Some(Slot {
             loadout: Loadout::default(),
-            level: 1,
+            level: zkind::WALKER,
             bot: None,
             zombie: false,
             melee_cd: 0.0,
@@ -778,8 +779,8 @@ impl Server {
     }
 
     fn on_cmds(&mut self, id: usize, r: &mut R) {
-        let (Some(snap_tick), Some(ev_ack), Some(team_req), Some(army), Some(class), Some(perk_id), Some(short), Some(long), Some(pistol), Some(level), Some(ready), Some(chat_id)) =
-            (r.u32(), r.u32(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.bool(), r.u16())
+        let (Some(snap_tick), Some(ev_ack), Some(team_req), Some(army), Some(class), Some(perk_id), Some(short), Some(long), Some(pistol), Some(ready), Some(chat_id)) =
+            (r.u32(), r.u32(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.bool(), r.u16())
         else {
             return;
         };
@@ -801,7 +802,6 @@ impl Server {
                 }
             }
             s.loadout = new;
-            s.level = level.clamp(1, 20);
             s.ready = s.ready || ready;
         }
         let chat = if chat_id != 0 {
@@ -1068,7 +1068,7 @@ impl Server {
         let teams = self.mode.teams();
         // Hasta dónde llega una bala en esa dirección y a quién da
         let trace = |dir: V3| {
-            let mut max_t = self.world.raycast(eye, dir, 250.0).map_or(250.0, |h| h.t);
+            let mut max_t = self.world.raycast(eye, dir, 250.0).unwrap_or(250.0);
             let mut hit: Option<(usize, bool, f32)> = None;
             for (i, s) in self.slots.iter().enumerate() {
                 let Some(s) = s else { continue };
@@ -1150,12 +1150,6 @@ impl Server {
             // Quien tiene el cuartel tarda más en volver
             (_, Mode::Hq) if self.hq_state == hq_state::HELD && self.hq_owner == team => 10.0,
             _ => 3.0,
-        }
-    }
-
-    fn give_xp(&mut self, who: usize, amount: u16, reason: u8) {
-        if self.slots.get(who).and_then(|s| s.as_ref()).map(|s| !s.is_bot()).unwrap_or(false) {
-            self.push(Ev::Xp { who: who as u8, amount, reason });
         }
     }
 
@@ -1317,12 +1311,6 @@ impl Server {
                     k.score += 1;
                     if self.mode == Mode::Tdm && kteam != vteam {
                         self.team_scores[kteam as usize] += 1;
-                    }
-                }
-                if kteam != vteam || !self.mode.teams() {
-                    self.give_xp(a, xp::KILL, xp_reason::KILL);
-                    if head {
-                        self.give_xp(a, xp::HEADSHOT, xp_reason::HEADSHOT);
                     }
                 }
             }
@@ -1625,24 +1613,6 @@ impl Server {
     }
 
     fn end_match(&mut self) {
-        // Experiencia por jugar y por ganar
-        let winner: Option<u8> = match self.mode {
-            Mode::Dm | Mode::Zombies => None,
-            _ => match self.team_scores[0].cmp(&self.team_scores[1]) {
-                std::cmp::Ordering::Greater => Some(ALLIES),
-                std::cmp::Ordering::Less => Some(AXIS),
-                _ => None,
-            },
-        };
-        let best_dm = if self.mode == Mode::Dm { self.slots.iter().enumerate().filter_map(|(i, s)| s.as_ref().map(|s| (i, s.score, s.kills))).max_by_key(|x| (x.1, x.2)).map(|x| x.0) } else { None };
-        for i in 0..self.slots.len() {
-            let Some(s) = self.slots[i].as_ref() else { continue };
-            let team = s.team;
-            self.give_xp(i, xp::MATCH, xp_reason::MATCH);
-            if winner == Some(team) || best_dm == Some(i) {
-                self.give_xp(i, xp::WIN, xp_reason::WIN);
-            }
-        }
         let text = match self.mode {
             Mode::Zombies => format!("Fin de la partida: habéis resistido {} oleadas", self.team_scores[0]),
             Mode::Dm => {
@@ -1848,7 +1818,6 @@ impl Server {
             if of.state == flag_state::DROPPED && of.pos.dist_flat(pos) < FLAG_RADIUS {
                 self.flags[team] = FlagInfo { state: flag_state::HOME, carrier: 0, pos: self.world.flag_bases[team] };
                 self.slots[id].as_mut().unwrap().score += 2;
-                self.give_xp(id, xp::OBJECTIVE / 2, xp_reason::OBJECTIVE);
                 self.announce(if team as u8 == ALLIES { format!("{name} devuelve la bandera aliada") } else { format!("{name} devuelve la bandera del Eje") }, tone::NEUTRAL);
             }
             let ef = self.flags[enemy];
@@ -1860,7 +1829,6 @@ impl Server {
                 self.flags[enemy] = FlagInfo { state: flag_state::HOME, carrier: 0, pos: self.world.flag_bases[enemy] };
                 self.team_scores[team] += 1;
                 self.slots[id].as_mut().unwrap().score += 10;
-                self.give_xp(id, xp::OBJECTIVE, xp_reason::OBJECTIVE);
                 let tone = if team == 0 { tone::ALLIES } else { tone::AXIS };
                 self.announce(if team as u8 == ALLIES { format!("¡{name} captura la bandera! Punto para los Aliados") } else { format!("¡{name} captura la bandera! Punto para el Eje") }, tone);
                 self.push(Ev::Whistle);
@@ -1914,7 +1882,6 @@ impl Server {
                 s.progress = 0.0;
                 s.ps.busy = false;
             }
-            self.give_xp(id, xp::OBJECTIVE, xp_reason::OBJECTIVE);
             let s = self.slots[id].as_mut().unwrap();
             s.score += 3;
             let name = s.name.clone();
@@ -1923,7 +1890,6 @@ impl Server {
         }
         if let Some(id) = defused_by {
             self.bomb_state = bomb_state::DEFUSED;
-            self.give_xp(id, xp::OBJECTIVE, xp_reason::OBJECTIVE);
             let s = self.slots[id].as_mut().unwrap();
             s.score += 3;
             let name = s.name.clone();
@@ -1967,7 +1933,7 @@ impl Server {
             if g.rocket {
                 // Impacto directo en alguien que esté en el camino
                 let (dir, d) = (g.vel.norm(), g.vel.len() * dt);
-                let wall = self.world.raycast(g.pos, dir, d).map_or(d, |h| h.t);
+                let wall = self.world.raycast(g.pos, dir, d).unwrap_or(d);
                 let direct = self.slots.iter().enumerate().filter_map(|(i, s)| {
                     let s = s.as_ref().filter(|s| s.alive && i != g.owner as usize)?;
                     hit_body(s, (s.ps.pos, s.ps.yaw, s.ps.crouch), g.pos, dir, wall).map(|h| h.0)
@@ -2154,7 +2120,7 @@ impl Server {
                     slot: s.ps.slot,
                     gun: s.ps.gun_id(),
                     nation: s.ps.nation,
-                    level: if s.is_bot() && !s.zombie { 0 } else { s.level },
+                    level: s.level,
                     bot: s.is_bot(),
                     mounted: if s.alive { s.ps.mounted } else { NO_TURRET },
                     melee: s.ps.melee_t > 0.45,
@@ -2180,8 +2146,8 @@ impl Server {
                 .events
                 .iter()
                 .filter(|(id, e)| *id > s.event_ack && match e {
-                    // Solo le importan a quien acierta o gana
-                    Ev::Hit { shooter: who } | Ev::Xp { who, .. } => *who as usize == at,
+                    // Solo le importan a quien acierta
+                    Ev::Hit { shooter: who } => *who as usize == at,
                     _ => true,
                 })
                 .cloned()
@@ -2339,7 +2305,7 @@ impl Server {
             use_held: false,
             progress: 0.0,
             loadout: Loadout { class, perk: perk_id, guns },
-            level: 1,
+            level: zkind::WALKER,
             bot: Some(Box::new(brain)),
             zombie,
             melee_cd: 0.0,
@@ -2415,7 +2381,6 @@ impl Server {
                     eye: s.ps.eye(),
                     crouch: s.ps.crouch,
                     zombie: s.zombie,
-                    health: s.health,
                     carrying: self.mode == Mode::Ctf && self.flags.iter().any(|f| f.state == flag_state::CARRIED && f.carrier as usize == i),
                     moving: s.ps.moving,
                     mounted: s.ps.mounted,
@@ -2437,7 +2402,6 @@ impl Server {
             attackers: self.attackers(),
             hq_state: self.hq_state,
             hq_pos: self.hq_pos,
-            hq_owner: self.hq_owner,
             smokes: self.smokes.iter().map(|s| s.0).collect(),
         }
     }
@@ -2522,7 +2486,6 @@ impl Server {
                                 .filter(|&i| self.slots[i].as_ref().map(|p| p.alive && p.team == t && p.ps.pos.dist_flat(self.hq_pos) < HQ_RADIUS).unwrap_or(false))
                                 .collect();
                             for i in ids {
-                                self.give_xp(i, xp::OBJECTIVE, xp_reason::OBJECTIVE);
                                 self.slots[i].as_mut().unwrap().score += 5;
                             }
                             let tone = if t == ALLIES { tone::ALLIES } else { tone::AXIS };
@@ -2553,7 +2516,6 @@ impl Server {
                         .filter(|&i| self.slots[i].as_ref().map(|p| p.alive && p.team == enemy && p.ps.pos.dist_flat(self.hq_pos) < HQ_RADIUS).unwrap_or(false))
                         .collect();
                     for i in ids {
-                        self.give_xp(i, xp::OBJECTIVE, xp_reason::OBJECTIVE);
                         self.slots[i].as_mut().unwrap().score += 5;
                     }
                     self.hq_state = hq_state::NONE;
@@ -2688,11 +2650,6 @@ impl Server {
         }
         if self.zombies_to_spawn == 0 && self.zombies_left() == 0 {
             self.team_scores[0] = self.wave;
-            for i in 0..self.slots.len() {
-                if self.slots[i].as_ref().map(|s| !s.zombie).unwrap_or(false) {
-                    self.give_xp(i, xp::WAVE, xp_reason::WAVE);
-                }
-            }
             if self.human_count() == 1 && self.wave >= SOLO_WAVES {
                 self.end_match();
                 return;
@@ -2838,7 +2795,7 @@ mod tests {
             let mut c = W::new(c2s::CMDS);
             c.u32(u32::MAX);
             c.u32(u32::MAX);
-            for _ in 0..8 {
+            for _ in 0..7 {
                 c.u8(255);
             }
             c.u8(1);

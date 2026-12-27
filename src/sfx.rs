@@ -345,24 +345,6 @@ pub fn claw() -> Vec<f32> {
     )
 }
 
-/// Subida de rango.
-pub fn rank_up() -> Vec<f32> {
-    normalize(
-        gen(1.0, |t| {
-            let note = |t0: f32, f: f32| {
-                let u = t - t0;
-                if u < 0.0 {
-                    0.0
-                } else {
-                    ((TAU * f * u).sin() + 0.4 * (TAU * f * 2.0 * u).sin()) * (-u / 0.35).exp() * (u / 0.01).min(1.0)
-                }
-            };
-            note(0.0, 523.0) + note(0.12, 659.0) + note(0.24, 784.0) + note(0.36, 1047.0) * 0.8
-        }),
-        0.6,
-    )
-}
-
 /// WAV estéreo a partir de un sonido mono, colocado a la izquierda (-1) o a
 /// la derecha (1). El oído lejano lo recibe algo después y más apagado, como
 /// en la realidad: así se distingue de dónde viene un disparo.

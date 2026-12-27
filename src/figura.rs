@@ -111,12 +111,11 @@ const LEG: usize = 4;
 const BOOT: usize = 5;
 const ARM: usize = 6;
 /// Cabeza gritando
-const SHOUT: usize = 8;
-// La 7 y la 9 eran manos; ahora los soldados llevan las de primera persona (`armas.rs`)
+const SHOUT: usize = 7;
 /// Gorro de piel (URSS) o parches del brazo (EE. UU.)
-const EXTRA: usize = 10;
+const EXTRA: usize = 8;
 /// Gorra pilotka (URSS)
-const PILOTKA: usize = 11;
+const PILOTKA: usize = 9;
 
 /// Cabeza del soldado `variant`: las caras segunda y tercera van al final del
 /// archivo, tranquila y gritando. No va a la par del gorro (`variant % 3`).
@@ -132,8 +131,8 @@ fn head(nat: u8, variant: u8, shout: bool) -> usize {
 /// Torso con abrigo largo, en los ejércitos que lo llevan.
 fn coat(nat: u8) -> Option<usize> {
     match nat {
-        na::RU => Some(12),
-        na::DE | na::ZOMBIE => Some(10),
+        na::RU => Some(10),
+        na::DE | na::ZOMBIE => Some(8),
         _ => None,
     }
 }
@@ -148,7 +147,7 @@ fn put(g: &mut Geo, nat: u8, piece: usize, left: bool, f: impl Fn(V3, V3) -> (V3
     let Some(p) = lods()[g.lod][if zombie { na::DE } else { nat.min(3) } as usize].get(piece) else { return };
     let base = g.v.len() as u32;
     // Donde cambia el número hay contorno de tinta; la manga nace del hombro sin él
-    const ID: [f32; 13] = [0.15, 0.45, 0.70, 0.95, 0.60, 0.85, 0.38, 0.68, 0.70, 0.68, 0.95, 0.95, 0.15];
+    const ID: [f32; 11] = [0.15, 0.45, 0.70, 0.95, 0.60, 0.85, 0.38, 0.70, 0.95, 0.95, 0.15];
     let id = if coat(nat) == Some(piece) { ID[TORSO] } else { *ID.get(piece).unwrap_or(&ID[HEAD]) } + if left { 0.13 } else { 0.0 };
     for &(q, n, uv) in &p.v {
         let (p, n) = f(q, n);
@@ -497,12 +496,6 @@ pub struct Held {
     pub tip: V3,
     /// Ventana por donde salen los casquillos
     pub port: V3,
-    pub right: V3,
-    pub right_axis: V3,
-    pub left: V3,
-    pub left_axis: V3,
-    /// La izquierda sostiene desde abajo (si no, empuña `left_axis`)
-    pub cradle: bool,
     /// Las manos del jugador en primera persona: derecha e izquierda
     pub hands: [Grip; 2],
 }
@@ -513,7 +506,7 @@ pub(crate) fn bare_hands(base: V3, ax: [V3; 3]) -> Held {
     let [r, u, f] = ax;
     let (a, b) = (base - u * 0.075 - f * 0.045, base - r * 0.012 - u * 0.085 - f * 0.040);
     let hands = [Grip { shape: Shape::Fist, at: a, ax: [r, u, f] }, Grip { shape: Shape::Fist, at: b, ax: [-r, u, f] }];
-    Held { tip: base, port: base, right: a, right_axis: u, left: b, left_axis: u, cradle: false, hands }
+    Held { tip: base, port: base, hands }
 }
 
 #[derive(Default)]

@@ -25,7 +25,7 @@ use deia::shader;
 use deia::tunel::{State as TunnelState, Tunnel};
 use teclas::{Action, Keys, ACTIONS};
 use deia::model::OwnMap;
-use deia::sim::{gun, slot_of, zkind, TRAINING_GUNS, level_of, mounted_gun, MOUNT_RANGE, NO_TURRET, nation, nation_name, perk, perk_info, team_name, GunKind, Loadout, GUNS, MAX_HEALTH, RANKS, stance, STAND_EYE};
+use deia::sim::{gun, slot_of, zkind, TRAINING_GUNS, mounted_gun, MOUNT_RANGE, NO_TURRET, nation, nation_name, perk, perk_info, team_name, GunKind, Loadout, GUNS, MAX_HEALTH, stance, STAND_EYE};
 use deia::world::{Aabb, World};
 use macroquad::audio::{load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
 use macroquad::miniquad::{BlendState, BlendValue, Equation};
@@ -173,7 +173,6 @@ struct Sounds {
     weak: Vec<Option<Sound>>,
     claw: Option<Sound>,
     heartbeat: Option<Sound>,
-    rank_up: Option<Sound>,
     walk: Vec<Option<Sound>>,
     run: Vec<Option<Sound>>,
     walk_at: Vec<Spatial>,
@@ -233,7 +232,6 @@ impl Sounds {
             weak: oggs(&grabado::DEBIL).await,
             claw: snd(sfx::claw()).await,
             heartbeat: snd(sfx::heartbeat()).await,
-            rank_up: snd(sfx::rank_up()).await,
             walk: oggs(&grabado::ANDA).await,
             run: oggs(&grabado::CORRE).await,
             walk_at: spatials(&grabado::ANDA[..3]).await,
@@ -1265,8 +1263,8 @@ struct App {
     loadout_menu: bool,
     /// Ya se ha mostrado el menú de equipamiento al entrar
     loadout_shown: bool,
-    /// «+25 Baja» y similares: (texto, tiempo)
-    xp_pops: Vec<(String, f32)>,
+    /// Avisos breves de lo que se recoge: (texto, tiempo)
+    pops: Vec<(String, f32)>,
     heart_t: f32,
     /// Balanceo de la mira telescópica ya aplicado (yaw, pitch)
     sway: (f32, f32),
@@ -1375,7 +1373,7 @@ impl App {
             killer_id: None,
             loadout_menu: false,
             loadout_shown: false,
-            xp_pops: Vec::new(),
+            pops: Vec::new(),
             heart_t: 0.0,
             sway: (0.0, 0.0),
             breath: 4.0,
@@ -1407,7 +1405,7 @@ impl App {
     }
 
     fn change_map(&mut self, map: u32) {
-        self.put_world(World::base(map));
+        self.put_world(World::load_map(map));
     }
 
     /// Abre el mapa que ha mandado el anfitrión (o el que ya se tenía).
@@ -1470,7 +1468,7 @@ impl App {
         self.killer_id = None;
         self.loadout_menu = false;
         self.loadout_shown = false;
-        self.xp_pops.clear();
+        self.pops.clear();
     }
 
     fn connect_to(&mut self, addr: std::net::SocketAddr) {
@@ -2355,7 +2353,6 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         self.sway = want;
         if let Some(c) = self.client.as_mut() {
             c.loadout = Loadout { class: 1, perk: self.settings.perk, guns: self.settings.guns };
-            c.level = 1;
         }
         // Los menús paran la partida de quien juega solo; al elegir armas para entrar, todavía no
         let chosen = self.client.as_ref().is_some_and(|c| c.ready);
@@ -2450,7 +2447,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         if self.casings.len() >= 80 {
             self.casings.remove(0);
         }
-        let floor = self.world.raycast(pos, -V3::UP, 12.0).map_or(0.0, |h| pos.y - h.t);
+        let floor = self.world.raycast(pos, -V3::UP, 12.0).map_or(0.0, |t| pos.y - t);
         let mut n = |a: f32, b: f32| self.rng.range(a, b);
         let vel = right * n(1.3, 2.1) + up * n(1.2, 2.0) - fwd * n(0.1, 0.6);
         let (axis, spin) = ((V3::UP + right * n(-0.6, 0.6) + fwd * n(-0.6, 0.6)).norm(), n(14.0, 30.0));
@@ -2693,33 +2690,6 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                     }
                 }
                 Ev::Whistle => self.sounds.play(&self.sounds.whistle, 0.35),
-                // Sin rangos: la experiencia no se usa
-                Ev::Xp { who, amount, reason } if *who == me && false => {
-                    let before = level_of(self.settings.xp);
-                    self.settings.xp = self.settings.xp.saturating_add(*amount as u32);
-                    let label = match *reason {
-                        xp_reason::KILL => "Baja",
-                        xp_reason::HEADSHOT => "Disparo a la cabeza",
-                        xp_reason::OBJECTIVE => "Objetivo",
-                        xp_reason::WIN => "Victoria",
-                        xp_reason::WAVE => "Oleada superada",
-                        _ => "Partida jugada",
-                    };
-                    self.xp_pops.push((format!("+{amount} {label}"), 2.2));
-                    if self.xp_pops.len() > 4 {
-                        self.xp_pops.remove(0);
-                    }
-                    let after = level_of(self.settings.xp);
-                    if after > before {
-                        self.sounds.play(&self.sounds.rank_up, 0.7);
-                        self.announces.push((format!("¡Ascenso! Ahora eres {}", RANKS[after as usize - 1]), tone::ALERT, 5.0));
-                        for line in unlocks_at(after) {
-                            self.announces.push((line, 99, 6.0));
-                        }
-                    }
-                    self.settings.save();
-                }
-                Ev::Xp { .. } => {}
                 Ev::Melee { who, pos, hit } => {
                     self.bash.insert(*who, 0.0);
                     if *hit {
@@ -2741,7 +2711,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                         } else {
                             format!("Munición de {}", gun(*g).name)
                         };
-                        self.xp_pops.push((t, 2.0));
+                        self.pops.push((t, 2.0));
                     } else {
                         self.sounds.part(Pieza::Municion, 0.25 * near(*pos, 12.0));
                     }
@@ -2893,10 +2863,10 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         for (g, t) in self.reloading.values_mut() {
             *t += dt / deia::sim::reload_secs(gun(*g), 4, false);
         }
-        for p in self.xp_pops.iter_mut() {
+        for p in self.pops.iter_mut() {
             p.1 -= dt;
         }
-        self.xp_pops.retain(|p| p.1 > 0.0);
+        self.pops.retain(|p| p.1 > 0.0);
         // Latido con poca salud
         if let Some(s) = snap {
             if s.my_alive && s.health < 35.0 {
@@ -2948,7 +2918,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                     let head = m.pos + V3::UP * STAND_EYE;
                     let back = -V3::from_yaw(m.yaw);
                     let dir = (back + V3::UP * 0.25).norm();
-                    let dist = self.world.raycast(head, dir, 3.2).map(|h| (h.t - 0.3).max(0.3)).unwrap_or(3.2);
+                    let dist = self.world.raycast(head, dir, 3.2).map(|t| (t - 0.3).max(0.3)).unwrap_or(3.2);
                     let eye = head + dir * dist;
                     return Cam { eye, fwd: (head + V3::from_yaw(m.yaw) * 4.0 - eye).norm(), up: V3::UP, fov: self.settings.fov };
                 }
@@ -2973,7 +2943,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 // Órbita lenta alrededor del cuerpo, apartándose de las paredes
                 let a = yaw + std::f32::consts::PI + (dt - 1.3) * 0.25;
                 let dir = (V3::from_yaw(a) * 1.0 + V3::UP * lerp(0.4, 0.9, u)).norm();
-                let dist = self.world.raycast(body, dir, lerp(1.5, 5.5, u)).map(|h| (h.t - 0.4).max(0.6)).unwrap_or(lerp(1.5, 5.5, u));
+                let dist = self.world.raycast(body, dir, lerp(1.5, 5.5, u)).map(|t| (t - 0.4).max(0.6)).unwrap_or(lerp(1.5, 5.5, u));
                 let eye = body + dir * dist;
                 let look = match killer {
                     Some(kp) if dt > 2.8 => body.lerp(kp, ((dt - 2.8) / 1.5).min(1.0) * 0.6),
@@ -3142,7 +3112,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 let (yaw, pitch) = user.map(|p| (p.yaw, p.pitch)).unwrap_or((t.yaw, -0.05));
                 let nat = if t.side == 1 { nation::DE } else { s.allied_nation };
                 dg.lod = self.r.lod(cam, t.pos);
-                let legs = self.world.raycast(t.pos, -V3::UP, 2.0).map_or(0.14, |h| h.t);
+                let legs = self.world.raycast(t.pos, -V3::UP, 2.0).unwrap_or(0.14);
                 figura::turret(&mut dg, t.pos, yaw, pitch, mounted_gun(nat), legs, self.belts.get(&(k as u8)).map_or(0.0, |b| b.0));
             }
             // Humo: bolas grises que crecen y se deshacen
@@ -3578,7 +3548,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         self.draw_impacts(cam);
 
         // Experiencia ganada
-        for (k, (t, ttl)) in self.xp_pops.iter().enumerate() {
+        for (k, (t, ttl)) in self.pops.iter().enumerate() {
             let a = (ttl / 0.5).min(1.0);
             txt_c(t, cx + 160.0, cy - 40.0 - k as f32 * 24.0 - (2.2 - ttl) * 10.0, 22.0, with_alpha(GOLD, a));
         }
@@ -3637,7 +3607,6 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 tone::ALLIES => team_color(0),
                 tone::AXIS => team_color(1),
                 tone::ALERT => GOLD,
-                99 => CREAM,
                 _ => DIM,
             };
             txt_c(text, cx, sh * 0.2 + k as f32 * 28.0, 22.0, with_alpha(col, a));
@@ -4247,7 +4216,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             }
         }
         if step == 3 {
-            let (name, desc, _) = perk_info(self.settings.perk);
+            let (name, desc) = perk_info(self.settings.perk);
             let d = stepper(px, foot + 2.0, pw, "Ventaja", name) + is_key_pressed(KeyCode::E) as i32 - is_key_pressed(KeyCode::Q) as i32;
             self.settings.perk = (self.settings.perk as i32 + d).rem_euclid(perk::COUNT as i32) as u8;
             txt(desc, px, foot + 50.0, fit(FontKind::Ui, desc, 14.0, pw), DIM);
@@ -4470,23 +4439,6 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
     }
 }
 
-/// Lo que se desbloquea al llegar a un nivel.
-fn unlocks_at(level: u8) -> Vec<String> {
-    let mut v: Vec<String> = Vec::new();
-    let guns: Vec<&str> = GUNS.iter().filter(|g| g.unlock == level && g.kind != GunKind::Melee).map(|g| g.name).collect();
-    if !guns.is_empty() {
-        v.push(format!("Desbloqueado: {}", guns.join(", ")));
-    }
-    for p in 0..perk::COUNT {
-        let (name, _, lvl) = perk_info(p);
-        if lvl == level && p != perk::NONE && lvl > 1 {
-            v.push(format!("Nueva ventaja: {name}"));
-        }
-    }
-    v
-}
-
-
 /// Mira telescópica: todo negro salvo el círculo, con retícula.
 fn scope_overlay(sw: f32, sh: f32) {
     let (cx, cy) = (sw / 2.0, sh / 2.0);
@@ -4530,24 +4482,6 @@ fn diamond(x: f32, y: f32, r: f32, col: Color) {
     let (a, b, c, d) = (vec2(x, y - k), vec2(x + k, y), vec2(x, y + k), vec2(x - k, y));
     draw_triangle(a, b, c, ink);
     draw_triangle(a, c, d, ink);
-}
-
-/// Cruz y barra de salud (ya no se usa: el daño se muestra en pantalla).
-#[allow(dead_code)]
-fn hud_health(h: f32, sh: f32) {
-    let h = h.clamp(0.0, 1.0);
-    let (x, y) = (22.0, sh - 30.0);
-    let col = if h < 0.3 { Color::new(1.0, 0.42, 0.35, 1.0) } else { WHITE };
-    let shadow = Color::new(0.0, 0.0, 0.0, 0.45);
-    for (dx, dy, c) in [(1.5, 1.5, shadow), (0.0, 0.0, col)] {
-        draw_rectangle(x + dx + 6.0, y + dy - 9.0, 6.0, 18.0, c);
-        draw_rectangle(x + dx, y + dy - 3.0, 18.0, 6.0, c);
-    }
-    let (bx, w) = (x + 30.0, 140.0);
-    round_rect(Rect::new(bx, y - 4.5, w, 9.0), 4.5, Color::new(0.0, 0.0, 0.0, 0.45));
-    if h > 0.0 {
-        round_rect(Rect::new(bx, y - 4.5, (w * h).max(9.0), 9.0), 4.5, col);
-    }
 }
 
 /// Tarima del soldado que se equipa: por encima de los tejados, con un papel detrás,

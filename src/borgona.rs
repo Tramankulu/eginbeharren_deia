@@ -12,8 +12,6 @@ use std::f32::consts::FRAC_PI_2;
 const VINE_H: f32 = 1.4;
 /// Plaza y calles empedradas
 pub const SQUARE: [f32; 4] = [-31.0, 31.0, -33.0, 33.0];
-/// Donde empiezan las viñas, a cada lado
-pub const VINES_X: f32 = 36.5;
 
 impl World {
     fn cask(&mut self, c: V3, r: f32, along_x: bool) {

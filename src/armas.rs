@@ -917,16 +917,11 @@ pub fn gun_held(g: &mut Geo, idx: u8, base: V3, ax: [V3; 3], mo: &Motion, near: 
     let (mz, my) = a.muzzle.unwrap_or((0.5, -0.03));
     let (left, right) = (reach(&mo.left, -1.0), reach(&mo.right, 1.0));
     if def.kind == K::Mounted {
-        return Held { tip: at(0.0, my, mz + 0.005), port: at(0.045, port.1, port.0), right: right.at, right_axis: u, left: left.at, left_axis: u, cradle: false, hands: [right, left] };
+        return Held { tip: at(0.0, my, mz + 0.005), port: at(0.045, port.1, port.0), hands: [right, left] };
     }
     Held {
         tip: at(0.0, my, mz + 0.005),
         port: at(0.02, port.1, port.0),
-        right: grip.at,
-        right_axis: grip.ax[1],
-        left: if a.fore.is_none() { grip.at - r * 0.012 - u * 0.01 } else if a.vertical { rest.at } else { rest.at - u * 0.026 },
-        left_axis: if a.fore.is_none() { (u * 0.8 + f * 0.6).norm() } else if a.vertical { rest.ax[1] } else { f },
-        cradle: a.fore.is_some() && !a.vertical,
         hands: [right, left],
     }
 }

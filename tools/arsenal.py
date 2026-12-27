@@ -1,9 +1,7 @@
 """Cada arma, pieza a pieza (cm). Ver `volumen.py`."""
-from volumen import Arma, MAT
+from volumen import Arma
 
 NOGAL, ARCE, ROBLE, OSCURO = "nogal", "arce", "roble", "nogal_osc"
-# Medio ancho de una culata de fusil: cantonera, cuello y caja
-C_CLASICA = [2.0, 2.05, 2.0, 1.85, 1.75, 1.7, 1.8, 2.15, 2.35, 2.35]
 
 
 def culata(s, mat, filas, hw):

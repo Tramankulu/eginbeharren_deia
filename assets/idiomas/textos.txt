@@ -15,7 +15,6 @@ Salir | Irten | Quit | Quitter | Beenden | Выход | Sortir | Saír | Eixir |
 Jugador: {} | Jokalaria: {} | Player: {} | Joueur : {} | Spieler: {} | Игрок: {} | Jugador: {} | Xogador: {} | | C'hoarier: {}
 Tu nombre | Zure izena | Your name | Votre nom | Dein Name | Ваше имя | El teu nom | O teu nome | | Da anv
 Partidas en tu red local | Zure sare lokaleko partidak | Games on your local network | Parties sur votre réseau local | Spiele in deinem lokalen Netzwerk | Игры в локальной сети | Partides a la teva xarxa local | Partidas na túa rede local | Partides a la teua xarxa local | C'hoariadennoù war da rouedad lec'hel
-Conectar | Konektatu | Connect | Se connecter | Verbinden | Подключиться | Connectar | Conectar | | Kennaskañ
 Volver | Itzuli | Back | Retour | Zurück | Назад | Tornar | Volver | | Distreiñ
 Nombre de la partida | Partidaren izena | Game name | Nom de la partie | Spielname | Название игры | Nom de la partida | Nome da partida | | Anv ar c'hoariadenn
 Jugadores máximos | Gehienezko jokalariak | Max players | Joueurs max. | Max. Spieler | Макс. игроков | Jugadors màxims | Xogadores máximos | | C'hoarierien d'ar muiañ
@@ -37,8 +36,6 @@ Campo de visión | Ikus-eremua | Field of view | Champ de vision | Sichtfeld | �
 Volumen de efectos | Efektuen bolumena | Effects volume | Volume des effets | Effektlautstärke | Громкость эффектов | Volum dels efectes | Volume dos efectos | | Ampled an efedoù
 Música y ambiente | Musika eta giroa | Music and ambience | Musique et ambiance | Musik und Atmosphäre | Музыка и окружение | Música i ambient | Música e ambiente | | Sonerezh hag endro
 Invertir eje vertical | Ardatz bertikala alderantzikatu | Invert vertical axis | Inverser l'axe vertical | Vertikale Achse umkehren | Инвертировать ось Y | Invertir l'eix vertical | Inverter o eixo vertical | | Eilpennañ an ahel a-blom
-Sí | Bai | Yes | Oui | Ja | Да | Sí | Si | | Ya
-No | Ez | No | Non | Nein | Нет | No | Non | | Ket
 Contorno de tinta | Tintazko ingerada | Ink outline | Contour à l'encre | Tuschekontur | Контур тушью | Contorn de tinta | Contorno de tinta | | Trolinenn liv
 Guardar y volver | Gorde eta itzuli | Save and go back | Enregistrer et revenir | Speichern und zurück | Сохранить и вернуться | Desar i tornar | Gardar e volver | Guardar i tornar | Enrollañ ha distreiñ
 Idioma | Hizkuntza | Language | Langue | Sprache | Язык | Idioma | Idioma | | Yezh
@@ -53,7 +50,6 @@ Cancelar | Utzi | Cancel | Annuler | Abbrechen | Отмена | Cancel·lar | Ca
 
 # ---------------------------------------------------------------- Naciones, equipos y modos
 Aliados | Aliatuak | Allies | Alliés | Alliierte | Союзники | Aliats | Aliados | | Kevredidi
-Mapa | Mapa | Map | Carte | Karte | Карта | Mapa | Mapa | | Kartenn
 La granja | Baserria | The farm | La ferme | Der Bauernhof | Ферма | La granja | A granxa | La granja | Ar feurm
 El mismo mapa | Mapa bera | Same map | La même carte | Dieselbe Karte | Та же карта | El mateix mapa | O mesmo mapa | El mateix mapa | Ar memes kartenn
 Añadir un mapa tuyo (.glb de Blender) | Gehitu zure mapa bat (Blender-eko .glb) | Add your own map (.glb from Blender) | Ajouter votre carte (.glb de Blender) | Eigene Karte hinzufügen (.glb aus Blender) | Добавить свою карту (.glb из Blender) | Afegeix un mapa teu (.glb de Blender) | Engadir un mapa teu (.glb de Blender) | Afig un mapa teu (.glb de Blender) | Ouzhpennañ ho kartenn (.glb eus Blender)
@@ -77,10 +73,6 @@ Por equipos | Taldeka | Team deathmatch | Par équipes | Team-Deathmatch | Ко�
 Buscar y destruir | Bilatu eta suntsitu | Search and destroy | Recherche et destruction | Suchen und Zerstören | Найти и уничтожить | Cerca i destrueix | Buscar e destruír | Busca i destruïx | Klask ha distrujañ
 Captura la bandera | Bandera harrapatu | Capture the flag | Capture du drapeau | Flaggeneroberung | Захват флага | Captura la bandera | Captura a bandeira | | Pakañ ar banniel
 Cuartel General | Egoitza Nagusia | Headquarters | Quartier général | Hauptquartier | Штаб | Quarter General | Cuartel Xeral | | Penngarter
-Fusilero | Fusilaria | Rifleman | Fusilier | Schütze | Стрелок | Fuseller | Fusileiro | | Fuzuilher
-Asalto | Erasoa | Assault | Assaut | Sturm | Штурмовик | Assalt | Asalto | | Argadenn
-Apoyo | Laguntza | Support | Soutien | Unterstützung | Поддержка | Suport | Apoio | | Skoazell
-Francotirador | Frankotiratzailea | Sniper | Tireur d'élite | Scharfschütze | Снайпер | Franctirador | Francotirador | | Tenner a-bell
 Granadero | Granadaria | Grenadier | Grenadier | Grenadier | Гренадер | Granader | Granadeiro | | Grenader
 Una granada más | Granada bat gehiago | One more grenade | Une grenade de plus | Eine Granate mehr | На одну гранату больше | Una granada més | Unha granada máis | | Ur grenadenn ouzhpenn
 Pulmones de acero | Altzairuzko birikak | Iron lungs | Poumons d'acier | Eiserne Lunge | Стальные лёгкие | Pulmons d'acer | Pulmóns de aceiro | | Skevent dir
@@ -211,7 +203,6 @@ Cerrar | Itxi | Close | Fermer | Schließen | Закрыть | Tancar | Pechar |
 MENÚ | MENUA | MENU | MENU | MENÜ | МЕНЮ | MENÚ | MENÚ | | LAÑSER
 Volver a la partida | Partidara itzuli | Back to the game | Retour à la partie | Zurück zum Spiel | Вернуться в игру | Tornar a la partida | Volver á partida | | Distreiñ d'ar c'hoariadenn
 Equipo | Taldea | Team | Équipe | Team | Команда | Equip | Equipo | | Skipailh
-Sensibilidad | Sentikortasuna | Sensitivity | Sensibilité | Empfindlichkeit | Чувствительность | Sensibilitat | Sensibilidade | | Kizidigezh
 Cerrar la partida | Partida itxi | Close the game | Fermer la partie | Spiel beenden | Закрыть игру | Tancar la partida | Pechar a partida | | Serriñ ar c'hoariadenn
 Desconectar | Deskonektatu | Disconnect | Se déconnecter | Trennen | Отключиться | Desconnectar | Desconectar | | Digennaskañ
 

@@ -107,9 +107,8 @@ pub struct NetClient {
     pub team_req: u8,
     /// Ejército elegido (255 = el que toque en la partida)
     pub army: u8,
-    /// Equipamiento elegido y nivel (se mandan en cada paquete)
+    /// Equipamiento elegido (se manda en cada paquete)
     pub loadout: Loadout,
-    pub level: u8,
     /// Ya se han elegido las armas: el servidor puede hacerle aparecer
     pub ready: bool,
     chat_id: u16,
@@ -173,7 +172,6 @@ impl NetClient {
             team_req: 0,
             army: 255,
             loadout: Loadout::default(),
-            level: 1,
             // El juego lo pone a false hasta que se eligen las armas
             ready: true,
             chat_id: 0,
@@ -575,7 +573,6 @@ impl NetClient {
         for g in self.loadout.guns {
             w.u8(g);
         }
-        w.u8(self.level);
         w.bool(self.ready);
         match self.chat_pending.as_mut() {
             Some((team_only, text, left)) => {
@@ -732,7 +729,7 @@ mod tests {
     /// se le dan paquetes de verdad con bytes cambiados o cortados.
     #[test]
     fn aguanta_partidas_malintencionadas() {
-        let world = World::load();
+        let world = World::load_map(0);
         let mut rng = Rng::new(5);
         for mode in Mode::ALL {
             let cfg = ServerConfig { port: 0, bots: 8, min_players: 1, modes: vec![mode], ..Default::default() };

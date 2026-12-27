@@ -24,7 +24,6 @@ pub mod m {
     pub const WOOD: f32 = 6.0;
     pub const LEAVES: f32 = 7.0;
     pub const CLOTH: f32 = 8.0;
-    pub const SKIN: f32 = 9.0;
     pub const DIRT: f32 = 10.0;
     pub const METAL: f32 = 11.0;
     pub const HAY: f32 = 12.0;
@@ -490,11 +489,6 @@ impl Geo {
         self.obox(b.center(), IDENT, [s.x, s.y, s.z], col);
     }
 
-    pub fn cube(&mut self, c: V3, size: f32, col: Col) {
-        let h = size * 0.5;
-        self.obox(c, IDENT, [h, h, h], col);
-    }
-
     /// Esfera (o elipsoide) de normales suaves.
     pub fn sphere(&mut self, c: V3, r: V3, col: Col) {
         self.sphere_ex(c, r, col, 1, None);
@@ -561,23 +555,6 @@ impl Geo {
         }
     }
 
-    /// Pirámide de base rectangular (en el plano horizontal) y vértice `top`.
-    pub fn pyramid(&mut self, base: &Aabb, top: V3, col: Col) {
-        let y = base.min.y;
-        let c = [
-            v3(base.min.x, y, base.min.z),
-            v3(base.max.x, y, base.min.z),
-            v3(base.max.x, y, base.max.z),
-            v3(base.min.x, y, base.max.z),
-        ];
-        let mid = (c[0] + c[2]) * 0.5;
-        for k in 0..4 {
-            let (a, b) = (c[k], c[(k + 1) % 4]);
-            let out = ((a + b) * 0.5 - mid).norm();
-            self.tri(a, b, top, out + V3::UP * 0.3, col);
-        }
-    }
-
     /// Cuadrado orientado a la cámara. En la normal guarda las coordenadas
     /// locales (-1..1) y un parámetro libre para el sombreador.
     pub fn billboard(&mut self, c: V3, right: V3, up: V3, size: f32, col: Col, param: f32) {
@@ -600,12 +577,6 @@ impl Geo {
         }
         self.i.extend_from_slice(&[b, b + 1, b + 2, b, b + 2, b + 3]);
         self.mat = old;
-    }
-
-    pub fn append(&mut self, o: &Geo) {
-        let b = self.v.len() as u32;
-        self.v.extend_from_slice(&o.v);
-        self.i.extend(o.i.iter().map(|i| i + b));
     }
 }
 

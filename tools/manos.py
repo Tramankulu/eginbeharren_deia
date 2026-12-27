@@ -103,7 +103,6 @@ class Mano:
 
     Cada dedo es una pieza que nace fundida de la palma y luego va suelta: donde uno
     tapa a otro el borde sale limpio, sin puntos compartidos."""
-    PALMA, PULGAR = 0, 5
 
     def __init__(s, p):
         v = lambda q: np.array(q, float)

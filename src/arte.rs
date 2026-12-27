@@ -123,9 +123,6 @@ pub struct Art {
     fit: Fit,
     posed: Vec<Posed>,
     ink: bool,
-    /// Tamaño (ya ajustado) del modelo en reposo
-    #[allow(dead_code)]
-    pub size: V3,
 }
 
 fn load_texture(bytes: &[u8], opaque: bool) -> Option<Texture2D> {
@@ -237,8 +234,7 @@ impl Art {
             }
             parts.push(Part { blend, color, uv, group, groups, chunks });
         }
-        let size = v3((hi[0] - lo[0]) * scale, (hi[1] - lo[1]) * scale, (hi[2] - lo[2]) * scale);
-        Ok(Art { model, parts, fit, posed, ink, size })
+        Ok(Art { model, parts, fit, posed, ink })
     }
 
     /// Coloca el modelo con las matrices globales dadas y rellena las mallas.
@@ -573,7 +569,7 @@ pub struct ArtSet {
     /// [Aliados, Eje] x [fusil, subfusil]
     soldiers: [[Option<usize>; 2]; 2],
     soldier_pool: Vec<SoldierArt>,
-    /// Índice de `gun_index` (0..4)
+    /// Las cuatro de `ArtSet::load`: aliado y Eje, fusil y subfusil
     views: [Option<ViewArt>; 4],
     pub statics: Vec<StaticArt>,
     /// Roles de objetos sustituidos (para no dibujar los de código)
@@ -635,7 +631,7 @@ impl ArtSet {
                 set.soldiers[side][1] = set.soldiers[side][0];
             }
         }
-        // Armas en primera persona (mismo orden que gun_index)
+        // Armas en primera persona
         for (k, role) in ["vista_aliado_fusil", "vista_aliado_subfusil", "vista_eje_fusil", "vista_eje_subfusil"].iter().enumerate() {
             if let Some(e) = find(role) {
                 match ViewArt::new(e) {
@@ -762,11 +758,6 @@ impl ArtSet {
             let bb = bounds_of(&all.into_iter().map(|m| Mesh { vertices: m.vertices.clone(), indices: Vec::new(), texture: None }).collect::<Vec<_>>());
             self.statics.push(StaticArt { bounds: bb, opaque: o, ink: i, blend: b });
         }
-    }
-
-    #[allow(dead_code)]
-    pub fn has_soldier(&self, side: u8, smg: bool) -> bool {
-        self.soldiers[(side as usize).min(1)][smg as usize].is_some()
     }
 
     pub fn draw_soldier(&mut self, side: u8, smg: bool, p: &SoldierPose) -> bool {

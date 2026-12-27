@@ -52,7 +52,7 @@ fn traducciones() {
     assert_eq!(lang::tr("Kar98k"), "Kar98k");
     lang::set("val");
     assert_eq!(lang::tr("Salir"), "Eixir");
-    assert_eq!(lang::tr("Conectar"), "Connectar"); // casilla vacía: catalán
+    assert_eq!(lang::tr("Entrar en la partida"), "Entra a la partida"); // casilla vacía: catalán
     lang::set("ru");
     assert_eq!(lang::tr("Siguiente ronda en 5"), "Следующий раунд через 5");
     lang::set("es");

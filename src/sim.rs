@@ -126,8 +126,6 @@ pub struct GunDef {
     /// Multiplicador de daño más allá de 35 m.
     pub falloff: f32,
     pub ads_fov: f32,
-    /// Nivel necesario para usarla
-    pub unlock: u8,
 }
 
 impl GunDef {
@@ -139,7 +137,7 @@ impl GunDef {
 macro_rules! gun {
     ($name:expr, $kind:ident, $nat:expr, mag $mag:expr, res $res:expr, int $int:expr, auto $auto:expr, dmg $dmg:expr, head $head:expr,
      hip $hip:expr, ads $ads:expr, mov $mov:expr, bloom $bloom:expr, kick $kick:expr, side $side:expr, rel $rel:expr, rele $rele:expr,
-     fall $fall:expr, fov $fov:expr, lvl $lvl:expr) => {
+     fall $fall:expr, fov $fov:expr) => {
         GunDef {
             name: $name,
             kind: GunKind::$kind,
@@ -160,7 +158,6 @@ macro_rules! gun {
             reload_empty: $rele,
             falloff: $fall,
             ads_fov: $fov,
-            unlock: $lvl,
         }
     };
 }
@@ -169,49 +166,49 @@ use nation::{DE, RU, UK, US};
 
 /// Arsenal completo. Los cuatro primeros conservan su número de siempre.
 pub const GUNS: [GunDef; 43] = [
-    gun!("M1 Garand", Rifle, US, mag 8, res 48, int 0.2, auto false, dmg 80.0, head 2.0, hip 0.045, ads 0.0015, mov 0.03, bloom 0.0, kick 0.045, side 0.012, rel 2.3, rele 2.0, fall 1.0, fov 45.0, lvl 1),
-    gun!("Thompson", Smg, US, mag 30, res 120, int 0.086, auto true, dmg 35.0, head 2.2, hip 0.04, ads 0.012, mov 0.025, bloom 0.004, kick 0.012, side 0.010, rel 2.6, rele 3.0, fall 0.7, fov 55.0, lvl 1),
-    gun!("Kar98k", Rifle, DE, mag 5, res 30, int 1.15, auto false, dmg 125.0, head 2.0, hip 0.06, ads 0.0008, mov 0.035, bloom 0.0, kick 0.07, side 0.014, rel 2.4, rele 2.8, fall 1.0, fov 40.0, lvl 1),
-    gun!("MP40", Smg, DE, mag 32, res 128, int 0.105, auto true, dmg 34.0, head 2.2, hip 0.037, ads 0.011, mov 0.024, bloom 0.0035, kick 0.011, side 0.008, rel 2.5, rele 2.9, fall 0.7, fov 55.0, lvl 1),
-    gun!("Lee-Enfield", Rifle, UK, mag 10, res 50, int 0.95, auto false, dmg 120.0, head 2.0, hip 0.058, ads 0.0009, mov 0.034, bloom 0.0, kick 0.066, side 0.014, rel 2.6, rele 3.2, fall 1.0, fov 40.0, lvl 1),
-    gun!("Sten", Smg, UK, mag 32, res 128, int 0.11, auto true, dmg 34.0, head 2.2, hip 0.042, ads 0.013, mov 0.026, bloom 0.004, kick 0.012, side 0.010, rel 2.4, rele 2.8, fall 0.7, fov 55.0, lvl 1),
-    gun!("Mosin-Nagant", Rifle, RU, mag 5, res 30, int 1.25, auto false, dmg 130.0, head 2.0, hip 0.062, ads 0.0008, mov 0.036, bloom 0.0, kick 0.075, side 0.016, rel 2.5, rele 3.0, fall 1.0, fov 40.0, lvl 1),
-    gun!("PPSh-41", Smg, RU, mag 71, res 142, int 0.067, auto true, dmg 30.0, head 2.1, hip 0.046, ads 0.016, mov 0.028, bloom 0.005, kick 0.010, side 0.012, rel 3.2, rele 3.6, fall 0.65, fov 55.0, lvl 1),
-    gun!("BAR", Support, US, mag 20, res 100, int 0.13, auto true, dmg 46.0, head 2.0, hip 0.055, ads 0.009, mov 0.04, bloom 0.006, kick 0.026, side 0.012, rel 2.8, rele 3.2, fall 0.85, fov 50.0, lvl 3),
-    gun!("Bren", Support, UK, mag 30, res 90, int 0.12, auto true, dmg 46.0, head 2.0, hip 0.055, ads 0.008, mov 0.04, bloom 0.006, kick 0.022, side 0.010, rel 3.0, rele 3.4, fall 0.85, fov 50.0, lvl 3),
-    gun!("DP-28", Support, RU, mag 47, res 94, int 0.11, auto true, dmg 46.0, head 2.0, hip 0.06, ads 0.010, mov 0.042, bloom 0.006, kick 0.022, side 0.012, rel 3.6, rele 4.0, fall 0.85, fov 50.0, lvl 3),
-    gun!("StG 44", Smg, DE, mag 30, res 120, int 0.1, auto true, dmg 40.0, head 2.0, hip 0.048, ads 0.008, mov 0.032, bloom 0.005, kick 0.019, side 0.011, rel 2.6, rele 3.0, fall 0.8, fov 50.0, lvl 4),
-    gun!("M1 Carbine", Semi, US, mag 15, res 75, int 0.14, auto false, dmg 55.0, head 2.0, hip 0.04, ads 0.004, mov 0.028, bloom 0.004, kick 0.024, side 0.010, rel 2.0, rele 2.3, fall 0.8, fov 50.0, lvl 6),
-    gun!("Gewehr 43", Semi, DE, mag 10, res 60, int 0.2, auto false, dmg 80.0, head 2.0, hip 0.048, ads 0.0025, mov 0.03, bloom 0.004, kick 0.04, side 0.012, rel 2.6, rele 3.0, fall 0.95, fov 45.0, lvl 6),
-    gun!("SVT-40", Semi, RU, mag 10, res 60, int 0.19, auto false, dmg 80.0, head 2.0, hip 0.05, ads 0.0025, mov 0.03, bloom 0.004, kick 0.042, side 0.014, rel 2.6, rele 3.0, fall 0.95, fov 45.0, lvl 6),
-    gun!("Springfield (mira)", Sniper, US, mag 5, res 25, int 1.3, auto false, dmg 140.0, head 3.0, hip 0.09, ads 0.0, mov 0.05, bloom 0.0, kick 0.09, side 0.012, rel 2.8, rele 3.4, fall 1.0, fov 16.0, lvl 5),
-    gun!("Kar98k (mira)", Sniper, DE, mag 5, res 25, int 1.3, auto false, dmg 140.0, head 3.0, hip 0.09, ads 0.0, mov 0.05, bloom 0.0, kick 0.09, side 0.012, rel 2.8, rele 3.4, fall 1.0, fov 16.0, lvl 5),
-    gun!("Lee-Enfield (mira)", Sniper, UK, mag 10, res 30, int 1.1, auto false, dmg 135.0, head 3.0, hip 0.09, ads 0.0, mov 0.05, bloom 0.0, kick 0.085, side 0.012, rel 3.0, rele 3.6, fall 1.0, fov 16.0, lvl 5),
-    gun!("Mosin-Nagant (mira)", Sniper, RU, mag 5, res 25, int 1.4, auto false, dmg 145.0, head 3.0, hip 0.09, ads 0.0, mov 0.05, bloom 0.0, kick 0.095, side 0.014, rel 2.9, rele 3.5, fall 1.0, fov 16.0, lvl 5),
-    gun!("Colt M1911", Pistol, US, mag 7, res 28, int 0.17, auto false, dmg 45.0, head 2.0, hip 0.035, ads 0.012, mov 0.02, bloom 0.006, kick 0.03, side 0.012, rel 1.6, rele 1.9, fall 0.6, fov 62.0, lvl 1),
-    gun!("Webley", Pistol, UK, mag 6, res 24, int 0.28, auto false, dmg 50.0, head 2.0, hip 0.035, ads 0.012, mov 0.02, bloom 0.006, kick 0.04, side 0.014, rel 2.4, rele 2.6, fall 0.6, fov 62.0, lvl 1),
-    gun!("Tokarev TT-33", Pistol, RU, mag 8, res 32, int 0.16, auto false, dmg 40.0, head 2.0, hip 0.034, ads 0.011, mov 0.02, bloom 0.006, kick 0.028, side 0.012, rel 1.6, rele 1.9, fall 0.6, fov 62.0, lvl 1),
-    gun!("Luger P08", Pistol, DE, mag 8, res 32, int 0.15, auto false, dmg 40.0, head 2.0, hip 0.033, ads 0.011, mov 0.02, bloom 0.006, kick 0.026, side 0.010, rel 1.6, rele 1.9, fall 0.6, fov 62.0, lvl 1),
-    gun!("Garras", Melee, nation::ZOMBIE, mag 0, res 0, int 1.0, auto false, dmg 0.0, head 1.0, hip 0.0, ads 0.0, mov 0.0, bloom 0.0, kick 0.0, side 0.0, rel 1.0, rele 1.0, fall 1.0, fov 70.0, lvl 1),
-    gun!("Walther P38", Pistol, DE, mag 8, res 32, int 0.16, auto false, dmg 40.0, head 2.0, hip 0.034, ads 0.011, mov 0.02, bloom 0.006, kick 0.028, side 0.011, rel 1.7, rele 2.0, fall 0.6, fov 62.0, lvl 1),
-    gun!("M3 Grease Gun", Smg, US, mag 30, res 120, int 0.133, auto true, dmg 35.0, head 2.2, hip 0.036, ads 0.010, mov 0.022, bloom 0.003, kick 0.009, side 0.007, rel 2.7, rele 3.1, fall 0.7, fov 55.0, lvl 4),
-    gun!("Sten Mk V", Smg, UK, mag 32, res 128, int 0.11, auto true, dmg 34.0, head 2.2, hip 0.038, ads 0.011, mov 0.024, bloom 0.0035, kick 0.010, side 0.008, rel 2.5, rele 2.9, fall 0.7, fov 55.0, lvl 4),
-    gun!("PPS-43", Smg, RU, mag 35, res 140, int 0.086, auto true, dmg 30.0, head 2.1, hip 0.04, ads 0.012, mov 0.025, bloom 0.004, kick 0.011, side 0.010, rel 2.4, rele 2.8, fall 0.68, fov 55.0, lvl 4),
-    gun!("FG 42", Support, DE, mag 20, res 100, int 0.08, auto true, dmg 46.0, head 2.0, hip 0.058, ads 0.009, mov 0.04, bloom 0.007, kick 0.028, side 0.016, rel 2.7, rele 3.1, fall 0.85, fov 48.0, lvl 8),
-    gun!("M1903 Springfield", Rifle, US, mag 5, res 30, int 1.1, auto false, dmg 125.0, head 2.0, hip 0.06, ads 0.0008, mov 0.035, bloom 0.0, kick 0.07, side 0.014, rel 2.4, rele 2.8, fall 1.0, fov 40.0, lvl 2),
-    gun!("MG42", Mounted, DE, mag 999, res 0, int 0.05, auto true, dmg 46.0, head 2.0, hip 0.007, ads 0.004, mov 0.0, bloom 0.002, kick 0.0018, side 0.0005, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
-    gun!("M1919 Browning", Mounted, US, mag 999, res 0, int 0.11, auto true, dmg 46.0, head 2.0, hip 0.006, ads 0.003, mov 0.0, bloom 0.002, kick 0.0015, side 0.0005, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
-    gun!("Vickers", Mounted, UK, mag 999, res 0, int 0.12, auto true, dmg 46.0, head 2.0, hip 0.006, ads 0.003, mov 0.0, bloom 0.002, kick 0.0015, side 0.0005, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
-    gun!("Maxim", Mounted, RU, mag 999, res 0, int 0.1, auto true, dmg 46.0, head 2.0, hip 0.006, ads 0.003, mov 0.0, bloom 0.002, kick 0.0015, side 0.0005, rel 1.0, rele 1.0, fall 0.9, fov 50.0, lvl 1),
-    gun!("Nagant M1895", Pistol, RU, mag 7, res 28, int 0.27, auto false, dmg 40.0, head 2.0, hip 0.033, ads 0.010, mov 0.02, bloom 0.006, kick 0.034, side 0.012, rel 2.8, rele 3.0, fall 0.6, fov 62.0, lvl 1),
-    gun!("Winchester M1897", Shotgun, US, mag 6, res 24, int 0.85, auto false, dmg 21.0, head 1.5, hip 0.012, ads 0.004, mov 0.012, bloom 0.0, kick 0.085, side 0.016, rel 2.8, rele 3.4, fall 0.35, fov 58.0, lvl 1),
-    gun!("Winchester M1897", Shotgun, UK, mag 6, res 24, int 0.85, auto false, dmg 21.0, head 1.5, hip 0.012, ads 0.004, mov 0.012, bloom 0.0, kick 0.085, side 0.016, rel 2.8, rele 3.4, fall 0.35, fov 58.0, lvl 1),
-    gun!("Winchester M1897", Shotgun, RU, mag 6, res 24, int 0.85, auto false, dmg 21.0, head 1.5, hip 0.012, ads 0.004, mov 0.012, bloom 0.0, kick 0.085, side 0.016, rel 2.8, rele 3.4, fall 0.35, fov 58.0, lvl 1),
-    gun!("Winchester M1897", Shotgun, DE, mag 6, res 24, int 0.85, auto false, dmg 21.0, head 1.5, hip 0.012, ads 0.004, mov 0.012, bloom 0.0, kick 0.085, side 0.016, rel 2.8, rele 3.4, fall 0.35, fov 58.0, lvl 1),
-    gun!("Bazooka M1", Rocket, US, mag 1, res 2, int 1.0, auto false, dmg 260.0, head 1.0, hip 0.05, ads 0.004, mov 0.04, bloom 0.0, kick 0.05, side 0.02, rel 3.4, rele 3.4, fall 1.0, fov 52.0, lvl 1),
-    gun!("PIAT", Rocket, UK, mag 1, res 2, int 1.0, auto false, dmg 260.0, head 1.0, hip 0.05, ads 0.004, mov 0.04, bloom 0.0, kick 0.05, side 0.02, rel 3.4, rele 3.4, fall 1.0, fov 52.0, lvl 1),
-    gun!("Panzerfaust", Rocket, RU, mag 1, res 2, int 1.0, auto false, dmg 260.0, head 1.0, hip 0.05, ads 0.004, mov 0.04, bloom 0.0, kick 0.05, side 0.02, rel 3.4, rele 3.4, fall 1.0, fov 52.0, lvl 1),
-    gun!("Panzerschreck", Rocket, DE, mag 1, res 2, int 1.0, auto false, dmg 260.0, head 1.0, hip 0.05, ads 0.004, mov 0.04, bloom 0.0, kick 0.05, side 0.02, rel 3.4, rele 3.4, fall 1.0, fov 52.0, lvl 1),
+    gun!("M1 Garand", Rifle, US, mag 8, res 48, int 0.2, auto false, dmg 80.0, head 2.0, hip 0.045, ads 0.0015, mov 0.03, bloom 0.0, kick 0.045, side 0.012, rel 2.3, rele 2.0, fall 1.0, fov 45.0),
+    gun!("Thompson", Smg, US, mag 30, res 120, int 0.086, auto true, dmg 35.0, head 2.2, hip 0.04, ads 0.012, mov 0.025, bloom 0.004, kick 0.012, side 0.010, rel 2.6, rele 3.0, fall 0.7, fov 55.0),
+    gun!("Kar98k", Rifle, DE, mag 5, res 30, int 1.15, auto false, dmg 125.0, head 2.0, hip 0.06, ads 0.0008, mov 0.035, bloom 0.0, kick 0.07, side 0.014, rel 2.4, rele 2.8, fall 1.0, fov 40.0),
+    gun!("MP40", Smg, DE, mag 32, res 128, int 0.105, auto true, dmg 34.0, head 2.2, hip 0.037, ads 0.011, mov 0.024, bloom 0.0035, kick 0.011, side 0.008, rel 2.5, rele 2.9, fall 0.7, fov 55.0),
+    gun!("Lee-Enfield", Rifle, UK, mag 10, res 50, int 0.95, auto false, dmg 120.0, head 2.0, hip 0.058, ads 0.0009, mov 0.034, bloom 0.0, kick 0.066, side 0.014, rel 2.6, rele 3.2, fall 1.0, fov 40.0),
+    gun!("Sten", Smg, UK, mag 32, res 128, int 0.11, auto true, dmg 34.0, head 2.2, hip 0.042, ads 0.013, mov 0.026, bloom 0.004, kick 0.012, side 0.010, rel 2.4, rele 2.8, fall 0.7, fov 55.0),
+    gun!("Mosin-Nagant", Rifle, RU, mag 5, res 30, int 1.25, auto false, dmg 130.0, head 2.0, hip 0.062, ads 0.0008, mov 0.036, bloom 0.0, kick 0.075, side 0.016, rel 2.5, rele 3.0, fall 1.0, fov 40.0),
+    gun!("PPSh-41", Smg, RU, mag 71, res 142, int 0.067, auto true, dmg 30.0, head 2.1, hip 0.046, ads 0.016, mov 0.028, bloom 0.005, kick 0.010, side 0.012, rel 3.2, rele 3.6, fall 0.65, fov 55.0),
+    gun!("BAR", Support, US, mag 20, res 100, int 0.13, auto true, dmg 46.0, head 2.0, hip 0.055, ads 0.009, mov 0.04, bloom 0.006, kick 0.026, side 0.012, rel 2.8, rele 3.2, fall 0.85, fov 50.0),
+    gun!("Bren", Support, UK, mag 30, res 90, int 0.12, auto true, dmg 46.0, head 2.0, hip 0.055, ads 0.008, mov 0.04, bloom 0.006, kick 0.022, side 0.010, rel 3.0, rele 3.4, fall 0.85, fov 50.0),
+    gun!("DP-28", Support, RU, mag 47, res 94, int 0.11, auto true, dmg 46.0, head 2.0, hip 0.06, ads 0.010, mov 0.042, bloom 0.006, kick 0.022, side 0.012, rel 3.6, rele 4.0, fall 0.85, fov 50.0),
+    gun!("StG 44", Smg, DE, mag 30, res 120, int 0.1, auto true, dmg 40.0, head 2.0, hip 0.048, ads 0.008, mov 0.032, bloom 0.005, kick 0.019, side 0.011, rel 2.6, rele 3.0, fall 0.8, fov 50.0),
+    gun!("M1 Carbine", Semi, US, mag 15, res 75, int 0.14, auto false, dmg 55.0, head 2.0, hip 0.04, ads 0.004, mov 0.028, bloom 0.004, kick 0.024, side 0.010, rel 2.0, rele 2.3, fall 0.8, fov 50.0),
+    gun!("Gewehr 43", Semi, DE, mag 10, res 60, int 0.2, auto false, dmg 80.0, head 2.0, hip 0.048, ads 0.0025, mov 0.03, bloom 0.004, kick 0.04, side 0.012, rel 2.6, rele 3.0, fall 0.95, fov 45.0),
+    gun!("SVT-40", Semi, RU, mag 10, res 60, int 0.19, auto false, dmg 80.0, head 2.0, hip 0.05, ads 0.0025, mov 0.03, bloom 0.004, kick 0.042, side 0.014, rel 2.6, rele 3.0, fall 0.95, fov 45.0),
+    gun!("Springfield (mira)", Sniper, US, mag 5, res 25, int 1.3, auto false, dmg 140.0, head 3.0, hip 0.09, ads 0.0, mov 0.05, bloom 0.0, kick 0.09, side 0.012, rel 2.8, rele 3.4, fall 1.0, fov 16.0),
+    gun!("Kar98k (mira)", Sniper, DE, mag 5, res 25, int 1.3, auto false, dmg 140.0, head 3.0, hip 0.09, ads 0.0, mov 0.05, bloom 0.0, kick 0.09, side 0.012, rel 2.8, rele 3.4, fall 1.0, fov 16.0),
+    gun!("Lee-Enfield (mira)", Sniper, UK, mag 10, res 30, int 1.1, auto false, dmg 135.0, head 3.0, hip 0.09, ads 0.0, mov 0.05, bloom 0.0, kick 0.085, side 0.012, rel 3.0, rele 3.6, fall 1.0, fov 16.0),
+    gun!("Mosin-Nagant (mira)", Sniper, RU, mag 5, res 25, int 1.4, auto false, dmg 145.0, head 3.0, hip 0.09, ads 0.0, mov 0.05, bloom 0.0, kick 0.095, side 0.014, rel 2.9, rele 3.5, fall 1.0, fov 16.0),
+    gun!("Colt M1911", Pistol, US, mag 7, res 28, int 0.17, auto false, dmg 45.0, head 2.0, hip 0.035, ads 0.012, mov 0.02, bloom 0.006, kick 0.03, side 0.012, rel 1.6, rele 1.9, fall 0.6, fov 62.0),
+    gun!("Webley", Pistol, UK, mag 6, res 24, int 0.28, auto false, dmg 50.0, head 2.0, hip 0.035, ads 0.012, mov 0.02, bloom 0.006, kick 0.04, side 0.014, rel 2.4, rele 2.6, fall 0.6, fov 62.0),
+    gun!("Tokarev TT-33", Pistol, RU, mag 8, res 32, int 0.16, auto false, dmg 40.0, head 2.0, hip 0.034, ads 0.011, mov 0.02, bloom 0.006, kick 0.028, side 0.012, rel 1.6, rele 1.9, fall 0.6, fov 62.0),
+    gun!("Luger P08", Pistol, DE, mag 8, res 32, int 0.15, auto false, dmg 40.0, head 2.0, hip 0.033, ads 0.011, mov 0.02, bloom 0.006, kick 0.026, side 0.010, rel 1.6, rele 1.9, fall 0.6, fov 62.0),
+    gun!("Garras", Melee, nation::ZOMBIE, mag 0, res 0, int 1.0, auto false, dmg 0.0, head 1.0, hip 0.0, ads 0.0, mov 0.0, bloom 0.0, kick 0.0, side 0.0, rel 1.0, rele 1.0, fall 1.0, fov 70.0),
+    gun!("Walther P38", Pistol, DE, mag 8, res 32, int 0.16, auto false, dmg 40.0, head 2.0, hip 0.034, ads 0.011, mov 0.02, bloom 0.006, kick 0.028, side 0.011, rel 1.7, rele 2.0, fall 0.6, fov 62.0),
+    gun!("M3 Grease Gun", Smg, US, mag 30, res 120, int 0.133, auto true, dmg 35.0, head 2.2, hip 0.036, ads 0.010, mov 0.022, bloom 0.003, kick 0.009, side 0.007, rel 2.7, rele 3.1, fall 0.7, fov 55.0),
+    gun!("Sten Mk V", Smg, UK, mag 32, res 128, int 0.11, auto true, dmg 34.0, head 2.2, hip 0.038, ads 0.011, mov 0.024, bloom 0.0035, kick 0.010, side 0.008, rel 2.5, rele 2.9, fall 0.7, fov 55.0),
+    gun!("PPS-43", Smg, RU, mag 35, res 140, int 0.086, auto true, dmg 30.0, head 2.1, hip 0.04, ads 0.012, mov 0.025, bloom 0.004, kick 0.011, side 0.010, rel 2.4, rele 2.8, fall 0.68, fov 55.0),
+    gun!("FG 42", Support, DE, mag 20, res 100, int 0.08, auto true, dmg 46.0, head 2.0, hip 0.058, ads 0.009, mov 0.04, bloom 0.007, kick 0.028, side 0.016, rel 2.7, rele 3.1, fall 0.85, fov 48.0),
+    gun!("M1903 Springfield", Rifle, US, mag 5, res 30, int 1.1, auto false, dmg 125.0, head 2.0, hip 0.06, ads 0.0008, mov 0.035, bloom 0.0, kick 0.07, side 0.014, rel 2.4, rele 2.8, fall 1.0, fov 40.0),
+    gun!("MG42", Mounted, DE, mag 999, res 0, int 0.05, auto true, dmg 46.0, head 2.0, hip 0.007, ads 0.004, mov 0.0, bloom 0.002, kick 0.0018, side 0.0005, rel 1.0, rele 1.0, fall 0.9, fov 50.0),
+    gun!("M1919 Browning", Mounted, US, mag 999, res 0, int 0.11, auto true, dmg 46.0, head 2.0, hip 0.006, ads 0.003, mov 0.0, bloom 0.002, kick 0.0015, side 0.0005, rel 1.0, rele 1.0, fall 0.9, fov 50.0),
+    gun!("Vickers", Mounted, UK, mag 999, res 0, int 0.12, auto true, dmg 46.0, head 2.0, hip 0.006, ads 0.003, mov 0.0, bloom 0.002, kick 0.0015, side 0.0005, rel 1.0, rele 1.0, fall 0.9, fov 50.0),
+    gun!("Maxim", Mounted, RU, mag 999, res 0, int 0.1, auto true, dmg 46.0, head 2.0, hip 0.006, ads 0.003, mov 0.0, bloom 0.002, kick 0.0015, side 0.0005, rel 1.0, rele 1.0, fall 0.9, fov 50.0),
+    gun!("Nagant M1895", Pistol, RU, mag 7, res 28, int 0.27, auto false, dmg 40.0, head 2.0, hip 0.033, ads 0.010, mov 0.02, bloom 0.006, kick 0.034, side 0.012, rel 2.8, rele 3.0, fall 0.6, fov 62.0),
+    gun!("Winchester M1897", Shotgun, US, mag 6, res 24, int 0.85, auto false, dmg 21.0, head 1.5, hip 0.012, ads 0.004, mov 0.012, bloom 0.0, kick 0.085, side 0.016, rel 2.8, rele 3.4, fall 0.35, fov 58.0),
+    gun!("Winchester M1897", Shotgun, UK, mag 6, res 24, int 0.85, auto false, dmg 21.0, head 1.5, hip 0.012, ads 0.004, mov 0.012, bloom 0.0, kick 0.085, side 0.016, rel 2.8, rele 3.4, fall 0.35, fov 58.0),
+    gun!("Winchester M1897", Shotgun, RU, mag 6, res 24, int 0.85, auto false, dmg 21.0, head 1.5, hip 0.012, ads 0.004, mov 0.012, bloom 0.0, kick 0.085, side 0.016, rel 2.8, rele 3.4, fall 0.35, fov 58.0),
+    gun!("Winchester M1897", Shotgun, DE, mag 6, res 24, int 0.85, auto false, dmg 21.0, head 1.5, hip 0.012, ads 0.004, mov 0.012, bloom 0.0, kick 0.085, side 0.016, rel 2.8, rele 3.4, fall 0.35, fov 58.0),
+    gun!("Bazooka M1", Rocket, US, mag 1, res 2, int 1.0, auto false, dmg 260.0, head 1.0, hip 0.05, ads 0.004, mov 0.04, bloom 0.0, kick 0.05, side 0.02, rel 3.4, rele 3.4, fall 1.0, fov 52.0),
+    gun!("PIAT", Rocket, UK, mag 1, res 2, int 1.0, auto false, dmg 260.0, head 1.0, hip 0.05, ads 0.004, mov 0.04, bloom 0.0, kick 0.05, side 0.02, rel 3.4, rele 3.4, fall 1.0, fov 52.0),
+    gun!("Panzerfaust", Rocket, RU, mag 1, res 2, int 1.0, auto false, dmg 260.0, head 1.0, hip 0.05, ads 0.004, mov 0.04, bloom 0.0, kick 0.05, side 0.02, rel 3.4, rele 3.4, fall 1.0, fov 52.0),
+    gun!("Panzerschreck", Rocket, DE, mag 1, res 2, int 1.0, auto false, dmg 260.0, head 1.0, hip 0.05, ads 0.004, mov 0.04, bloom 0.0, kick 0.05, side 0.02, rel 3.4, rele 3.4, fall 1.0, fov 52.0),
 ];
 
 /// Ametralladora montada de cada nación.
@@ -303,33 +300,13 @@ pub fn nation_gun(n: u8, kind: GunKind) -> u8 {
     GUNS.iter().position(|g| g.nation == n && g.kind == kind).unwrap_or(0) as u8
 }
 
-/// Compatibilidad: el arma «de siempre» (fusil o subfusil) de un bando.
-pub fn gun_index(side: u8, slot: u8) -> usize {
-    (side.min(1) as usize) * 2 + slot.min(1) as usize
-}
-
-pub fn gun_def(side: u8, slot: u8) -> &'static GunDef {
-    &GUNS[gun_index(side, slot)]
-}
-
 // ----------------------------------------------------------------------
-// Clases, ventajas y rangos
+// Clases y ventajas
 // ----------------------------------------------------------------------
 
-pub struct ClassDef {
-    pub name: &'static str,
-    pub desc: &'static str,
-    /// Tipos de arma principal que puede llevar
-    pub kinds: &'static [GunKind],
-    pub grenades: u8,
-}
-
-pub const CLASSES: [ClassDef; 4] = [
-    ClassDef { name: "Fusilero", desc: "Fusil de cerrojo o semiautomático: preciso a media y larga distancia", kinds: &[GunKind::Rifle, GunKind::Semi], grenades: 2 },
-    ClassDef { name: "Asalto", desc: "Subfusil: domina el cuerpo a cuerpo y los interiores", kinds: &[GunKind::Smg, GunKind::Shotgun], grenades: 2 },
-    ClassDef { name: "Apoyo", desc: "Ametralladora ligera: fuego de supresión, lenta de recargar", kinds: &[GunKind::Support, GunKind::Rocket], grenades: 1 },
-    ClassDef { name: "Francotirador", desc: "Fusil con mira telescópica: un disparo, una baja", kinds: &[GunKind::Sniper], grenades: 1 },
-];
+/// Tipos de arma principal de cada clase: fusilero, asalto, apoyo y francotirador.
+pub const CLASSES: [&[GunKind]; 4] =
+    [&[GunKind::Rifle, GunKind::Semi], &[GunKind::Smg, GunKind::Shotgun], &[GunKind::Support, GunKind::Rocket], &[GunKind::Sniper]];
 
 pub mod perk {
     pub const NONE: u8 = 0;
@@ -342,60 +319,17 @@ pub mod perk {
     pub const COUNT: u8 = 7;
 }
 
-/// (nombre, descripción, nivel necesario)
-pub fn perk_info(p: u8) -> (&'static str, &'static str, u8) {
+/// (nombre, descripción)
+pub fn perk_info(p: u8) -> (&'static str, &'static str) {
     match p {
-        perk::GRENADIER => ("Granadero", "Una granada más", 1),
-        perk::LUNGS => ("Pulmones de acero", "Corres el doble de tiempo", 2),
-        perk::BANDOLIER => ("Cartucheras", "La mitad más de munición", 4),
-        perk::QUICK_HANDS => ("Manos rápidas", "Recargas un 30 % más rápido", 7),
-        perk::STEADY => ("Pulso firme", "Menos dispersión al moverte y mira más quieta", 9),
-        perk::TOUGH => ("Piel dura", "Las balas te hacen un 20 % menos de daño", 12),
-        _ => ("Sin ventaja", "", 1),
+        perk::GRENADIER => ("Granadero", "Una granada más"),
+        perk::LUNGS => ("Pulmones de acero", "Corres el doble de tiempo"),
+        perk::BANDOLIER => ("Cartucheras", "La mitad más de munición"),
+        perk::QUICK_HANDS => ("Manos rápidas", "Recargas un 30 % más rápido"),
+        perk::STEADY => ("Pulso firme", "Menos dispersión al moverte y mira más quieta"),
+        perk::TOUGH => ("Piel dura", "Las balas te hacen un 20 % menos de daño"),
+        _ => ("Sin ventaja", ""),
     }
-}
-
-pub const RANKS: [&str; 20] = [
-    "Soldado raso",
-    "Soldado",
-    "Soldado de primera",
-    "Cabo",
-    "Cabo primero",
-    "Sargento",
-    "Sargento primero",
-    "Brigada",
-    "Subteniente",
-    "Teniente",
-    "Teniente primero",
-    "Capitán",
-    "Comandante",
-    "Teniente coronel",
-    "Coronel",
-    "General de brigada",
-    "General de división",
-    "Teniente general",
-    "General",
-    "Mariscal de campo",
-];
-
-/// Experiencia total necesaria para llegar al nivel `level` (1..=20).
-pub fn xp_for_level(level: u8) -> u32 {
-    let l = level.clamp(1, 20) as u32;
-    75 * (l - 1) * l
-}
-
-pub fn level_of(xp: u32) -> u8 {
-    (1..=20u8).rev().find(|&l| xp >= xp_for_level(l)).unwrap_or(1)
-}
-
-pub mod xp {
-    pub const KILL: u16 = 25;
-    pub const HEADSHOT: u16 = 10;
-    pub const OBJECTIVE: u16 = 50;
-    pub const WIN: u16 = 100;
-    pub const MATCH: u16 = 40;
-    pub const WAVE: u16 = 30;
-    pub const MELEE: u16 = 15;
 }
 
 /// Equipamiento elegido por el jugador antes de aparecer.
@@ -417,12 +351,8 @@ impl Default for Loadout {
 impl Loadout {
     /// Armas válidas de la clase para una nación (en orden).
     pub fn options(class: u8, nat: u8) -> Vec<u8> {
-        let c = &CLASSES[(class as usize).min(CLASSES.len() - 1)];
-        (0..GUNS.len() as u8).filter(|&g| GUNS[g as usize].nation == nat && c.kinds.contains(&GUNS[g as usize].kind)).collect()
-    }
-    /// Pistolas de una nación.
-    pub fn pistols(nat: u8) -> Vec<u8> {
-        (0..GUNS.len() as u8).filter(|&g| GUNS[g as usize].nation == nat && GUNS[g as usize].kind == GunKind::Pistol).collect()
+        let kinds = CLASSES[(class as usize).min(CLASSES.len() - 1)];
+        (0..GUNS.len() as u8).filter(|&g| GUNS[g as usize].nation == nat && kinds.contains(&GUNS[g as usize].kind)).collect()
     }
     /// Todas las armas que puede llevar un soldado de una nación (sin las montadas).
     pub fn carryable(nat: u8) -> Vec<u8> {
@@ -1091,8 +1021,8 @@ pub fn grenade_step(world: &World, g: &mut Grenade, dt: f32) -> bool {
         g.vel.y -= 2.0 * dt;
         let (dir, d) = (g.vel.norm(), g.vel.len() * dt);
         let floor = g.pos.y + g.vel.y * dt < world.floor_at(g.pos);
-        if let Some(h) = world.raycast(g.pos, dir, d) {
-            g.pos += dir * (h.t - 0.05).max(0.0);
+        if let Some(t) = world.raycast(g.pos, dir, d) {
+            g.pos += dir * (t - 0.05).max(0.0);
             g.fuse = 0.0;
         } else if floor {
             g.fuse = 0.0;

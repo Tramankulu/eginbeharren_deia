@@ -49,7 +49,6 @@ pub struct Settings {
     /// Mapa propio elegido, por su nombre (vacío: ninguno)
     pub host_scene: String,
     /// Experiencia acumulada (rango)
-    pub xp: u32,
     /// Equipamiento: arma corta, arma larga, pistola y ventaja
     pub guns: [u8; 3],
     pub perk: u8,
@@ -93,7 +92,6 @@ impl Default for Settings {
             host_map: 0,
             host_maps: vec![0],
             host_scene: String::new(),
-            xp: 0,
             guns: [255; 3],
             perk: 0,
             army: 255,
@@ -167,7 +165,6 @@ impl Settings {
                 "servidor_mapa_propio" => s.host_scene = v.to_string(),
                 "servidor_aliados" => s.host_nation = crate::sim::parse_nation(v).unwrap_or(0),
                 "musica" => s.music = v.parse::<f32>().unwrap_or(0.5).clamp(0.0, 1.0),
-                "experiencia" => s.xp = v.parse().unwrap_or(0),
                 "arma_corta" => s.guns[0] = v.parse().unwrap_or(255),
                 "arma_larga" => s.guns[1] = v.parse().unwrap_or(255),
                 "ventaja" => s.perk = v.parse().unwrap_or(0),
@@ -202,7 +199,7 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let mut t = self.base_text();
         t.push_str(&format!(
-            "servidor_bots={}\nservidor_nivel_bots={}\nservidor_aliados={}\nservidor_mapa={}\nservidor_mapas={}\nservidor_mapa_propio={}\nmusica={:.2}\nexperiencia={}\narma_corta={}\narma_larga={}\nventaja={}\npistola={}\nejercito={}\nidioma={}\n",
+            "servidor_bots={}\nservidor_nivel_bots={}\nservidor_aliados={}\nservidor_mapa={}\nservidor_mapas={}\nservidor_mapa_propio={}\nmusica={:.2}\narma_corta={}\narma_larga={}\nventaja={}\npistola={}\nejercito={}\nidioma={}\n",
             self.host_bots,
             self.host_bot_skill,
             crate::sim::nation_short(self.host_nation),
@@ -210,7 +207,6 @@ impl Settings {
             self.host_maps.iter().map(|m| m.to_string()).collect::<Vec<_>>().join(","),
             self.host_scene,
             self.music,
-            self.xp,
             self.guns[0],
             self.guns[1],
             self.perk,

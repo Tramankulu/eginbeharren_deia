@@ -206,27 +206,6 @@ class Lienzo:
         self.tinta = np.maximum(self.tinta, np.asarray(m, np.float32) * k)
 
 
-def bolsillo(L, x, y, m, cx, cy, hx, hy, tapa=0.35, boton=True, col=None):
-    """Bolsillo de parche con cartera y botón, visto de frente."""
-    d = rect(x, y, cx, cy, hx, hy, 0.008)
-    t = cy + hy * (1 - 2 * tapa)
-    L.linea(trazo(d) * m)
-    # Cartera en pico
-    pico = t - 0.010 * (1 - np.abs(x - cx) / hx)
-    L.linea(trazo(y - pico) * dentro(d) * m)
-    L.tono(dentro(d) * paso(pico - 0.013, pico - 0.012, y) * (y < pico) * m, 0.74)
-    if boton:
-        b = np.hypot(x - cx, y - pico - 0.012)
-        L.linea(trazo(b - 0.0055, 0.001) * m)
-        L.pinta(dentro(b - 0.005) * m, col if col is not None else L.c.mean(0) * 0.8)
-
-
-def hebilla(L, x, y, m, cx, cy, s, col):
-    d = rect(x, y, cx, cy, s, s * 0.8, 0.003)
-    L.pinta(dentro(np.abs(d) - 0.0022) * m, col)
-    L.linea(trazo(np.abs(d) - 0.003, 0.0009) * m)
-
-
 def manchas(L, p, m, claro=1.12, oscuro=0.82, k=1.0):
     """Barro y roces: motas sueltas de bordes netos."""
     a, b = ruido(p, 34), ruido(p, 95)
@@ -234,16 +213,6 @@ def manchas(L, p, m, claro=1.12, oscuro=0.82, k=1.0):
     L.tono(paso(0.735, 0.75, a * 0.75 + g * 0.35 - 0.02) * m * k, oscuro)
     L.tono(paso(0.80, 0.82, b) * paso(0.45, 0.5, g) * m * k, oscuro)
     L.tono(paso(0.81, 0.83, ruido(p + 3.7, 80)) * paso(0.5, 0.55, 1 - g) * m * k, claro)
-
-
-def letras(txt, x, y, alto):
-    """Máscara de un texto centrado en el origen."""
-    im = np.zeros((96, 320), np.uint8)
-    (w, h), _ = cv2.getTextSize(txt, cv2.FONT_HERSHEY_TRIPLEX, 2.0, 5)
-    cv2.putText(im, txt, (160 - w // 2, 48 + h // 2), cv2.FONT_HERSHEY_TRIPLEX, 2.0, 255, 5, cv2.LINE_AA)
-    e = h / alto
-    i, j = np.clip(48 - y * e, 0, 95).astype(int), np.clip(160 + x * e, 0, 319).astype(int)
-    return im[i, j] / 255.0
 
 
 # ---------------------------------------------------------------- Cabeza
@@ -541,74 +510,6 @@ def bota(nac):
     return P, pinta, (-0.08, -0.10, -0.09), (0.08, 0.075, 0.24), 620, 1.3
 
 
-def mano(nac):
-    """Mano cerrada: palma arriba (+Y hacia la muñeca), agarra a lo largo de Z."""
-    def palma(p):
-        d = elipse(p, (0.012, -0.045, 0), (0.021, 0.046, 0.043))
-        d = une(d, capsula(p, (0, 0.030, 0), (0.006, -0.02, 0), 0.029, 0.027), 0.02)
-        # Relleno del puño: sin él se ve un hueco negro entre los dedos y el pulgar
-        return une(d, capsula(p, (-0.018, -0.062, -0.030), (-0.018, -0.062, 0.030), 0.019), 0.006)
-    def dedo(k):
-        z = -0.032 + k * 0.0208
-        r = 0.0116 - 0.0008 * abs(k - 1.5)
-        def f(p):
-            d = 1
-            for a, b in (((0.016, -0.070, z), (0.012, -0.087, z)), ((0.012, -0.087, z), (-0.024, -0.098, z)), ((-0.024, -0.098, z), (-0.044, -0.074, z)), ((-0.044, -0.074, z), (-0.036, -0.050, z))):
-                d = une(d, capsula(p, a, b, r), 0.004)
-            return d
-        return f
-    pulgar = lambda p: une(capsula(p, (0.0, -0.02, 0.034), (-0.030, -0.040, 0.050), 0.0145, 0.0125), capsula(p, (-0.030, -0.040, 0.050), (-0.042, -0.058, 0.022), 0.0125, 0.0105), 0.006)
-    P = [Parte(palma, "piel", tinta=0.35)] + [Parte(dedo(k), "piel", tinta=0.8) for k in range(4)] + [Parte(pulgar, "piel", tinta=0.8)]
-
-    def pinta(L, p, n, reg, pal):
-        x, y, z = p.T
-        # Nudillos y uña del pulgar
-        L.linea(trazo(np.hypot(x + 0.024, y + 0.100) - 0.0105, 0.0007) * (y < -0.098) * 0.5)
-        d = np.hypot((z - 0.024) * 0.9, y + 0.060)
-        m = (x < -0.045) * (z > 0.012)
-        L.pinta(dentro(d - 0.0062) * m, pal["piel"] * 1.08)
-        L.linea(trazo(d - 0.0066, 0.0006) * m * 0.7)
-    return P, pinta, (-0.08, -0.13, -0.08), (0.07, 0.08, 0.09), 1100, 2.0
-
-
-def apoyo(nac):
-    """Mano izquierda que sostiene el arma desde abajo, con la palma hacia arriba.
-
-    El origen es el centro del guardamanos; X derecha, Y arriba, Z la boca.
-    """
-    def palma(p):
-        d = elipse(p, (-0.002, -0.0405, -0.006), (0.034, 0.0165, 0.044))
-        d = une(d, elipse(p, (-0.020, -0.040, -0.028), (0.020, 0.020, 0.030)), 0.018)  # base del pulgar
-        return une(d, capsula(p, (-0.012, -0.045, -0.035), (-0.036, -0.068, -0.110), 0.0265, 0.0275), 0.022)
-    def dedo(k):
-        # Índice delante, meñique detrás
-        z = 0.031 - k * 0.0205
-        r = [0.0104, 0.0108, 0.0102, 0.0090][k]
-        alto = [0.010, 0.016, 0.012, 0.002][k]
-        pts = [(0.012, -0.042, z), (0.034, -0.032, z), (0.0365, -0.008, z + 0.002), (0.030, alto, z + 0.003)]
-        def f(p):
-            d = capsula(p, pts[0], pts[1], r + 0.001, r)
-            for a, b in zip(pts[1:], pts[2:]):
-                d = une(d, capsula(p, a, b, r, r - 0.0008), 0.004)
-            return d
-        return f
-    pulgar = lambda p: une(capsula(p, (-0.024, -0.034, -0.018), (-0.0365, -0.012, 0.004), 0.0145, 0.0122), capsula(p, (-0.0365, -0.012, 0.004), (-0.0345, 0.004, 0.030), 0.0120, 0.0098), 0.008)
-    P = [Parte(palma, "piel", tinta=0.35)] + [Parte(dedo(k), "piel") for k in range(4)] + [Parte(pulgar, "piel", tinta=0.8)]
-
-    def pinta(L, p, n, reg, pal):
-        x, y, z = p.T
-        # Uña y nudillo del pulgar
-        m = (x < -0.036) * 1.0
-        d = np.hypot((y - 0.002) * 1.25, (z - 0.030) * 0.85) - 0.0062
-        L.pinta(dentro(d) * m, pal["piel"] * 1.10)
-        L.linea(trazo(d, 0.0006) * m * 0.8)
-        for k in (0.003, 0.0065):
-            L.linea(trazo((z - k) + 0.5 * (y + 0.012), 0.0006) * m * dentro(np.abs(y + 0.010) - 0.007) * 0.7)
-        # Pliegue de la muñeca
-        L.linea(trazo(z + 0.068 + 0.3 * x, 0.0007) * (x < -0.02) * 0.6)
-    return P, pinta, (-0.075, -0.105, -0.145), (0.055, 0.035, 0.055), 1300, 2.0
-
-
 # ---------------------------------------------------------------- Malla y pintura
 def malla(P, lo, hi, caras, paso_):
     lo, hi = np.array(lo, float), np.array(hi, float)
@@ -691,8 +592,7 @@ def coloca(tiras):
 def ejercito(nac):
     pal = PAL[nac]
     dib = laminas.cuerpo(nac)
-    orden = [dib["torso"], dib["mochila"], cabeza(nac), casco(nac), dib["pierna"], bota(nac), dib["brazo"], mano(nac)]
-    orden += [cabeza(nac, True), apoyo(nac)]
+    orden = [dib["torso"], dib["mochila"], cabeza(nac), casco(nac), dib["pierna"], bota(nac), dib["brazo"], cabeza(nac, True)]
     orden += {"ru": lambda: [casco(nac, "ushanka"), casco(nac, "pilotka"), laminas.abrigo(nac)], "de": lambda: [laminas.abrigo(nac)], "us": lambda: [None]}.get(nac, list)()
     # Las otras dos caras, al final: tranquila y gritando
     orden += [cabeza(nac, g, q) for q in (1, 2) for g in (False, True)]

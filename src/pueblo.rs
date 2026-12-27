@@ -50,7 +50,7 @@ fn material(mt: Mat) -> (f32, Col) {
         Mat::Plaster => (m::PLASTER, [1.0, 1.0, 1.0]),
         Mat::Wood | Mat::Bark => (m::WOOD, [1.0, 0.98, 0.95]),
         Mat::Sandbag => (m::CLOTH, [0.72, 0.62, 0.46]),
-        Mat::Hedge | Mat::Leaves => (m::LEAVES, [0.36, 0.44, 0.22]),
+        Mat::Hedge => (m::LEAVES, [0.36, 0.44, 0.22]),
         Mat::Metal => (m::METAL, [0.36, 0.40, 0.34]),
         Mat::Roof => (m::ROOF, [1.0, 1.0, 1.0]),
         Mat::Hay => (m::HAY, [0.80, 0.66, 0.40]),

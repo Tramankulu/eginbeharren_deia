@@ -31,9 +31,9 @@ fn play(s: &mut Server, secs: f32) -> bool {
 #[test]
 fn clases_validas_para_cada_nacion() {
     for nat in [nation::US, nation::UK, nation::RU, nation::DE] {
-        for (c, class) in CLASSES.iter().enumerate() {
+        for c in 0..CLASSES.len() {
             let opts = Loadout::options(c as u8, nat);
-            assert!(!opts.is_empty(), "{} sin armas para {}", class.name, nation_name(nat));
+            assert!(!opts.is_empty(), "clase {c} sin armas para {}", nation_name(nat));
             let mut lo = Loadout { class: c as u8, perk: perk::GRENADIER, guns: [255; 3] };
             lo.guns[slot_of(gun(opts[0]).kind)] = opts[0];
             let (guns, nades) = lo.resolve(nat);
@@ -44,9 +44,6 @@ fn clases_validas_para_cada_nacion() {
     // Un arma de otra nación no se puede elegir
     let (guns, _) = Loadout { class: 1, perk: 0, guns: [3, 255, 255] }.resolve(nation::RU);
     assert_eq!(gun(guns[0]).name, "PPSh-41");
-    assert_eq!(level_of(0), 1);
-    assert_eq!(level_of(xp_for_level(5)), 5);
-    assert_eq!(level_of(u32::MAX), 20);
 }
 
 #[test]
@@ -176,8 +173,9 @@ fn ametralladora_montada_y_culatazo() {
     assert!(out.throw.is_some() && out.smoke);
     assert_eq!(p.smokes, 0);
     // Pistola a elegir en Alemania
-    assert_eq!(Loadout::pistols(nation::DE).len(), 2);
-    let (g, _) = Loadout { guns: [255, 255, Loadout::pistols(nation::DE)[1]], ..Default::default() }.resolve(nation::DE);
+    let pistols: Vec<u8> = Loadout::carryable(nation::DE).into_iter().filter(|&g| gun(g).kind == GunKind::Pistol).collect();
+    assert_eq!(pistols.len(), 2);
+    let (g, _) = Loadout { guns: [255, 255, pistols[1]], ..Default::default() }.resolve(nation::DE);
     assert_eq!(gun(g[2]).name, "Walther P38");
 }
 

@@ -224,7 +224,7 @@ fn el_anfitrion_manda_su_mapa() {
             }
         }
     };
-    let village = World::base(0);
+    let village = World::load_map(0);
     let addr = near.local_addr().unwrap();
     let mut c = NetClient::connect(addr, "Uno").unwrap();
     let start = std::time::Instant::now();

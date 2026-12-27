@@ -20,7 +20,6 @@ pub struct PView {
     pub eye: V3,
     pub crouch: f32,
     pub zombie: bool,
-    pub health: f32,
     pub carrying: bool,
     /// Ametralladora fija que usa (255: ninguna)
     pub mounted: u8,
@@ -46,7 +45,6 @@ pub struct BotView {
     pub attackers: u8,
     pub hq_state: u8,
     pub hq_pos: V3,
-    pub hq_owner: u8,
     /// Nubes de humo activas (centro)
     pub smokes: Vec<V3>,
 }

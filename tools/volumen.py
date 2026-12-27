@@ -5,7 +5,7 @@ x a la derecha, y hacia arriba (0 = línea de mira) y z hacia la boca.
 Escribe assets/figuras/armas.bin y assets/texturas/materiales.png.
     python3 tools/exporta.py   (pip install scikit-image fast-simplification)
 """
-import os, struct
+import os
 import cv2
 import numpy as np
 from scipy.interpolate import PchipInterpolator

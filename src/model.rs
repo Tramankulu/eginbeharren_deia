@@ -325,7 +325,6 @@ pub enum Alpha {
 
 #[derive(Clone, Debug)]
 pub struct Material {
-    pub name: String,
     pub color: [f32; 4],
     /// Índice en `Model::images`
     pub image: Option<usize>,
@@ -692,7 +691,6 @@ impl Model {
                     _ => Alpha::Opaque,
                 };
                 Material {
-                    name: m.get("name").s().unwrap_or("").to_string(),
                     color,
                     image,
                     alpha,
@@ -701,7 +699,7 @@ impl Model {
             })
             .collect();
         let default_mat = materials.len();
-        materials.push(Material { name: "defecto".into(), color: [0.8, 0.8, 0.8, 1.0], image: None, alpha: Alpha::Opaque, double_sided: false });
+        materials.push(Material { color: [0.8, 0.8, 0.8, 1.0], image: None, alpha: Alpha::Opaque, double_sided: false });
 
         // Mallas
         let mut meshes = Vec::new();
@@ -1121,20 +1119,6 @@ pub fn smooth_normals(pos: &[[f32; 3]], idx: &[u32]) -> Vec<[f32; 3]> {
     n.into_iter().map(norm3).collect()
 }
 
-/// Normales suavizadas por posición (fusionando vértices duplicados en las
-/// aristas duras). Sirven para engordar el contorno de tinta sin que se abra.
-pub fn outline_normals(pos: &[[f32; 3]], nrm: &[[f32; 3]]) -> Vec<[f32; 3]> {
-    let key = |p: &[f32; 3]| ((p[0] * 2000.0).round() as i64, (p[1] * 2000.0).round() as i64, (p[2] * 2000.0).round() as i64);
-    let mut acc: HashMap<(i64, i64, i64), [f32; 3]> = HashMap::new();
-    for (p, n) in pos.iter().zip(nrm) {
-        let e = acc.entry(key(p)).or_insert([0.0; 3]);
-        for k in 0..3 {
-            e[k] += n[k];
-        }
-    }
-    pos.iter().map(|p| norm3(acc[&key(p)])).collect()
-}
-
 // ----------------------------------------------------------------------
 // Catálogo de modelos (assets/modelos/modelos.txt)
 // ----------------------------------------------------------------------
@@ -1157,9 +1141,6 @@ impl Entry {
     }
     pub fn text(&self, k: &str) -> Option<&str> {
         self.opts.get(k).map(String::as_str)
-    }
-    pub fn yes(&self, k: &str) -> bool {
-        matches!(self.text(k), Some("si" | "sí" | "1" | "true" | "yes"))
     }
 }
 

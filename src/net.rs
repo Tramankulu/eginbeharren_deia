@@ -4,7 +4,7 @@ use crate::math::*;
 use crate::sim::{Ammo, Cmd, PState};
 use crate::world::Turret;
 
-pub const PROTOCOL: u16 = 24;
+pub const PROTOCOL: u16 = 25;
 pub const DEFAULT_PORT: u16 = 28960;
 pub const MAGIC: [u8; 2] = *b"ED";
 /// Una instantánea cada 2 ticks = 30 por segundo.
@@ -31,9 +31,6 @@ impl W {
     }
     pub fn len(&self) -> usize {
         self.0.len()
-    }
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
     }
     pub fn u8(&mut self, v: u8) {
         self.0.push(v);
@@ -298,16 +295,6 @@ pub mod weapon {
     pub const BASH: u8 = 204;
 }
 
-/// Motivo de una recompensa de experiencia.
-pub mod xp_reason {
-    pub const KILL: u8 = 0;
-    pub const HEADSHOT: u8 = 1;
-    pub const OBJECTIVE: u8 = 2;
-    pub const WIN: u8 = 3;
-    pub const MATCH: u8 = 4;
-    pub const WAVE: u8 = 5;
-}
-
 /// Estado del Cuartel General.
 pub mod hq_state {
     /// Sin cuartel (entre uno y el siguiente)
@@ -332,8 +319,6 @@ pub enum Ev {
     Chat { from: u8, team_only: bool, name: String, text: String },
     Announce { text: String, tone: u8 },
     Whistle,
-    /// Experiencia ganada por un jugador
-    Xp { who: u8, amount: u16, reason: u8 },
     /// Un zombi gruñe o ataca
     Growl { who: u8, pos: V3, attack: bool },
     /// Culatazo (y si ha dado a alguien)
@@ -416,12 +401,6 @@ impl Ev {
                 w.u8(*tone);
             }
             Ev::Whistle => w.u8(11),
-            Ev::Xp { who, amount, reason } => {
-                w.u8(12);
-                w.u8(*who);
-                w.u16(*amount);
-                w.u8(*reason);
-            }
             Ev::Growl { who, pos, attack } => {
                 w.u8(13);
                 w.u8(*who);
@@ -468,7 +447,6 @@ impl Ev {
             9 => Ev::Chat { from: r.u8()?, team_only: r.bool()?, name: r.str()?, text: r.str()? },
             10 => Ev::Announce { text: r.str()?, tone: r.u8()? },
             11 => Ev::Whistle,
-            12 => Ev::Xp { who: r.u8()?, amount: r.u16()?, reason: r.u8()? },
             13 => Ev::Growl { who: r.u8()?, pos: r.near()?, attack: r.bool()? },
             14 => Ev::Melee { who: r.u8()?, pos: r.near()?, hit: r.bool()? },
             15 => Ev::Smoke { pos: r.near()? },
@@ -691,7 +669,7 @@ pub struct PlayerInfo {
     /// Arma en la mano (índice de `GUNS`)
     pub gun: u8,
     pub nation: u8,
-    /// Nivel del jugador; en un zombi, su clase (`sim::zkind`)
+    /// En un zombi, su clase (`sim::zkind`)
     pub level: u8,
     pub bot: bool,
     /// Ametralladora montada que usa (255 = ninguna)
