@@ -295,6 +295,62 @@ pub fn slot_of(kind: GunKind) -> usize {
     }
 }
 
+/// Qué armas se pueden llevar. Lo fija quien crea la partida: un tipo y, sumándole
+/// `ANY_ARMY`, de cualquier ejército.
+pub mod arms {
+    /// Lo de siempre: una corta y una larga
+    pub const CLASSIC: u8 = 0;
+    /// Cualquiera en los dos huecos
+    pub const ALL: u8 = 1;
+    pub const PISTOLS: u8 = 2;
+    pub const SMGS: u8 = 3;
+    pub const RIFLES: u8 = 4;
+    pub const SNIPERS: u8 = 5;
+    pub const SHOTGUNS: u8 = 6;
+    pub const SUPPORT: u8 = 7;
+    pub const COUNT: u8 = 8;
+    pub const ANY_ARMY: u8 = 16;
+    pub const NAMES: [&str; COUNT as usize] = ["Una corta y una larga", "Todas", "Solo pistolas", "Solo subfusiles", "Solo fusiles", "Solo francotirador", "Solo escopetas", "Solo ametralladoras"];
+    /// Como se escriben en las opciones del servidor
+    pub const SHORT: [&str; COUNT as usize] = ["clasicas", "todas", "pistolas", "subfusiles", "fusiles", "francotirador", "escopetas", "ametralladoras"];
+}
+
+/// ¿Entra un arma de ese tipo en el hueco `slot` con la regla `rule`?
+fn fits(rule: u8, kind: GunKind, slot: usize) -> bool {
+    match rule % arms::ANY_ARMY {
+        arms::ALL => true,
+        arms::PISTOLS => kind == GunKind::Pistol,
+        arms::SMGS => kind == GunKind::Smg,
+        arms::RIFLES => matches!(kind, GunKind::Rifle | GunKind::Semi),
+        arms::SNIPERS => kind == GunKind::Sniper,
+        arms::SHOTGUNS => kind == GunKind::Shotgun,
+        arms::SUPPORT => kind == GunKind::Support,
+        _ => slot_of(kind) == slot,
+    }
+}
+
+/// Armas entre las que se elige para el hueco `slot` (0 o 1) con la regla `rule`, las propias
+/// primero. Si el ejército no tiene ninguna de ese tipo, valen las de los demás: nadie se queda sin arma.
+pub fn choices(rule: u8, nat: u8, slot: usize) -> Vec<u8> {
+    let mut all: Vec<u8> = Loadout::carryable(nat).into_iter().filter(|&g| fits(rule, gun(g).kind, slot)).collect();
+    if rule & arms::ANY_ARMY != 0 || all.is_empty() {
+        for &g in TRAINING_GUNS.iter() {
+            // La escopeta la llevan todos: con una basta
+            if fits(rule, gun(g).kind, slot) && !all.iter().any(|&o| gun(o).name == gun(g).name) {
+                all.push(g);
+            }
+        }
+    }
+    all
+}
+
+/// Hueco en el que entra un arma del suelo llevando en la mano la de `hand`, si la regla la
+/// admite. Las del enemigo valen siempre: para eso son un botín.
+pub fn pickup_slot(rule: u8, g: u8, hand: u8) -> Option<usize> {
+    let hand = hand.min(1) as usize;
+    [hand, 1 - hand].into_iter().find(|&k| TRAINING_GUNS.contains(&g) && fits(rule, gun(g).kind, k))
+}
+
 /// Primera arma de una nación con ese tipo.
 pub fn nation_gun(n: u8, kind: GunKind) -> u8 {
     GUNS.iter().position(|g| g.nation == n && g.kind == kind).unwrap_or(0) as u8
@@ -362,16 +418,26 @@ impl Loadout {
 
     /// Las tres armas (corta, larga y pistola) y las granadas para una nación.
     pub fn resolve(&self, nat: u8) -> ([u8; 3], u8) {
+        self.resolve_in(arms::CLASSIC, nat)
+    }
+
+    /// Lo mismo con la regla de armas de la partida.
+    pub fn resolve_in(&self, rule: u8, nat: u8) -> ([u8; 3], u8) {
         if nat == nation::ZOMBIE {
             return ([CLAWS; 3], 0);
         }
-        let all = Loadout::carryable(nat);
-        let guns = [0, 1, 2].map(|slot| {
-            let d = GUNS.get(self.guns[slot] as usize).filter(|d| slot_of(d.kind) == slot);
-            // Si el arma es de otro ejército (al cambiar de bando), la equivalente de este
-            let own = d.and_then(|d| all.iter().find(|&&g| g == self.guns[slot]).or_else(|| all.iter().find(|&&g| gun(g).kind == d.kind)));
-            own.copied().unwrap_or(nation_gun(nat, [GunKind::Smg, GunKind::Rifle, GunKind::Pistol][slot]))
+        let mut guns = [0, 1, 2].map(|slot| {
+            // La pistola de reserva va aparte: no depende del tipo de armas de la partida
+            let all = choices(if slot == 2 { rule & arms::ANY_ARMY } else { rule }, nat, slot);
+            let usual = nation_gun(nat, [GunKind::Smg, GunKind::Rifle, GunKind::Pistol][slot]);
+            // Si el arma no vale aquí (al cambiar de bando), la equivalente; si no, la de siempre
+            let same = GUNS.get(self.guns[slot] as usize).filter(|d| rule % arms::ANY_ARMY != 0 || slot_of(d.kind) == slot).and_then(|d| all.iter().copied().find(|&g| gun(g).kind == d.kind));
+            [Some(self.guns[slot]), same, Some(usual)].into_iter().flatten().find(|g| all.contains(g)).unwrap_or(all[slot % all.len()])
         });
+        // Dos iguales no sirven de nada
+        if guns[0] == guns[1] {
+            guns[1] = choices(rule, nat, 1).into_iter().find(|&g| g != guns[0]).unwrap_or(guns[1]);
+        }
         let mut g = if matches!(gun(guns[1]).kind, GunKind::Support | GunKind::Sniper) { 1 } else { 2 };
         if self.perk == perk::GRENADIER {
             g += 1;
@@ -491,16 +557,6 @@ impl PState {
         [want, 0, 1].into_iter().find(|&k| left(k)).unwrap_or(2)
     }
 
-    /// Entrenamiento: las armas elegidas, sean del ejército que sean.
-    pub fn any_guns(&mut self, lo: &Loadout) {
-        for (k, g) in lo.guns.into_iter().enumerate() {
-            if TRAINING_GUNS.contains(&g) && slot_of(gun(g).kind) == k {
-                self.guns[k] = g;
-                self.ammo[k] = Ammo { mag: gun(g).mag, reserve: gun(g).start_reserve };
-            }
-        }
-    }
-
     /// Entrenamiento: reserva, granadas y humo siempre llenos (recargar, se recarga).
     pub fn refill(&mut self) {
         for k in 0..3 {
@@ -520,7 +576,12 @@ impl PState {
 
     /// Jugador con el equipamiento elegido.
     pub fn equip(pos: V3, yaw: f32, side: u8, nat: u8, lo: &Loadout) -> PState {
-        let (guns, grenades) = lo.resolve(nat);
+        PState::equip_in(arms::CLASSIC, pos, yaw, side, nat, lo)
+    }
+
+    /// Lo mismo con la regla de armas de la partida.
+    pub fn equip_in(rule: u8, pos: V3, yaw: f32, side: u8, nat: u8, lo: &Loadout) -> PState {
+        let (guns, grenades) = lo.resolve_in(rule, nat);
         let extra = if lo.perk == perk::BANDOLIER { 1.5 } else { 1.0 };
         let a = |k: usize| {
             let d = gun(guns[k]);

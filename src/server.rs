@@ -34,6 +34,8 @@ pub struct ServerConfig {
     pub bot_skill: f32,
     /// Nación del bando aliado: estadounidenses, británicos o soviéticos
     pub allied_nation: u8,
+    /// Qué armas se pueden llevar (ver `sim::arms`)
+    pub arms: u8,
     /// Mapas en rotación (números de `world::MAPS`)
     pub maps: Vec<u32>,
     /// Entrenamiento: las personas no mueren, tienen munición sin fin y pueden
@@ -96,6 +98,7 @@ impl Default for ServerConfig {
             bots: 0,
             bot_skill: 0.5,
             allied_nation: nation::US,
+            arms: arms::CLASSIC,
             maps: vec![0],
             training: false,
             wait_humans: false,
@@ -484,6 +487,11 @@ impl Server {
     }
 
     /// En Stalingrado, los Aliados son siempre soviéticos.
+    /// Regla de armas en vigor. Entrenando se prueban las de todos los ejércitos.
+    fn arms(&self) -> u8 {
+        if self.cfg.training { arms::ANY_ARMY } else { self.cfg.arms }
+    }
+
     fn allied_nation(&self) -> u8 {
         if self.world.map_id == STATION { nation::RU } else { self.cfg.allied_nation }
     }
@@ -830,18 +838,15 @@ impl Server {
             let s = self.slots[id].as_mut().unwrap();
             let changed = std::mem::replace(&mut s.army, army) != army;
             let side = s.ps.side;
-            let nat = self.nation_for(id, side);
+            let (nat, rule) = (self.nation_for(id, side), self.arms());
             let s = self.slots[id].as_mut().unwrap();
             let new = Loadout { class: class.min(CLASSES.len() as u8 - 1), perk: perk_id.min(perk::COUNT - 1), guns: [short, long, pistol] };
             let training = self.cfg.training;
             if (new != s.loadout || changed) && s.alive && (s.fresh > 0.0 || training) && !s.ps.is_mounted() && !s.ps.is_carrying() {
                 // Aún no ha entrado en combate: cambiar de armas ya
                 let (pos, yaw, pitch) = (s.ps.pos, s.ps.yaw, s.ps.pitch);
-                s.ps = PState::equip(pos, yaw, side, nat, &new);
+                s.ps = PState::equip_in(rule, pos, yaw, side, nat, &new);
                 s.ps.pitch = pitch;
-                if training {
-                    s.ps.any_guns(&new);
-                }
             }
             s.loadout = new;
             s.ready = s.ready || ready;
@@ -1281,18 +1286,18 @@ impl Server {
         }
     }
 
-    /// Cambia el arma del mismo tipo (corta o larga) por la del suelo más cercana.
+    /// Cambia el arma del mismo tipo (corta o larga; sin esa regla, la de la mano) por la del suelo más cercana.
     fn pickup_weapon(&mut self, id: usize) -> bool {
         let Some(s) = self.slots[id].as_ref() else { return false };
         if s.zombie || s.ps.busy || s.ps.is_mounted() || s.ps.is_carrying() {
             return false;
         }
-        let pos = s.ps.pos;
+        let (pos, rule) = (s.ps.pos, self.arms());
         let Some(k) = self
             .drops
             .iter()
             .enumerate()
-            .filter(|(_, d)| d.0.pos.dist_flat(pos) < 1.4 && !matches!(d.0.gun, AMMO_BOX | AMMO_POUCH) && slot_of(crate::sim::gun(d.0.gun).kind) < 2 && !s.ps.guns.contains(&d.0.gun))
+            .filter(|(_, d)| d.0.pos.dist_flat(pos) < 1.4 && !matches!(d.0.gun, AMMO_BOX | AMMO_POUCH) && pickup_slot(rule, d.0.gun, s.ps.slot).is_some() && !s.ps.guns.contains(&d.0.gun))
             .min_by(|a, b| a.1 .0.pos.dist_flat(pos).partial_cmp(&b.1 .0.pos.dist_flat(pos)).unwrap_or(std::cmp::Ordering::Equal))
             .map(|(k, _)| k)
         else {
@@ -1300,7 +1305,7 @@ impl Server {
         };
         let (info, mag, reserve, _) = self.drops.remove(k);
         let s = self.slots[id].as_mut().unwrap();
-        let slot = slot_of(crate::sim::gun(info.gun).kind);
+        let Some(slot) = pickup_slot(rule, info.gun, s.ps.slot) else { return false };
         let old = (s.ps.guns[slot], s.ps.ammo[slot]);
         s.ps.guns[slot] = info.gun;
         s.ps.ammo[slot] = Ammo { mag, reserve };
@@ -1390,7 +1395,7 @@ impl Server {
         let team = self.slots[id].as_ref().unwrap().team;
         let side = self.side_of(id, team);
         let (pos, yaw) = self.pick_spawn(id, team);
-        let nat = self.nation_for(id, side);
+        let (nat, rule) = (self.nation_for(id, side), self.arms());
         let people = self.human_count().max(1) as f32;
         let zhealth = 60.0 + 12.0 * self.wave as f32;
         let s = self.slots[id].as_mut().unwrap();
@@ -1400,10 +1405,7 @@ impl Server {
             let pistols: Vec<u8> = Loadout::carryable(nat).into_iter().filter(|&g| crate::sim::gun(g).kind == GunKind::Pistol).collect();
             lo.guns[2] = pistols[self.rng.index(pistols.len())];
         }
-        s.ps = PState::equip(pos, yaw, side, if s.zombie { nation::ZOMBIE } else { nat }, &lo);
-        if self.cfg.training && !s.is_bot() {
-            s.ps.any_guns(&s.loadout);
-        }
+        s.ps = PState::equip_in(rule, pos, yaw, side, if s.zombie { nation::ZOMBIE } else { nat }, &lo);
         s.alive = true;
         s.fresh = 12.0;
         s.health = if s.zombie {
@@ -2225,6 +2227,7 @@ impl Server {
                 hq_pos: self.hq_pos,
                 hq_progress: self.hq_progress,
                 allied_nation: self.allied_nation(),
+                arms: self.arms(),
                 map: if builtin(self.world.map_id) { self.world.map_id as u8 } else { 255 },
                 wave: self.wave,
                 zombies_left: self.zombies_left(),
@@ -2331,6 +2334,13 @@ impl Server {
         if !opts.is_empty() {
             let g = opts[self.rng.index(opts.len())];
             guns[slot_of(crate::sim::gun(g).kind)] = g;
+        }
+        if self.arms() % arms::ANY_ARMY != arms::CLASSIC && !zombie {
+            for k in 0..2 {
+                let mut all = choices(self.arms(), nat, k);
+                all.retain(|&g| crate::sim::gun(g).kind != GunKind::Rocket);
+                guns[k] = all[self.rng.index(all.len())];
+            }
         }
         let brain = Brain::new(skill, zombie, (self.rng.f() * 4.0e9) as u64 + id as u64);
         self.slots[id] = Some(Slot {

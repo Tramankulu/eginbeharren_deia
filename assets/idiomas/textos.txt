@@ -293,6 +293,7 @@ Actualizado. Reiniciando el juego… | Eguneratuta. Jokoa berrabiarazten… | Up
 No se pudo actualizar. Hazlo a mano: | Ezin izan da eguneratu. Egin eskuz: | Could not update. Do it by hand: | Impossible de mettre à jour. Faites-le à la main : | Aktualisierung fehlgeschlagen. Von Hand: | Не удалось обновить. Сделайте вручную: | No s'ha pogut actualitzar. Fes-ho a mà: | Non se puido actualizar. Faino a man: | No s'ha pogut actualitzar. Fes-ho a mà: | N'eus ket bet gallet hizivaat. Gra-se gant da zorn :
 No se pudo descargar: {} | Ezin izan da deskargatu: {} | Download failed: {} | Échec du téléchargement : {} | Download fehlgeschlagen: {} | Не удалось загрузить: {} | No s'ha pogut baixar: {} | Non se puido descargar: {} | No s'ha pogut descarregar: {} | N'eus ket bet gallet pellgargañ : {}
 escopeta | eskopeta | shotgun | fusil à pompe | Schrotflinte | дробовик | escopeta | escopeta | | fuzuilh-chase
+pistola | pistola | pistol | pistolet | Pistole | пистолет | pistola | pistola | | pistolenn
 lanzacohetes | jaurtigailua | rocket launcher | lance-roquettes | Raketenwerfer | гранатомёт | llançacoets | lanzafoguetes | | bannerez-fuzeennoù
 Buscando… | Bilatzen… | Searching… | Recherche… | Suche… | Поиск… | Cercant… | Buscando… | | O klask…
 Código de la partida | Partidaren kodea | Game code | Code de la partie | Spielcode | Код игры | Codi de la partida | Código da partida | | Kod ar c'hoariadenn
@@ -410,3 +411,19 @@ LA MEJOR JUGADA | JOKALDIRIK ONENA | BEST PLAY | LA MEILLEURE ACTION | DIE BESTE
 ¡Entendido, seguimos por nuestra cuenta! | Ulertuta, gure kabuz jarraituko dugu! | Got it, we'll carry on alone! | Compris, on continue seuls ! | Verstanden, wir machen allein weiter! | Понял, дальше сами! | Entesos, seguim pel nostre compte! | Entendido, seguimos pola nosa conta! | | Komprenet, kenderc'hel a reomp hon-unan!
 No hay bots de tu equipo cerca | Ez dago zure taldeko botik inguruan | No bots from your team nearby | Aucun bot de ton équipe à proximité | Keine Bots deines Teams in der Nähe | Рядом нет ботов твоей команды | No hi ha bots del teu equip a prop | Non hai bots do teu equipo preto | | N'eus bot ebet eus da skipailh tost
 Pulsa {} para que los bots de tu equipo te sigan | Sakatu {} zure taldeko botek jarrai zaitzaten | Press {} to have your team's bots follow you | Appuie sur {} pour que les bots de ton équipe te suivent | Drücke {}, damit dir die Bots deines Teams folgen | Нажми {}, чтобы боты твоей команды шли за тобой | Prem {} perquè els bots del teu equip et segueixin | Preme {} para que os bots do teu equipo te sigan | Prem {} perquè els bots del teu equip et seguisquen | Pouez war {} evit ma heulio botoù da skipailh ac'hanout
+
+# ---------------------------------------------------------------- Regla de armas
+Armas | Armak | Weapons | Armes | Waffen | Оружие | Armes | Armas | | Armoù
+De qué ejército | Zein armadatakoak | From which army | De quelle armée | Aus welcher Armee | Чьей армии | De quin exèrcit | De que exército | | Eus peseurt arme
+Del tuyo | Zurekoak | Your own | De la vôtre | Aus deiner | Твоей | Del teu | Do teu | | Eus hoc'h hini
+De cualquiera | Edozeinenak | Any | De n'importe laquelle | Aus jeder | Любой | De qualsevol | De calquera | | Eus forzh pehini
+Una corta y una larga | Bat laburra eta bat luzea | One short, one long | Une courte et une longue | Eine kurze, eine lange | Одно короткое и одно длинное | Una curta i una llarga | Unha curta e unha longa | | Unan verr hag unan hir
+Todas | Denak | All | Toutes | Alle | Любое | Totes | Todas | | An holl
+Solo pistolas | Pistolak bakarrik | Pistols only | Pistolets seulement | Nur Pistolen | Только пистолеты | Només pistoles | Só pistolas | | Pistolennoù hepken
+Solo subfusiles | Subfusilak bakarrik | SMGs only | Pistolets-mitrailleurs seulement | Nur Maschinenpistolen | Только пистолеты-пулемёты | Només subfusells | Só subfusís | | Pistolennoù-mindrailher hepken
+Solo fusiles | Fusilak bakarrik | Rifles only | Fusils seulement | Nur Gewehre | Только винтовки | Només fusells | Só fusís | | Fuzuilhoù hepken
+Solo francotirador | Frankotiratzailea bakarrik | Sniper rifles only | Fusils de précision seulement | Nur Scharfschützengewehre | Только снайперские винтовки | Només franctirador | Só francotirador | | Fuzuilhoù resis hepken
+Solo escopetas | Eskopetak bakarrik | Shotguns only | Fusils à pompe seulement | Nur Schrotflinten | Только дробовики | Només escopetes | Só escopetas | | Fuzuilhoù-chase hepken
+Solo ametralladoras | Metrailadoreak bakarrik | Machine guns only | Mitrailleuses seulement | Nur Maschinengewehre | Только пулемёты | Només metralladores | Só metralladoras | | Mindrailherezed hepken
+Primera arma | Lehen arma | First weapon | Première arme | Erste Waffe | Первое оружие | Primera arma | Primeira arma | | Arm kentañ
+Segunda arma | Bigarren arma | Second weapon | Deuxième arme | Zweite Waffe | Второе оружие | Segona arma | Segunda arma | | Eil arm

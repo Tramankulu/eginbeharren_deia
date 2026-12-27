@@ -4,7 +4,7 @@ use crate::math::*;
 use crate::sim::{Ammo, Cmd, PState};
 use crate::world::Turret;
 
-pub const PROTOCOL: u16 = 27;
+pub const PROTOCOL: u16 = 28;
 pub const DEFAULT_PORT: u16 = 28960;
 pub const MAGIC: [u8; 2] = *b"ED";
 /// Una instantánea cada 2 ticks = 30 por segundo.
@@ -798,6 +798,8 @@ pub struct Snapshot {
     pub hq_progress: f32,
     /// Nación de los Aliados en esta partida
     pub allied_nation: u8,
+    /// Qué armas se pueden llevar (ver `sim::arms`)
+    pub arms: u8,
     /// Mapa en juego (ver `world::MAPS`; 255: un escenario propio)
     pub map: u8,
     /// Modo Zombis: oleada actual y zombis que quedan
@@ -945,6 +947,7 @@ impl Snapshot {
         w.v3(self.hq_pos);
         w.f32(self.hq_progress);
         w.u8(self.allied_nation);
+        w.u8(self.arms);
         w.u8(self.map);
         w.u16(self.wave);
         w.u16(self.zombies_left);
@@ -1020,6 +1023,7 @@ impl Snapshot {
         let hq_pos = r.v3()?;
         let hq_progress = r.f32()?;
         let allied_nation = r.u8()?;
+        let arms = r.u8()?;
         let map = r.u8()?;
         let wave = r.u16()?;
         let zombies_left = r.u16()?;
@@ -1073,6 +1077,7 @@ impl Snapshot {
             hq_pos,
             hq_progress,
             allied_nation,
+            arms,
             map,
             wave,
             zombies_left,

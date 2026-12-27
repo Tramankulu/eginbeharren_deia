@@ -76,12 +76,66 @@ fn bots_juegan_cuartel_general() {
     assert!(s.team_scores[0] + s.team_scores[1] > 5, "nadie toma el cuartel");
 }
 
+/// Iban todos por el centro y ahí se mataban: en doce minutos nadie llegaba a la bandera, y si
+/// llegaba no volvía. Aquí tienen que hacer las dos cosas.
 #[test]
-fn bots_juegan_captura_la_bandera() {
-    let mut s = server(vec![Mode::Ctf], 10, Some(3));
-    play(&mut s, 12.0 * 60.0);
-    println!("bandera: {:?}, bajas {}", s.team_scores, total_kills(&s));
-    assert!(total_kills(&s) > 10);
+fn bots_capturan_la_bandera() {
+    let (mut taken, mut scored, mut was) = (0, 0, [flag_state::HOME; 2]);
+    for _ in 0..8 {
+        let mut s = server(vec![Mode::Ctf], 10, Some(3));
+        for _ in 0..5 * 60 * TICK_HZ {
+            s.update();
+            for (was, f) in was.iter_mut().zip(s.flags) {
+                taken += (f.state == flag_state::CARRIED && *was != f.state) as u32;
+                *was = f.state;
+            }
+            scored = scored.max(s.team_scores[0] + s.team_scores[1]);
+            if scored > 0 && taken >= 4 {
+                return;
+            }
+        }
+    }
+    panic!("los bots no juegan a la bandera: cogida {taken} veces, {scored} capturas");
+}
+
+/// La regla de armas de la partida la cumplen el equipo elegido, los bots y lo que se coge del suelo.
+#[test]
+fn cada_partida_decide_que_armas_valen() {
+    let id = |n: &str| GUNS.iter().position(|g| g.name == n).unwrap() as u8;
+    let kinds = |g: &[u8]| g.iter().map(|&g| gun(g).kind).collect::<Vec<_>>();
+    let ask = |a: &str, b: &str| Loadout { guns: [id(a), id(b), 255], ..Default::default() };
+    // Todas: dos largas a la vez, pero cada cual con las de su ejército
+    let two = ask("M1 Garand", "BAR");
+    assert_eq!(two.resolve_in(arms::ALL, nation::US).0[..2], [id("M1 Garand"), id("BAR")]);
+    assert!(two.resolve_in(arms::ALL, nation::DE).0.iter().all(|&g| gun(g).nation == nation::DE));
+    assert_eq!(two.resolve_in(arms::ALL | arms::ANY_ARMY, nation::DE).0[..2], [id("M1 Garand"), id("BAR")]);
+    // Sin la regla, como siempre: una corta y una larga
+    assert_eq!(two.resolve(nation::US).0.map(|g| slot_of(gun(g).kind)), [0, 1, 2]);
+    for rule in 0..arms::COUNT {
+        for nat in 0..4 {
+            for rule in [rule, rule | arms::ANY_ARMY] {
+                let (g, _) = Loadout::default().resolve_in(rule, nat);
+                let opts = [choices(rule, nat, 0), choices(rule, nat, 1)];
+                assert!(opts[0].contains(&g[0]) && opts[1].contains(&g[1]), "regla {rule}, nación {nat}: {g:?}");
+                assert!(g[0] != g[1] || opts[1].len() == 1, "dos veces la misma arma");
+                assert_eq!(gun(g[2]).kind, GunKind::Pistol, "sin pistola de reserva");
+            }
+        }
+    }
+    // Los bots también, y en la mano solo lo permitido
+    for (rule, kind) in [(arms::PISTOLS, GunKind::Pistol), (arms::SHOTGUNS, GunKind::Shotgun), (arms::SNIPERS, GunKind::Sniper)] {
+        let cfg = ServerConfig { port: 0, modes: vec![Mode::Tdm], bots: 8, arms: rule, ..Default::default() };
+        let mut s = Server::bind(cfg).unwrap();
+        play(&mut s, 60.0);
+        for p in s.slots.iter().flatten() {
+            assert_eq!(kinds(&p.ps.guns[..2]), [kind; 2], "{} no cumple la regla {rule}", p.name);
+        }
+        assert!(total_kills(&s) > 0, "con la regla {rule} no pelean");
+    }
+    // Del suelo: a la mano que se lleve, si la regla la admite
+    assert_eq!(pickup_slot(arms::CLASSIC, id("Kar98k"), 0), Some(1));
+    assert_eq!(pickup_slot(arms::ALL, id("Kar98k"), 0), Some(0));
+    assert_eq!(pickup_slot(arms::PISTOLS, id("Kar98k"), 0), None);
 }
 
 #[test]

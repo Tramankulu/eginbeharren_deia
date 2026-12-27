@@ -42,6 +42,8 @@ pub struct Settings {
     pub host_bot_skill: u8,
     /// Nación de los Aliados al crear partida (ver `sim::nation`)
     pub host_nation: u8,
+    /// Qué armas se pueden llevar en ella (ver `sim::arms`)
+    pub host_arms: u8,
     /// Mapa al crear partida o entrenar (ver `world::MAPS`); el siguiente al último, todos
     pub host_map: u8,
     /// Mapas entre los que se salta al azar en la partida que se aloja
@@ -89,6 +91,7 @@ impl Default for Settings {
             host_bots: 8,
             host_bot_skill: 1,
             host_nation: 0,
+            host_arms: 0,
             host_map: 0,
             host_maps: vec![0],
             host_scene: String::new(),
@@ -164,6 +167,7 @@ impl Settings {
                 "servidor_mapas" => s.host_maps = v.split(',').filter_map(|m| m.trim().parse().ok()).filter(|&m| (m as usize) < crate::world::MAPS.len()).collect(),
                 "servidor_mapa_propio" => s.host_scene = v.to_string(),
                 "servidor_aliados" => s.host_nation = crate::sim::parse_nation(v).unwrap_or(0),
+                "servidor_armas" => s.host_arms = v.parse().ok().filter(|a| a % crate::sim::arms::ANY_ARMY < crate::sim::arms::COUNT && *a < 2 * crate::sim::arms::ANY_ARMY).unwrap_or(0),
                 "musica" => s.music = v.parse::<f32>().unwrap_or(0.5).clamp(0.0, 1.0),
                 "arma_corta" => s.guns[0] = v.parse().unwrap_or(255),
                 "arma_larga" => s.guns[1] = v.parse().unwrap_or(255),
@@ -198,10 +202,11 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let mut t = self.base_text();
         t.push_str(&format!(
-            "servidor_bots={}\nservidor_nivel_bots={}\nservidor_aliados={}\nservidor_mapa={}\nservidor_mapas={}\nservidor_mapa_propio={}\nmusica={:.2}\narma_corta={}\narma_larga={}\nventaja={}\nejercito={}\nidioma={}\n",
+            "servidor_bots={}\nservidor_nivel_bots={}\nservidor_aliados={}\nservidor_armas={}\nservidor_mapa={}\nservidor_mapas={}\nservidor_mapa_propio={}\nmusica={:.2}\narma_corta={}\narma_larga={}\nventaja={}\nejercito={}\nidioma={}\n",
             self.host_bots,
             self.host_bot_skill,
             crate::sim::nation_short(self.host_nation),
+            self.host_arms,
             self.host_map,
             self.host_maps.iter().map(|m| m.to_string()).collect::<Vec<_>>().join(","),
             self.host_scene,

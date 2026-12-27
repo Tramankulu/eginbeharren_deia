@@ -23,6 +23,8 @@ fn usage() -> ! {
          --bots N           Rellenar con bots hasta N jugadores (por defecto 0)\n  \
          --nivel-bots N     0 novatos, 1 regulares, 2 veteranos, 3 élite\n  \
          --aliados NACIÓN   eeuu, britanicos o rusos (por defecto eeuu)\n  \
+         --armas TIPO       clasicas (una corta y una larga), todas, pistolas, subfusiles,\n                     fusiles, francotirador, escopetas o ametralladoras\n  \
+         --armas-de QUIÉN   propias (las de tu ejército) o cualquiera\n  \
          --codigo CÓDIGO    Usar siempre este código (tres palabras y un número) en vez de uno nuevo\n\n\
          Para jugar por internet basta con pasar el código que sale al arrancar."
     );
@@ -81,6 +83,24 @@ fn main() {
                     eprintln!("Nación desconocida: usa eeuu, britanicos o rusos");
                     std::process::exit(2)
                 })
+            }
+            "--armas" => {
+                let k = deia::sim::arms::SHORT.iter().position(|n| *n == val(i)).unwrap_or_else(|| {
+                    eprintln!("Tipo de armas desconocido: usa {}", deia::sim::arms::SHORT.join(", "));
+                    std::process::exit(2)
+                });
+                cfg.arms = cfg.arms & deia::sim::arms::ANY_ARMY | k as u8;
+            }
+            "--armas-de" => {
+                cfg.arms = cfg.arms % deia::sim::arms::ANY_ARMY
+                    | match val(i).as_str() {
+                        "propias" => 0,
+                        "cualquiera" => deia::sim::arms::ANY_ARMY,
+                        _ => {
+                            eprintln!("Usa --armas-de propias o --armas-de cualquiera");
+                            std::process::exit(2)
+                        }
+                    }
             }
             "--codigo" => {
                 code = deia::tunel::parse_code(&val(i)).unwrap_or_else(|| {

@@ -106,6 +106,7 @@ fn serializacion_ida_y_vuelta() {
         hq_pos: v3(3.0, 0.0, -2.0),
         hq_progress: 0.25,
         allied_nation: nation::RU,
+        arms: arms::PISTOLS | arms::ANY_ARMY,
         map: 1,
         wave: 3,
         zombies_left: 11,

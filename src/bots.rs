@@ -121,6 +121,8 @@ pub struct Brain {
     role: u8,
     prev_health: f32,
     hurt_t: f32,
+    /// Llevaba la bandera la última vez que decidió a dónde ir
+    had_flag: bool,
     /// A quién está empezando a ver y cuánto (llega a 0,35 para reaccionar)
     noticing: Option<(u8, f32)>,
     /// Rodeo hacia el objetivo (por un flanco) y si ya se ha pasado por él
@@ -195,6 +197,7 @@ impl Brain {
             role,
             prev_health: MAX_HEALTH,
             hurt_t: 99.0,
+            had_flag: false,
             via: None,
             via_done: false,
             noticing: None,
@@ -351,7 +354,13 @@ impl Brain {
         if let Some((p, age)) = self.last_known {
             self.last_known = if age > 12.0 { None } else { Some((p, age + dt)) };
         }
-        let target = self.target.and_then(|id| v.players.iter().find(|p| p.id == id).cloned());
+        let mut target = self.target.and_then(|id| v.players.iter().find(|p| p.id == id).cloned());
+        // Quien va a por la bandera no se para a pelear con quien está lejos: si no, no llega nadie
+        let runner = v.mode == Mode::Ctf && v.phase == Phase::Playing && !self.zombie && keeper(my_team, v) != Some(me);
+        if runner && self.hurt_t > 1.0 && target.as_ref().is_some_and(|t| t.pos.dist(ps.pos) > RUNNER_FIGHT) {
+            target = None;
+            self.last_known = None;
+        }
 
         if self.zombie {
             return self.think_zombie(cmd, v, world, ps, my_team, target);
@@ -382,7 +391,7 @@ impl Brain {
                 Plan::Gun { until, k } if self.t < until && health > 55.0 && target.as_ref().map_or(true, |t| t.pos.dist(ps.pos) > 12.0) && gun_free(v, world, me, k) => {}
                 _ => {
                     self.plan = Plan::Advance;
-                    if target.is_none() && self.follow.is_none() && self.t > self.gun_after {
+                    if target.is_none() && !runner && self.follow.is_none() && self.t > self.gun_after {
                         self.gun_after = self.t + 6.0;
                         if let Some(k) = self.pick_gun(me, my_team, v, world, ps) {
                             self.plan = Plan::Gun { k, until: self.t + 15.0 };
@@ -414,7 +423,7 @@ impl Brain {
                                     return cmd;
                                 }
                             }
-                            if age > 2.0 && age < 8.0 && self.follow.is_none() && self.rng.chance(0.25) {
+                            if !runner && age > 2.0 && age < 8.0 && self.follow.is_none() && self.rng.chance(0.25) {
                                 let side = if self.rng.chance(0.5) { 1.0 } else { -1.0 };
                                 let to = (lk - ps.pos).flat().norm();
                                 let perp = to.cross(V3::UP).norm() * side;
@@ -483,10 +492,10 @@ impl Brain {
             if self.strafe_t <= 0.0 {
                 self.strafe_t = self.rng.range(0.5, 1.4);
                 self.strafe = [-1.0, 0.0, 1.0][self.rng.index(3)];
-                self.crouch_t = if self.rng.chance(0.25) { self.rng.range(1.0, 2.5) } else { 0.0 };
+                self.crouch_t = if !runner && self.rng.chance(0.25) { self.rng.range(1.0, 2.5) } else { 0.0 };
                 // De lejos y con un arma larga, a veces se tumba si desde el suelo lo sigue viendo
                 let long = matches!(def.kind, GunKind::Rifle | GunKind::Semi | GunKind::Sniper | GunKind::Support);
-                if let Some(t) = target.as_ref().filter(|t| long && self.prone_t <= 0.0 && t.pos.dist(ps.pos) > 20.0) {
+                if let Some(t) = target.as_ref().filter(|t| long && !runner && self.prone_t <= 0.0 && t.pos.dist(ps.pos) > 20.0) {
                     if self.rng.chance(0.4) && world.sight(ps.pos + V3::UP * PRONE_EYE, t.eye) {
                         self.prone_t = self.rng.range(3.0, 6.0);
                     }
@@ -817,6 +826,20 @@ impl Brain {
         }
     }
 
+    /// Como `route`, pero por fuera: por el centro van todos y no pasa nadie.
+    fn by_the_edge(&mut self, world: &World, from: V3, to: V3) -> V3 {
+        if !self.via_done && self.via.is_none() && from.dist_flat(to) > 50.0 {
+            let dir = (to - from).flat().norm();
+            let side = dir.cross(V3::UP).norm() * if self.rng.chance(0.5) { 1.0 } else { -1.0 };
+            let lim = world.half - 6.0;
+            let want = from.lerp(to, 0.5).flat() * 0.4 + side * self.rng.range(38.0, 60.0);
+            let want = v3(want.x.clamp(-lim, lim), 0.0, want.z.clamp(-lim, lim));
+            self.via = world.waypoints.iter().copied().min_by(|a, b| a.dist_flat(want).total_cmp(&b.dist_flat(want)));
+        }
+        self.via_done |= self.via.is_none_or(|p| p.dist_flat(from) < 6.0);
+        if self.via_done { to } else { self.via.unwrap_or(to) }
+    }
+
     fn wants_use(&self, my_team: u8, v: &BotView, ps: &PState) -> bool {
         if v.mode != Mode::Sd || v.phase != Phase::Playing {
             return false;
@@ -847,7 +870,7 @@ impl Brain {
         }
         let own = self.objective(me, team, v, world, ps);
         // Lejos del objetivo se avanza con la escuadra; al llegar, cada uno a lo suyo
-        if carrying || own.dist_flat(ps.pos) < 20.0 {
+        if carrying || own.dist_flat(ps.pos) < 20.0 || v.mode == Mode::Ctf && keeper(team, v) == Some(me) {
             return own;
         }
         let squad = squad(me, team, v);
@@ -892,14 +915,21 @@ impl Brain {
                 let mine = v.flags[team as usize % 2];
                 let theirs = v.flags[1 - team as usize % 2];
                 let carrying = theirs.state == flag_state::CARRIED && theirs.carrier == me;
-                if carrying {
-                    return v.flag_bases[team as usize % 2];
+                if carrying != self.had_flag {
+                    // Otro viaje, otro camino
+                    self.had_flag = carrying;
+                    self.via = None;
+                    self.via_done = false;
                 }
-                // Recuperar la nuestra si se la llevan
-                if mine.state != flag_state::HOME && (self.role < 2 || mine.state == flag_state::DROPPED) {
+                if carrying {
+                    return self.by_the_edge(world, ps.pos, v.flag_bases[team as usize % 2]);
+                }
+                // Recuperar la nuestra si se la llevan; todos, si también tenemos la suya: sin la
+                // nuestra en casa no hay punto
+                if mine.state != flag_state::HOME && (self.role < 2 || keeper(team, v) == Some(me) || mine.state == flag_state::DROPPED || theirs.state == flag_state::CARRIED) {
                     return mine.pos;
                 }
-                if self.role == 0 {
+                if keeper(team, v) == Some(me) {
                     // Defensor: cerca de la base
                     let base = v.flag_bases[team as usize % 2];
                     return if ps.pos.dist_flat(base) > 10.0 { base } else { wander(self, world) };
@@ -908,7 +938,7 @@ impl Brain {
                     // Escoltar al compañero que la lleva
                     return v.players.iter().find(|p| p.id == theirs.carrier).map(|p| p.pos).unwrap_or(theirs.pos);
                 }
-                self.route(world, ps.pos, theirs.pos)
+                self.by_the_edge(world, ps.pos, theirs.pos)
             }
             Mode::Sd => {
                 let site = v.bomb_sites[(if v.bomb_state == bomb_state::PLANTED { v.bomb_site as usize } else { (self.role % 2) as usize }) % 2];
@@ -947,9 +977,20 @@ impl Brain {
 /// Cuántos bots avanzan juntos.
 const SQUAD: usize = 3;
 
+/// A quien lleva la bandera o va a por ella solo lo para un enemigo a menos de estos metros.
+const RUNNER_FIGHT: f32 = 22.0;
+
+/// En «Captura la bandera», el bot que se queda guardando la suya. Con uno por equipo basta:
+/// antes tocaba al azar y a veces se quedaba la escuadra entera.
+fn keeper(team: u8, v: &BotView) -> Option<u8> {
+    let mut mates = v.players.iter().filter(|p| p.team == team && !p.zombie);
+    let last = mates.clone().filter(|p| p.bot).last()?;
+    (mates.nth(2).is_some()).then_some(last.id)
+}
+
 /// La escuadra de `me`, él incluido. La guía el primero que siga en pie.
 fn squad(me: u8, team: u8, v: &BotView) -> Vec<&PView> {
-    let bots: Vec<&PView> = v.players.iter().filter(|p| v.teams && p.bot && !p.zombie && p.team == team).collect();
+    let bots: Vec<&PView> = v.players.iter().filter(|p| v.teams && p.bot && !p.zombie && p.team == team && (p.id == me || v.mode != Mode::Ctf || keeper(team, v) != Some(p.id))).collect();
     let k = bots.iter().position(|p| p.id == me).unwrap_or(0);
     bots.chunks(SQUAD).nth(k / SQUAD).unwrap_or_default().to_vec()
 }

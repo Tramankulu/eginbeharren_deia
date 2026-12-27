@@ -515,7 +515,8 @@ impl NetClient {
                 // Lo que se coge del suelo pasa a la mano
                 if let Ev::Pickup { who, gun, weapon: true, .. } = e {
                     if who == self.my_id {
-                        self.slot = slot_of(crate::sim::gun(gun).kind) as u8;
+                        let rule = self.snap.as_ref().map_or(0, |s| s.arms);
+                        self.slot = crate::sim::pickup_slot(rule, gun, self.slot).unwrap_or(0) as u8;
                     }
                 }
                 if let Ev::Kill { killer, victim, .. } = e {

@@ -25,7 +25,7 @@ use deia::shader;
 use deia::tunel::{State as TunnelState, Tunnel};
 use teclas::{Action, Keys, ACTIONS};
 use deia::model::OwnMap;
-use deia::sim::{gun, slot_of, zkind, TRAINING_GUNS, mounted_gun, MOUNT_RANGE, NO_TURRET, nation, nation_name, perk, perk_info, team_name, GunKind, Loadout, GUNS, MAX_HEALTH, stance, STAND_EYE};
+use deia::sim::{arms, choices, gun, slot_of, zkind, TRAINING_GUNS, mounted_gun, MOUNT_RANGE, NO_TURRET, nation, nation_name, perk, perk_info, team_name, GunKind, Loadout, GUNS, MAX_HEALTH, stance, STAND_EYE};
 use deia::world::{Aabb, World};
 use macroquad::audio::{load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
 use macroquad::miniquad::{BlendState, BlendValue, Equation};
@@ -1579,6 +1579,7 @@ impl App {
             bots: if self.settings.host_bots == 1 { 2 } else { self.settings.host_bots as usize },
             bot_skill: deia::server::bot_skill_of(self.settings.host_bot_skill),
             allied_nation: self.settings.host_nation,
+            arms: self.settings.host_arms,
             maps: self.settings.host_maps.iter().map(|&m| m as u32).collect(),
             shuffle: true,
             // Con bots se puede empezar a jugar solo
@@ -1986,7 +1987,12 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let d = stepper(x, 342.0, col, "Nivel de los bots", levels[self.settings.host_bot_skill.min(3) as usize]);
         self.settings.host_bot_skill = (self.settings.host_bot_skill as i32 + d).clamp(0, 3) as u8;
         self.nation_stepper(x, 382.0, col);
-        self.pick_host_map(Rect::new(x2, 262.0, col, 154.0), Rect::new(x, 428.0, w, 46.0), true);
+        let kind = self.settings.host_arms % arms::ANY_ARMY;
+        let d = stepper(x2, 342.0, col, "Armas", arms::NAMES[kind as usize]);
+        let kind = (kind as i32 + d).rem_euclid(arms::COUNT as i32) as u8;
+        let any = (self.settings.host_arms >= arms::ANY_ARMY) ^ (stepper(x2, 382.0, col, "De qué ejército", if self.settings.host_arms >= arms::ANY_ARMY { "De cualquiera" } else { "Del tuyo" }) != 0);
+        self.settings.host_arms = kind + any as u8 * arms::ANY_ARMY;
+        self.pick_host_map(Rect::new(x2, 262.0, col, 72.0), Rect::new(x, 428.0, w, 46.0), true);
 
         let line = |s: &str, y: f32, size: f32, c: Color| txt(s, x, y, fit(FontKind::Ui, s, size, w), c);
         line("Modos (al acabar se salta al azar entre los que marques):", 500.0, 20.0, CREAM);
@@ -3566,8 +3572,8 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 });
                 // Arma en el suelo
                 if near_turret.is_none() {
-                    if let Some(d) = s.drops.iter().filter(|d| d.pos.dist_flat(p.pos) < 1.4 && !matches!(d.gun, deia::sim::AMMO_BOX | deia::sim::AMMO_POUCH) && slot_of(gun(d.gun).kind) < 2 && !p.guns.contains(&d.gun)).min_by(|a, b| a.pos.dist_flat(p.pos).partial_cmp(&b.pos.dist_flat(p.pos)).unwrap()) {
-                        txt_c(&format!("Pulsa {use_k} para cambiar tu {} por el {}", gun(p.guns[slot_of(gun(d.gun).kind)]).name, gun(d.gun).name), cx, cy + 150.0, 22.0, GOLD);
+                    if let Some(d) = s.drops.iter().filter(|d| d.pos.dist_flat(p.pos) < 1.4 && !matches!(d.gun, deia::sim::AMMO_BOX | deia::sim::AMMO_POUCH) && deia::sim::pickup_slot(s.arms, d.gun, p.slot).is_some() && !p.guns.contains(&d.gun)).min_by(|a, b| a.pos.dist_flat(p.pos).partial_cmp(&b.pos.dist_flat(p.pos)).unwrap()) {
+                        txt_c(&format!("Pulsa {use_k} para cambiar tu {} por el {}", gun(p.guns[deia::sim::pickup_slot(s.arms, d.gun, p.slot).unwrap_or(0)]).name, gun(d.gun).name), cx, cy + 150.0, 22.0, GOLD);
                     }
                 }
                 if let Some((_, t)) = near_turret {
@@ -4106,18 +4112,13 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
 
     /// Armas (corta y larga) que se llevarán con el ejército a la vista.
     fn kit_guns(&self) -> [u8; 2] {
-        let guns = self.settings.guns;
-        let ([short, long, _], _) = self.loadout().resolve(self.kit_nation);
-        let mut cur = [short, long];
-        if self.training() {
-            // Entrenando valen las de cualquier ejército
-            for (k, g) in guns.into_iter().take(2).enumerate() {
-                if TRAINING_GUNS.contains(&g) && slot_of(gun(g).kind) == k {
-                    cur[k] = g;
-                }
-            }
-        }
-        cur
+        let ([first, second, _], _) = self.loadout().resolve_in(self.arms(), self.kit_nation);
+        [first, second]
+    }
+
+    /// Regla de armas de la partida en la que se está.
+    fn arms(&self) -> u8 {
+        self.client.as_ref().and_then(|c| c.snap.as_ref()).map_or(0, |s| s.arms)
     }
 
     /// Lo que tarda el soldado en saludar, o en recargar (algo más despacio que en la partida) y encarar.
@@ -4225,7 +4226,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         // Pasos: se puede volver atrás pulsando en ellos
         let mouse: Vec2 = mouse_position().into();
         let click = is_mouse_button_pressed(MouseButton::Left);
-        for (k, name) in ["Ejército", "Arma corta", "Arma larga"].into_iter().enumerate() {
+        for (k, name) in (if self.arms() % arms::ANY_ARMY == arms::CLASSIC { ["Ejército", "Arma corta", "Arma larga"] } else { ["Ejército", "Primera arma", "Segunda arma"] }).into_iter().enumerate() {
             let r = Rect::new(px + k as f32 * (pw + 8.0) / 3.0, y + 14.0, (pw - 16.0) / 3.0, 40.0);
             let on = self.kit_step == k as u8;
             let open = ready || k as u8 <= self.kit_step;
@@ -4249,8 +4250,13 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 Color::new(0.12, 0.12, 0.1, 0.85)
             };
             round_rect(r, 6.0, bg);
+            if side < 0.0 {
+                // Casilla estrecha: el nombre arriba y el arma debajo
+                txt(title, r.x + 10.0, r.y + 17.0, 15.0, CREAM);
+                return hover && click;
+            }
             let big = (r.h * 0.42).clamp(15.0, 24.0);
-            txt(title, r.x + 14.0, r.y + r.h * 0.48, big, CREAM);
+            txt(title, r.x + 14.0, r.y + r.h * 0.48, fit(FontKind::Ui, title, big, r.w - side - 24.0), CREAM);
             if r.h >= 38.0 {
                 txt(sub, r.x + 14.0, r.y + r.h * 0.84, fit(FontKind::Ui, sub, 14.0, r.w - side - 24.0), DIM);
             }
@@ -4265,14 +4271,21 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             GunKind::Sniper => "con mira telescópica",
             GunKind::Shotgun => "escopeta",
             GunKind::Rocket => "lanzacohetes",
+            GunKind::Pistol => "pistola",
             _ => "",
         };
         // Un clic de este fotograma en los pasos no vale también para la lista
         let step = if self.kit_step == before { before } else { 9 };
-        let all = Loadout::carryable(self.kit_nation);
         let list: Vec<u8> = match step {
             0 => armies.clone(),
-            1 | 2 => all.into_iter().filter(|&g| slot_of(gun(g).kind) == step as usize - 1).collect(),
+            // La que ya se lleva en el otro hueco no se repite
+            1 | 2 => {
+                let mut all = choices(self.arms(), self.kit_nation, step as usize - 1);
+                if step == 2 && all.len() > 1 {
+                    all.retain(|&g| g != guns[0]);
+                }
+                all
+            }
             _ => Vec::new(),
         };
         let cur = match step {
@@ -4281,18 +4294,23 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         };
         let top = y + 66.0;
         let foot = y + h - if step == 2 { 146.0 } else { 86.0 };
-        let row = ((foot - top) / list.len().max(1) as f32).min(if step == 0 { 92.0 } else { 58.0 });
+        // Con las armas de todos los ejércitos no caben en una columna
+        let cols = list.len().div_ceil(10).max(1);
+        let lines = list.len().div_ceil(cols).max(1);
+        let row = ((foot - top) / lines as f32).min(if step == 0 { 92.0 } else { 58.0 });
+        let cw = (pw + 6.0) / cols as f32;
         let mut pick = None;
         let mut pictures = Vec::new();
         for (k, &g) in list.iter().enumerate() {
-            let r = Rect::new(px, top + k as f32 * row, pw, row - 6.0);
+            let r = Rect::new(px + (k / lines) as f32 * cw, top + (k % lines) as f32 * row, cw - 6.0, row - 6.0);
             let hit = if step == 0 {
                 let side = if g == nation::DE { "Eje" } else { "Aliados" };
                 item(r, g == cur, nation_name(g), side, 0.0)
             } else {
                 let d = gun(g);
-                pictures.push((g, Rect::new(r.x + r.w - 214.0, r.y + 3.0, 204.0, r.h - 6.0)));
-                item(r, g == cur, d.name, &format!("{} · cargador {}", kind_name(d), d.mag), 220.0)
+                let (side, at) = if cols == 1 { (220.0, Rect::new(r.x + r.w - 214.0, r.y + 3.0, 204.0, r.h - 6.0)) } else { (-1.0, Rect::new(r.x + 10.0, r.y + 21.0, r.w - 20.0, r.h - 24.0)) };
+                pictures.push((g, at));
+                item(r, g == cur, d.name, &format!("{} · cargador {}", kind_name(d), d.mag), side)
             };
             if hit {
                 pick = Some((g, true));
