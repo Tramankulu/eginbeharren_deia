@@ -23,7 +23,7 @@ Usa siempre `--release`: sin optimizar, las pruebas con bots no llegan a tiempo.
 - El idioma de serie es el **euskera**. Hay diez en total.
 - Sin barra de salud, sin rangos ni desbloqueos.
 - Solo **Windows y Ubuntu**: la versión para Mac se probó y se descartó.
-- Antes de aparecer se eligen ejército y **dos armas**: corta y larga, y en la partida se rota entre las dos. La **pistola** la pone el juego y no se puede elegir: sale sola cuando las otras dos se quedan sin balas (en el entrenamiento sí se pueden probar todas). Quien crea una partida con bots no empieza sin elegir.
+- Antes de aparecer se eligen ejército y **dos armas**: corta y larga, salvo que quien crea la partida ponga otra regla (`sim::arms`), y en la partida se rota entre las dos. La **pistola** la pone el juego y no se puede elegir: sale sola cuando las otras dos se quedan sin balas (en el entrenamiento sí se pueden probar todas). Quien crea una partida con bots no empieza sin elegir.
 - Todo lo que se incluya tiene que ser **libre**: hecho aquí o de dominio público (CC0). Se apunta de
   dónde sale (`assets/sonidos/CREDITOS.md`). Nada extraído de otros juegos.
 - **Licencia:** gratis para uso no comercial; quien gane dinero con el juego paga, salvo con vídeos y
@@ -32,6 +32,7 @@ Usa siempre `--release`: sin optimizar, las pruebas con bots no llegan a tiempo.
 - El aspecto lo marcan `docs/referencias/` y `tools/laminas/`: formas redondeadas y suaves,
   sombra en dos tonos, contorno de tinta. El modelo es el dibujo a mano de las películas de Studio Ghibli,
   en **forma y color** (volúmenes blandos, pintura de gouache, tonos naturales), sin copiar sus personajes ni escenas.
+- La **voz** va cifrada y el servidor solo la manda a quien puede oírla (`Server::hears`): por equipos y jugando, a los suyos. No se graba en los vídeos.
 - Las partidas por internet van cifradas (`src/tunel.rs`). No añadas nada que abra puertos o mande datos sin cifrar.
 
 ## Reglas del código

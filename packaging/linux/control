@@ -3,7 +3,7 @@ Version: @VERSION@
 Section: games
 Priority: optional
 Architecture: amd64
-Depends: libgl1, libx11-6, libxi6, libasound2 | libasound2t64
+Depends: libgl1, libx11-6, libxi6, libasound2 | libasound2t64, libstdc++6
 Recommends: curl | wget, pkexec | policykit-1
 Maintainer: Eginbeharraren deia <eginbeharraren-deia@example.com>
 Description: Shooter multijugador en línea de la Segunda Guerra Mundial

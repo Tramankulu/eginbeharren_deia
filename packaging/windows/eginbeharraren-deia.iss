@@ -36,6 +36,7 @@ Source: "..\..\target\release\eginbeharraren-deia-server.exe"; DestDir: "{app}";
 Source: "..\..\assets\icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}\licencias"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "..\..\assets\fonts\*.txt"; DestDir: "{app}\licencias"; Flags: ignoreversion
+Source: "..\..\assets\licencias\*.txt"; DestDir: "{app}\licencias"; Flags: ignoreversion
 Source: "servidor-dedicado.bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\modelos\*"; DestDir: "{app}\assets\modelos"; Flags: ignoreversion recursesubdirs createallsubdirs
 

@@ -1,6 +1,6 @@
 [package]
 name = "eginbeharraren-deia"
-version = "0.45.0"
+version = "0.46.0"
 edition = "2021"
 description = "Shooter multijugador en línea de la Segunda Guerra Mundial"
 license = "PolyForm-Noncommercial-1.0.0"
@@ -34,6 +34,9 @@ lewton = "0.9"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "macros"] }
 # Cifrar la voz (ya incluido en iroh)
 ring = "0.17"
+# Guardar repeticiones en MP4: imagen (OpenH264, BSD) y sonido (AAC, MIT)
+openh264 = "0.9"
+ruaac = "0.2"
 
 # Micrófono y auriculares. En Ubuntu, con lo que ya usa el sonido del juego: en Windows basta con el sistema
 [target.'cfg(target_os = "linux")'.dependencies]

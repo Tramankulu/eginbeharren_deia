@@ -87,7 +87,7 @@ impl App {
             let _ = p.wait();
         }
         if let Some(s) = &self.sounds.intro {
-            stop_sound(s);
+            stop_sound(&s.sound);
         }
         self.fx.clear();
         self.shake = 0.0;

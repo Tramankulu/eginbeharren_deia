@@ -334,12 +334,7 @@ fn fits(rule: u8, kind: GunKind, slot: usize) -> bool {
 pub fn choices(rule: u8, nat: u8, slot: usize) -> Vec<u8> {
     let mut all: Vec<u8> = Loadout::carryable(nat).into_iter().filter(|&g| fits(rule, gun(g).kind, slot)).collect();
     if rule & arms::ANY_ARMY != 0 || all.is_empty() {
-        for &g in TRAINING_GUNS.iter() {
-            // La escopeta la llevan todos: con una basta
-            if fits(rule, gun(g).kind, slot) && !all.iter().any(|&o| gun(o).name == gun(g).name) {
-                all.push(g);
-            }
-        }
+        all.extend(TRAINING_GUNS.iter().filter(|&&g| gun(g).nation != nat && fits(rule, gun(g).kind, slot)));
     }
     all
 }

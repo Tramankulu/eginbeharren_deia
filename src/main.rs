@@ -10,6 +10,7 @@ mod ajustes;
 mod intro;
 mod teclas;
 
+use deia::video::{Film, Note, Source};
 use deia::client::{resolve, FrameInput, LanScanner, LocalFx, NetClient, Status};
 use deia::config::Settings;
 use deia::lang;
@@ -30,7 +31,7 @@ use deia::world::{Aabb, World, PLANKS};
 use macroquad::audio::{load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
 use macroquad::miniquad::{BlendState, BlendValue, Equation};
 use macroquad::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -128,12 +129,24 @@ fn with_alpha(c: Color, a: f32) -> Color {
 // ----------------------------------------------------------------------
 
 /// Un sonido en cinco posiciones, de izquierda a derecha, para oír de dónde viene.
-struct Spatial([Option<Sound>; 5]);
+struct Spatial([Option<Snd>; 5]);
+
+/// Un sonido y de dónde sale, para poder rehacerlo al guardar un vídeo.
+struct Snd {
+    sound: Sound,
+    src: Source,
+    pan: f32,
+}
+
+async fn load(bytes: &[u8], src: Source, pan: f32) -> Option<Snd> {
+    Some(Snd { sound: load_sound_from_bytes(bytes).await.ok()?, src, pan })
+}
 
 async fn spatial(samples: Vec<f32>) -> Spatial {
-    let mut v: [Option<Sound>; 5] = [None, None, None, None, None];
-    for (k, pan) in [-1.0f32, -0.5, 0.0, 0.5, 1.0].iter().enumerate() {
-        v[k] = load_sound_from_bytes(&sfx::to_wav_stereo(&samples, *pan)).await.ok();
+    let mut v: [Option<Snd>; 5] = [None, None, None, None, None];
+    let samples = Arc::new(samples);
+    for (k, pan) in [-1.0f32, -0.5, 0.0, 0.5, 1.0].into_iter().enumerate() {
+        v[k] = load(&sfx::to_wav_stereo(&samples, pan), Source::Pcm(samples.clone()), pan).await;
     }
     Spatial(v)
 }
@@ -146,20 +159,22 @@ async fn spatials(v: &[&[u8]]) -> Vec<Spatial> {
     out
 }
 
-async fn oggs(v: &[&[u8]]) -> Vec<Option<Sound>> {
+async fn oggs(v: &[&'static [u8]]) -> Vec<Option<Snd>> {
     let mut out = Vec::new();
     for o in v {
-        out.push(load_sound_from_bytes(o).await.ok());
+        out.push(load(o, Source::Ogg(o), 0.0).await);
     }
     out
 }
 
+const INTRO: &[u8] = include_bytes!("../assets/sonidos/intro.ogg");
+
 struct Sounds {
     /// Disparo de cada familia (`grabado::tiro`): tres tomas de cerca, una para
     /// los demás, y el soplido de los lanzacohetes
-    guns: Vec<Vec<Option<Sound>>>,
+    guns: Vec<Vec<Option<Snd>>>,
     guns_at: Vec<Spatial>,
-    rocket: Option<Sound>,
+    rocket: Option<Snd>,
     rocket_at: Spatial,
     far_rifle: Vec<Spatial>,
     far_smg: Vec<Spatial>,
@@ -168,44 +183,49 @@ struct Sounds {
     zombie_attack: Vec<Spatial>,
     zombie_death: Vec<Spatial>,
     /// Piezas del arma y equipo, en el orden de `Pieza`
-    parts: Vec<Option<Sound>>,
-    breath: Vec<Option<Sound>>,
-    weak: Vec<Option<Sound>>,
-    claw: Option<Sound>,
-    heartbeat: Option<Sound>,
-    walk: Vec<Option<Sound>>,
-    run: Vec<Option<Sound>>,
+    parts: Vec<Option<Snd>>,
+    breath: Vec<Option<Snd>>,
+    weak: Vec<Option<Snd>>,
+    claw: Option<Snd>,
+    heartbeat: Option<Snd>,
+    walk: Vec<Option<Snd>>,
+    run: Vec<Option<Snd>>,
     walk_at: Vec<Spatial>,
     run_at: Vec<Spatial>,
-    jump: Option<Sound>,
-    land: Option<Sound>,
+    jump: Option<Snd>,
+    land: Option<Snd>,
     impact: Spatial,
-    whiz: Option<Sound>,
-    pin: Option<Sound>,
-    swing: Option<Sound>,
+    whiz: Option<Snd>,
+    pin: Option<Snd>,
+    swing: Option<Snd>,
     bash: Vec<Spatial>,
     flesh: Vec<Spatial>,
-    ouch: Vec<Option<Sound>>,
+    ouch: Vec<Option<Snd>>,
     ouch_at: Vec<Spatial>,
     death: Vec<Spatial>,
     hiss: Spatial,
     /// Bucles de fondo: ambiente de batalla (en partida) y música (en los menús)
-    ambience: Option<Sound>,
+    ambience: Option<Snd>,
     music: Option<Sound>,
-    intro: Option<Sound>,
+    intro: Option<Snd>,
     /// Qué bucle suena: 0 ninguno, 1 música, 2 ambiente
     bg: u8,
     bg_volume: f32,
-    ping: Option<Sound>,
-    hurt: Option<Sound>,
-    bounce: Option<Sound>,
-    throw: Option<Sound>,
-    whistle: Option<Sound>,
+    ping: Option<Snd>,
+    hurt: Option<Snd>,
+    bounce: Option<Snd>,
+    throw: Option<Snd>,
+    whistle: Option<Snd>,
     volume: f32,
+    /// Lo que va sonando mientras se graba un vídeo
+    log: RefCell<Option<Vec<Note>>>,
+    /// Segundo de la grabación en curso
+    now: Cell<f32>,
 }
 
-async fn snd(samples: Vec<f32>) -> Option<Sound> {
-    load_sound_from_bytes(&sfx::to_wav(&samples)).await.ok()
+async fn snd(samples: Vec<f32>) -> Option<Snd> {
+    let wav = sfx::to_wav(&samples);
+    load(&wav, Source::Pcm(Arc::new(samples)), 0.0).await
 }
 
 impl Sounds {
@@ -251,7 +271,7 @@ impl Sounds {
             ambience: snd(sfx::ambience()).await,
             // Himno original, compuesto y grabado por `tools/musica.py`
             music: load_sound_from_bytes(include_bytes!("../assets/sonidos/himno.ogg")).await.ok(),
-            intro: load_sound_from_bytes(include_bytes!("../assets/sonidos/intro.ogg")).await.ok(),
+            intro: load(INTRO, Source::Ogg(INTRO), 0.0).await,
             bg: 0,
             bg_volume: -1.0,
             ping: snd(sfx::ping()).await,
@@ -260,6 +280,8 @@ impl Sounds {
             throw: snd(sfx::throw()).await,
             whistle: snd(sfx::whistle()).await,
             volume,
+            log: Default::default(),
+            now: Cell::new(0.0),
         }
     }
     /// Para oír cómo queda el volumen.
@@ -289,13 +311,13 @@ impl Sounds {
     /// Cambia el bucle de fondo (0 nada, 1 música, 2 ambiente) y su volumen.
     fn background(&mut self, which: u8, volume: f32) {
         if which != self.bg {
-            for s in [&self.music, &self.ambience].into_iter().flatten() {
+            for s in [self.music.as_ref(), self.ambience.as_ref().map(|s| &s.sound)].into_iter().flatten() {
                 stop_sound(s);
             }
             let s = match which {
-                1 => &self.music,
-                2 => &self.ambience,
-                _ => &None,
+                1 => self.music.as_ref(),
+                2 => self.ambience.as_ref().map(|s| &s.sound),
+                _ => None,
             };
             if let Some(s) = s {
                 play_sound(s, PlaySoundParams { looped: true, volume });
@@ -303,18 +325,29 @@ impl Sounds {
             self.bg = which;
             self.bg_volume = volume;
         } else if (volume - self.bg_volume).abs() > 0.01 {
-            for s in [&self.music, &self.ambience].into_iter().flatten() {
+            for s in [self.music.as_ref(), self.ambience.as_ref().map(|s| &s.sound)].into_iter().flatten() {
                 set_sound_volume(s, volume);
             }
             self.bg_volume = volume;
         }
     }
 
-    fn play(&self, s: &Option<Sound>, v: f32) {
+    /// Empieza a apuntar lo que suena, con el ambiente de fondo.
+    fn start_log(&self) {
+        self.now.set(0.0);
+        let bed = self.ambience.as_ref().map(|s| Note { at: 0.0, src: s.src.clone(), pan: 0.0, volume: 0.2, looped: true });
+        *self.log.borrow_mut() = Some(bed.into_iter().collect());
+    }
+
+    fn play(&self, s: &Option<Snd>, v: f32) {
         if let Some(s) = s {
             let volume = (v * self.volume).clamp(0.0, 1.0);
             if volume > 0.01 {
-                play_sound(s, PlaySoundParams { looped: false, volume });
+                play_sound(&s.sound, PlaySoundParams { looped: false, volume });
+            }
+            if let Some(log) = self.log.borrow_mut().as_mut() {
+                // En el vídeo, a volumen normal aunque aquí se juegue bajito
+                log.push(Note { at: self.now.get(), src: s.src.clone(), pan: s.pan, volume: v.clamp(0.0, 1.0), looped: false });
             }
         }
     }
@@ -1279,6 +1312,10 @@ struct App {
     muted: Vec<String>,
     /// Lista de voces, en el menú de pausa
     voices: bool,
+    /// Repetición que se está grabando y segundos que lleva
+    film: Option<(Film, f32)>,
+    /// Vídeos que se están escribiendo
+    filmed: Vec<Arc<std::sync::Mutex<Option<Result<std::path::PathBuf, String>>>>>,
     /// Menú de equipamiento (clase, arma y ventaja)
     loadout_menu: bool,
     /// Ya se ha mostrado el menú de equipamiento al entrar
@@ -1397,6 +1434,8 @@ impl App {
             speaking: HashMap::new(),
             muted: Vec::new(),
             voices: false,
+            film: None,
+            filmed: Vec::new(),
             loadout_menu: false,
             loadout_shown: false,
             pops: Vec::new(),
@@ -1521,6 +1560,7 @@ impl App {
             self.close_host();
         }
         self.client = None;
+        self.end_film();
         // Cierra el micrófono
         self.audio = Default::default();
         self.speaking.clear();
@@ -2416,6 +2456,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         client.paused = paused;
         client.update(&inp, dt, &self.world);
         self.voices(&mut client, dt);
+        self.film_step(&mut client, dt);
         // Las ametralladoras cambian de sitio: manda el servidor
         if let Some(s) = client.snap.as_ref().filter(|s| s.turrets.len() == self.world.turrets.len()) {
             self.world.turrets.clone_from(&s.turrets);
@@ -3491,6 +3532,14 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         if watched.as_ref().is_some_and(|k| gun(k.gun).scoped() && self.watch_ads > 0.85) {
             scope_overlay(sw, sh);
         }
+        // En el vídeo solo van la acción y su rótulo
+        if self.film.is_some() && watched.is_some() {
+            match finale {
+                Some((kills, k)) => self.best_strip(kills, k, teams),
+                None => self.replay_strip("REPETICIÓN", &self.killed_by.as_ref().map(|k| format!("Te ha abatido {k}")).unwrap_or_default(), team_color(1)),
+            }
+            return;
+        }
         for p in remotes.iter().filter(|p| p.alive && watched.is_none()) {
             let head = p.pos + V3::UP * (stance(2.05, 1.5, 0.8, p.crouch));
             let mate = teams && p.team == s.my_team;
@@ -3537,8 +3586,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
 
         if let Some((kills, k)) = finale {
-            let line = if kills > 1 { format!("{}: {} bajas seguidas", k.name, kills) } else { k.name.clone() };
-            self.replay_strip("LA MEJOR JUGADA", &line, if teams { team_color(k.team) } else { CREAM });
+            self.best_strip(kills, k, teams);
         } else if let Some(p) = c.pred.as_ref().filter(|_| s.phase != Phase::Intermission) {
             // Retícula
             if p.ads < 0.4 && !p.sprinting && !p.busy {
@@ -3799,13 +3847,21 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
     }
 
+    fn best_strip(&self, kills: u8, k: &PlayerInfo, teams: bool) {
+        let line = if kills > 1 { format!("{}: {} bajas seguidas", k.name, kills) } else { k.name.clone() };
+        self.replay_strip("LA MEJOR JUGADA", &line, if teams { team_color(k.team) } else { CREAM });
+    }
+
     /// Franja de las repeticiones: abajo, para no tapar lo que se ve.
     fn replay_strip(&self, title: &str, line: &str, col: Color) {
         let (sw, y) = (screen_width(), screen_height() - 94.0);
         draw_rectangle(0.0, y - 34.0, sw, 104.0, Color::new(0.0, 0.0, 0.0, 0.55));
         txt_c(title, sw / 2.0, y, 28.0, GOLD);
         txt_c(line, sw / 2.0, y + 30.0, 22.0, col);
-        txt_c(&format!("{}: saltar la repetición", self.keys.label(Action::Jump)), sw / 2.0, y + 54.0, 17.0, CREAM);
+        // En el vídeo no pintan nada las teclas
+        if self.film.is_none() {
+            txt_c(&format!("{}: saltar la repetición · {}: guardarla en vídeo", self.keys.label(Action::Jump), self.keys.label(Action::Film)), sw / 2.0, y + 54.0, 17.0, CREAM);
+        }
     }
 
     fn hud_top(&self, s: &Snapshot, me: u8) {
@@ -4032,6 +4088,9 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         panel(Rect::new(x - 10.0, y0 - 40.0, w + 20.0, ((rows + 5.5) * line + 80.0).min(room + 16.0)), 0.85);
         if s.phase == Phase::Intermission {
             txt_c("FIN DE LA PARTIDA", sw / 2.0, y0 - 10.0, 30.0, GOLD);
+            if self.film.is_none() && self.client.as_ref().is_some_and(|c| c.has_best()) {
+                txt_r(&format!("{}: guardar en vídeo la mejor jugada", self.keys.label(Action::Film)), sw - 16.0, 48.0, 18.0, GOLD);
+            }
         } else {
             txt_c(&format!("{} · {}", c_name(&self.client), s.mode.name()), sw / 2.0, y0 - 10.0, 22.0, CREAM);
         }
@@ -4329,6 +4388,9 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             // La que ya se lleva en el otro hueco no se repite
             1 | 2 => {
                 let mut all = choices(self.arms(), self.kit_nation, step as usize - 1);
+                // La escopeta la llevan todos los ejércitos: con una basta
+                let mut names = std::collections::HashSet::new();
+                all.retain(|&g| names.insert(gun(g).name));
                 if step == 2 && all.len() > 1 {
                     all.retain(|&g| g != guns[0]);
                 }
@@ -4554,6 +4616,65 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
     }
 
+    /// Guardar en vídeo la repetición: se pone otra vez desde el principio y se graba mientras se ve.
+    fn film_step(&mut self, c: &mut NetClient, dt: f32) {
+        if let Some((_, t)) = &mut self.film {
+            *t += dt;
+            self.sounds.now.set(*t);
+        } else if self.chat.is_none() && self.keys.pressed(Action::Film) && (c.watched().is_some() || c.has_best()) {
+            let kind = if c.has_best() { "mejor-jugada" } else { "muerte" };
+            match deia::video::new_path(kind) {
+                Some(p) if c.rewind() => {
+                    self.film = Some((Film::start(p), 0.0));
+                    self.sounds.start_log();
+                }
+                Some(_) => {}
+                None => self.announces.push(("No se ha podido crear la carpeta de vídeos".into(), tone::ALERT, 5.0)),
+            }
+        }
+        let announces = &mut self.announces;
+        self.filmed.retain(|f| match f.lock().unwrap().take() {
+            None => true,
+            Some(Ok(p)) => {
+                announces.push((format!("Vídeo guardado: {}", p.display()), tone::ALLIES, 7.0));
+                false
+            }
+            Some(Err(e)) => {
+                announces.push((format!("No se ha podido guardar el vídeo: {e}"), tone::ALERT, 6.0));
+                false
+            }
+        });
+    }
+
+    /// Con el cuadro ya dibujado: lo guarda en el vídeo y, solo en pantalla, avisa de que se graba.
+    fn film_frame(&mut self) {
+        let Some((film, t)) = &mut self.film else { return };
+        if self.client.as_ref().is_none_or(|c| c.watched().is_none()) || *t > 20.0 {
+            if *t > 0.3 {
+                self.end_film();
+            }
+            return;
+        }
+        let size = fit(FontKind::Ui, "Guardando vídeo", 18.0, 130.0);
+        // Las letras que salen por primera vez después de leer la pantalla no se pintan: se estrenan fuera de ella
+        txt("Guardando vídeo", 0.0, -60.0, size, CREAM);
+        if film.wants(*t) {
+            let img = get_screen_data();
+            film.frame(*t, img.width as usize, img.height as usize, img.bytes);
+        }
+        let x = screen_width() - 190.0;
+        round_rect(Rect::new(x, 24.0, 174.0, 34.0), 8.0, Color::new(0.04, 0.08, 0.08, 0.8));
+        draw_circle(x + 20.0, 41.0, 7.0, Color::new(0.95, 0.2, 0.15, 0.6 + 0.4 * (self.clock * 5.0).sin()));
+        txt("Guardando vídeo", x + 36.0, 47.0, size, CREAM);
+    }
+
+    fn end_film(&mut self) {
+        if let Some((mut film, _)) = self.film.take() {
+            self.sounds.log.take().into_iter().flatten().for_each(|n| film.note(n));
+            self.filmed.push(film.finish());
+        }
+    }
+
     /// Quién está hablando, a la izquierda, debajo del objetivo.
     fn hud_voices(&self, s: &Snapshot, me: u8) {
         let mut y = 192.0;
@@ -4729,6 +4850,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                     self.grab(true);
                 }
                 self.game_frame(dt);
+                self.film_frame();
             }
             Screen::Error(msg) => {
                 if self.screen_message("Aviso", &msg, "Volver") {

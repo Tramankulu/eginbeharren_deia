@@ -28,5 +28,6 @@ pub mod sim;
 pub mod tunel;
 pub mod tunez;
 pub mod update;
+pub mod video;
 pub mod voz;
 pub mod world;

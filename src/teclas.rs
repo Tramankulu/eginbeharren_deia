@@ -49,6 +49,7 @@ actions! {
     Talk "hablar" "Hablar" Key(B), [];
     Order "ordenes" "¡Seguidme! (a los bots)" Key(X), [];
     Scores "marcador" "Marcador" Key(Tab), [];
+    Film "guardar_video" "Guardar la repetición en vídeo" Key(F9), [];
     NextGun "arma_siguiente" "Siguiente arma (entrenamiento)" Key(N), [];
 }
 

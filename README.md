@@ -163,6 +163,8 @@ eginbeharraren-deia-server --nombre "Mi servidor" --max 20 --modos tdm,hq,sd,ctf
 | `--bots` | Rellenar con bots hasta ese número de jugadores (ceden su sitio a los humanos) |
 | `--nivel-bots` | 0 novatos, 1 regulares, 2 veteranos, 3 élite |
 | `--aliados` | Nación aliada: `eeuu`, `britanicos` o `rusos` (el Eje siempre es Alemania) |
+| `--armas` | Qué se puede llevar: `clasicas` (una corta y una larga), `todas`, `pistolas`, `subfusiles`, `fusiles`, `francotirador`, `escopetas` o `ametralladoras` |
+| `--armas-de` | `propias` (las de tu ejército) o `cualquiera` |
 
 En Windows hay un acceso «Servidor dedicado de Eginbeharraren deia» en el menú Inicio (edita
 `servidor-dedicado.bat` para cambiar opciones). En Ubuntu, `eginbeharraren-deia-server` en una terminal.
@@ -224,8 +226,16 @@ cartuchera que da un cargador para cada una de tus armas al pasar por encima. Pa
 por encima de un arma igual a una de las tuyas coges su munición; con **F** cambias la tuya del
 mismo tipo (corta o larga) por la del suelo.
 
-En el modo Zombis, los zombis dejan a veces **cajas de munición** (dos cargadores por arma y una
-granada).
+**Regla de armas:** al crear la partida se elige **qué armas valen**: una corta y una larga, como siempre; todas,
+en cualquiera de los dos huecos; o solo pistolas, subfusiles, fusiles, francotirador, escopetas o ametralladoras. Y
+**de qué ejército**: del tuyo o de cualquiera. Si tu ejército no tiene ninguna de ese tipo, valen las de los demás. La
+cumplen también los bots y lo que se coge del suelo.
+
+**Zombis, tapiar y buscar:** antes de cada oleada hay 20 segundos. Junto a una puerta o una ventana, mantén **F** para
+clavar tablones (cuatro por hueco). Cortan el paso, pero entre ellos se ve y se dispara. Los zombis los arrancan de uno en
+uno, y por las ventanas abiertas saltan. Cada casa tiene hasta cuatro entradas; las demás ventanas están condenadas. Para salir de donde
+te has encerrado, a culatazos. La **munición está escondida**, sobre todo dentro de las casas: arriba pone cuántas
+cajas quedan por encontrar, y cada una da dos cargadores por arma y una granada. En Túnez, que no tiene casas así, solo se busca.
 
 **Granadas:** cada nación tiene la suya (Mk 2, Mills, RG-42 y la de mango alemana), y todos llevan
 además una **granada de humo** (tecla **H**) que tapa la vista durante 24 s, también a los bots.
@@ -243,8 +253,23 @@ emborrona y oyes el corazón; si te cubres unos segundos te recuperas. Un arco r
 viene cada disparo y un aspa en el centro avisa de que has dado a alguien (roja si ha caído). Las granadas que caen
 cerca aparecen señaladas y se pueden **devolver con F**. Al morir, la cámara se separa de tu
 cuerpo y enseguida ves **la repetición**: tus últimos segundos con los ojos de quien te ha dado, que se saltan con
-Espacio. Los disparos y explosiones suenan a izquierda o
+Espacio. Con **F9** se vuelve a ver desde el principio y se guarda en **vídeo**. Los disparos y explosiones suenan a izquierda o
 derecha según de dónde vengan.
+
+### Hablar
+
+Mantén **B** para hablar con quien juega contigo; en *Ajustes › Sonido* se puede dejar el micrófono siempre abierto
+(con auriculares) o quitar las voces. **En las partidas por equipos, mientras se juega, solo te oye tu equipo**; antes de
+empezar y al acabar, todos. A la izquierda sale quién está hablando, y con *Esc › Voces* se silencia a quien se quiera.
+El micrófono no se abre hasta que se habla por primera vez, y se cierra al salir de la partida.
+
+La voz va **cifrada**, también en la red local, con claves nuevas en cada conexión. La reparte el servidor, que no se la manda a quien
+no debe oírla; por eso el equipo de quien aloja la partida sí la tiene descifrada al pasar. En los vídeos no se graba.
+
+### Vídeos
+
+Con **F9**, mientras se ve la repetición de tu caída o, al acabar la partida, la mejor jugada, se guarda en un **MP4** (720p, con
+sonido) en tu carpeta de vídeos, dentro de «Eginbeharraren deia». Se abre en cualquier ordenador o móvil. Solo lleva la acción y su rótulo.
 
 ### Entrenamiento
 
@@ -265,7 +290,7 @@ Son las de serie; se cambian en *Ajustes → Teclas*.
 | Q o rueda | Cambiar entre las dos |
 | X | «¡Seguidme!»: los bots cercanos de tu equipo te siguen; otra vez, y siguen por su cuenta |
 | G | Granada |
-| F | Devolver una granada · mantener: colocar / desactivar bomba |
+| F | Devolver una granada · mantener: colocar / desactivar bomba, o tapiar (Zombis) |
 | L | Equipamiento: ejército, arma corta, arma larga y ventaja |
 | V, E o botón central | Culatazo |
 | H o 4 | Granada de humo |
@@ -276,6 +301,8 @@ Son las de serie; se cambian en *Ajustes → Teclas*.
 | Z | Tumbarse: eres un blanco más pequeño y disparas con más pulso, pero solo puedes reptar |
 | Tab | Marcador |
 | T / Y | Chat a todos / a tu equipo |
+| B | Hablar (mantener) |
+| F9 | Guardar la repetición o la mejor jugada en vídeo |
 | M | Cambiar de equipo |
 | Esc | Menú (sensibilidad, desconectar) |
 
@@ -283,7 +310,7 @@ Los *Ajustes* van en cuatro pestañas y se abren también en plena partida, con 
 - **Juego:** idioma, sensibilidad (y otra al apuntar), nombre, y si apuntar, agacharse y correr van manteniendo la tecla o con una pulsación.
 - **Imagen:** pantalla completa (F11), calidad (automática, alta, media o baja), campo de visión, contorno, colores para
   daltónicos, letra grande, y color y tamaño de la mira.
-- **Sonido:** efectos y música.
+- **Sonido:** efectos, música, y cómo se habla y a qué volumen.
 - **Teclas:** si se elige una que ya se usaba, se intercambian y el juego avisa.
 
 *Jugar ya*, en el menú principal, repite lo último que se jugó.
@@ -354,6 +381,8 @@ acierta 8 de 8 disparos con compensación, frente a 2 de 8 sin ella.
 | `src/main.rs` | El juego: menús, entrada, dibujado, HUD, sonido (macroquad) |
 | `src/bin/eginbeharraren-deia-server.rs` | Servidor dedicado |
 | `src/server.rs` | Servidor: conexiones, modos, reapariciones, compensación de lag |
+| `src/voz.rs` | Hablar: micrófono, compresión, cifrado y mezcla |
+| `src/video.rs` | Guardar repeticiones en MP4 |
 | `src/client.rs` | Cliente: conexión, predicción, interpolación, búsqueda en red local |
 | `src/net.rs` | Protocolo binario y mensajes |
 | `src/sim.rs` | Simulación compartida: movimiento, armas, granadas |

@@ -67,6 +67,8 @@ struct Replay {
     to: f64,
     /// Es la mejor jugada: se ve lo guardado en `best`
     best: bool,
+    /// Copia de lo que se ve, cuando se repite desde el principio: lo reciente ya se habría borrado
+    clip: Option<Clip>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -335,7 +337,7 @@ impl NetClient {
     fn film(&self) -> (&VecDeque<Frame>, &VecDeque<(f64, Ev)>) {
         match &self.best {
             Some(b) if self.replay.as_ref().is_some_and(|r| r.best) => (&b.frames, &b.past),
-            _ => (&self.buf, &self.past),
+            _ => self.replay.as_ref().and_then(|r| r.clip.as_ref()).map_or((&self.buf, &self.past), |c| (&c.frames, &c.past)),
         }
     }
 
@@ -387,6 +389,30 @@ impl NetClient {
         }
     }
 
+    /// Vuelve a poner desde el principio la repetición que se ve o, acabada la partida, la mejor
+    /// jugada. `false` si no hay ninguna.
+    pub fn rewind(&mut self) -> bool {
+        let start = self.clock;
+        if let Some(mut r) = self.replay.take_if(|r| start >= r.start) {
+            if !r.best && r.clip.is_none() {
+                let hz = TICK_HZ as f64;
+                let frames = self.buf.iter().filter(|f| (r.from - hz..=r.to + hz).contains(&(f.0 as f64))).cloned().collect();
+                let past = self.past.iter().filter(|e| (r.from..=r.to).contains(&e.0)).cloned().collect();
+                r.clip = Some(Clip { killer: r.killer, kills: 0, from: r.from, to: r.to, frames, past });
+            }
+            self.replay = Some(Replay { start, ..r });
+        } else if self.has_best() {
+            self.finale_at = None;
+            self.replay = self.best.as_ref().map(|b| Replay { killer: b.killer, start, from: b.from, to: b.to, best: true, clip: None });
+        }
+        self.replay.as_ref().is_some_and(|r| r.start == start)
+    }
+
+    /// Ha acabado la partida y hay una mejor jugada que volver a ver.
+    pub fn has_best(&self) -> bool {
+        self.best.is_some() && self.snap.as_ref().is_some_and(|s| s.phase == Phase::Intermission)
+    }
+
     fn draw_tick(&self) -> f64 {
         self.replay_tick().unwrap_or(self.render_tick())
     }
@@ -414,7 +440,7 @@ impl NetClient {
         }
         if self.clock - from > TICK_HZ as f64 {
             let hz = TICK_HZ as f64;
-            self.replay = Some(Replay { killer, start: self.clock + REPLAY_WAIT * hz, from, to: self.clock + REPLAY_AFTER * hz, best: false });
+            self.replay = Some(Replay { killer, start: self.clock + REPLAY_WAIT * hz, from, to: self.clock + REPLAY_AFTER * hz, best: false, clip: None });
         }
     }
 
@@ -428,7 +454,7 @@ impl NetClient {
         self.save_best();
         if self.finale_at.is_some_and(|t| self.clock >= t) {
             self.finale_at = None;
-            self.replay = self.best.as_ref().map(|b| Replay { killer: b.killer, start: self.clock, from: b.from, to: b.to, best: true });
+            self.replay = self.best.as_ref().map(|b| Replay { killer: b.killer, start: self.clock, from: b.from, to: b.to, best: true, clip: None });
         }
         let Some(now) = self.replay_tick() else { return };
         let then: Vec<Ev> = self.film().1.iter().filter(|e| e.0 > before && e.0 <= now).map(|e| e.1.clone()).collect();

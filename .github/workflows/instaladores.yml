@@ -48,7 +48,18 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - name: Compilar
+        # Las librerías de Visual C++ van dentro del programa: en un Windows recién instalado no
+        # están, y sin ellas el juego no arranca
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --release
+      - name: No depende de librerías que puedan faltar
+        shell: pwsh
+        run: |
+          foreach ($exe in 'eginbeharraren-deia', 'eginbeharraren-deia-server') {
+            $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("target\release\$exe.exe"))
+            if ($text -match '(?i)(msvcp|vcruntime)140[_0-9a-z]*\.dll') { throw "$exe necesita $($Matches[0])" }
+          }
       - name: Instalador (Inno Setup)
         shell: pwsh
         run: |
@@ -60,7 +71,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path portable\assets | Out-Null
           Copy-Item -Recurse assets\modelos portable\assets\
           New-Item -ItemType Directory -Force -Path portable\licencias | Out-Null
-          Copy-Item assets\fonts\*.txt portable\licencias\
+          Copy-Item assets\fonts\*.txt, assets\licencias\*.txt portable\licencias\
           Copy-Item LICENSE portable\licencias\LICENSE.txt
           Compress-Archive -Path portable\* -DestinationPath "dist\EginbeharrarenDeia-$version-Windows-portable.zip"
       - uses: actions/upload-artifact@v6

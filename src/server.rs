@@ -58,7 +58,8 @@ const SAY_EVERY: u32 = 10 * TICK_HZ;
 pub const ORDER_RANGE: f32 = 40.0;
 const ORDER_MAX: usize = 3;
 /// Lo que se espera, como mucho, a quien ve la repetición: nadie se queda fuera a propósito.
-const REPLAY_WAIT: f32 = 4.0;
+/// (da tiempo a verla otra vez desde el principio, para guardarla en vídeo)
+const REPLAY_WAIT: f32 = 9.0;
 const KICKED: &str = "Quien aloja la partida te ha expulsado";
 
 /// Lo que puede pedir quien aloja la partida.
@@ -3031,14 +3032,18 @@ mod tests {
         assert!(c.status == Status::Connected && c.alive(), "no ha entrado");
         let me = c.my_id as usize;
         let foe = s.slots.iter().position(|p| p.as_ref().is_some_and(|p| p.is_bot() && p.alive)).unwrap();
-        for skip in [false, true] {
+        // Entera, saltada, y casi entera y otra vez desde el principio (para guardarla en vídeo)
+        for (skip, again) in [(false, false), (true, false), (false, true)] {
             let mut seen: Vec<(f32, V3)> = Vec::new();
             s.kill(me, Some(foe), 0, false);
             let mut wait = 0;
             while !c.alive() || wait < 10 {
                 run(&mut s, &mut c, skip && seen.len() > 20);
                 wait += 1;
-                assert!(wait < 10 * TICK_HZ, "no reaparece");
+                assert!(wait < 15 * TICK_HZ, "no reaparece");
+                if again && seen.len() as u32 == 3 * TICK_HZ {
+                    assert!(c.rewind());
+                }
                 if let Some(k) = c.watched() {
                     assert_eq!(k.id as usize, foe);
                     assert!(!c.alive(), "ha reaparecido a media repetición");
@@ -3049,6 +3054,10 @@ mod tests {
             let secs = wait as f32 / TICK_HZ as f32;
             if skip {
                 assert!(seen.len() < 30 && secs < 3.6, "saltada: {} cuadros y {secs} s", seen.len());
+            } else if again {
+                let (first, second) = seen.split_at(3 * TICK_HZ as usize);
+                assert!(second.len() as u32 > 3 * TICK_HZ && secs < 11.0, "{} cuadros y {secs} s", second.len());
+                assert!(second[3..150].iter().zip(&first[3..150]).all(|(a, b)| a.1.dist(b.1) < 0.1), "no se ve lo mismo");
             } else {
                 assert!(seen.len() as u32 > 3 * TICK_HZ && secs < 6.5, "{} cuadros y {secs} s", seen.len());
                 assert!(seen[0].0 > 4.0 && seen.windows(2).filter(|w| w[0].1.dist(w[1].1) > 0.0).count() > seen.len() / 2, "no se mueve");
@@ -3168,6 +3177,10 @@ mod tests {
         run(&mut s, &mut c, 9.0);
         assert!(c.finale().is_none() && c.watched().is_none(), "no acaba");
         assert_eq!(s.phase, Phase::Intermission, "no queda tiempo para el marcador");
+        // Mientras está el marcador se puede volver a poner
+        assert!(c.has_best() && c.rewind());
+        run(&mut s, &mut c, 0.5);
+        assert_eq!(c.watched().map(|p| p.id as usize), Some(a[0]));
     }
 
     /// Los avisos de los bots, pocos y solo de quien anda cerca.
