@@ -1,0 +1,12 @@
+name: prueba-voz
+on: { push: { branches: [prueba-voz] } }
+jobs:
+  w:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --example zz_voz
+      - run: cargo test --release --lib voz
+      - uses: actions/upload-artifact@v6
+        with: { name: voz, path: target/release/examples/zz_voz.exe }
