@@ -213,3 +213,28 @@ fn los_bots_tapian_y_defienden() {
         assert!(mine.iter().any(|&k| w.gaps[k].door && s.world.planks[k] < PLANKS), "mapa {map}: la dejan fuera");
     }
 }
+
+/// En Barañáin empujaban contra la torre del tobogán, que por debajo parecía hueca.
+#[test]
+fn nadie_se_atasca_en_la_torre_del_tobogan() {
+    let tower = v3(-47.7, 0.0, -21.6);
+    for (from, prey) in [((-45.4, -20.3), (-41.0, -34.0)), ((-47.7, -19.0), (-41.0, -34.0)), ((-49.0, -19.4), (-41.0, -34.0)), ((-48.4, -24.1), (-47.0, 5.0)), ((-47.0, -24.1), (-47.0, 5.0))] {
+        let (mut s, mut c, mut w) = alone(LAKE);
+        let mut placed = None;
+        for t in 0..60 * TICK_HZ {
+            me(&mut s).pos = v3(prey.0, 0.0, prey.1);
+            s.wave_break = s.wave_break.min(0.5);
+            turn(&mut s, &mut c, &mut w, &FrameInput::default());
+            let Some(z) = s.slots.iter_mut().flatten().find(|z| z.zombie && z.alive) else { continue };
+            if placed.is_none() {
+                (placed, z.ps.pos) = (Some(t), v3(from.0, 0.0, from.1));
+            }
+            // Antes de los doce segundos, que es cuando se recoloca a los atascados
+            if placed.is_some_and(|p| t == p + 8 * TICK_HZ) {
+                assert!(z.ps.pos.dist_flat(tower) > 3.5, "sigue en {:?}", z.ps.pos);
+                break;
+            }
+        }
+        assert!(placed.is_some());
+    }
+}

@@ -553,6 +553,54 @@ pub fn swing() -> Vec<f32> {
     )
 }
 
+/// Lluvia sobre el suelo y los tejados, en bucle.
+pub fn rain() -> Vec<f32> {
+    let mut r = Rng::new(160);
+    let (mut hp, mut lp, mut body, mut drops) = (Hp::new(700.0), Lp::new(6500.0), Lp::new(500.0), Lp::new(2600.0));
+    let v = gen(7.0, |t| {
+        let n = r.f() * 2.0 - 1.0;
+        let gust = 0.85 + 0.15 * (t * 0.9).sin();
+        // Una cortina de ruido y, encima, goterones sueltos
+        let big = drops.run(if r.f() > 0.9985 { n * 14.0 } else { 0.0 });
+        (lp.run(hp.run(n)) * 0.7 + body.run(n) * 0.5 + big * 0.5) * gust
+    });
+    normalize(seamless(v, RATE as usize), 0.5)
+}
+
+/// Trueno: el chasquido, y el retumbar que se aleja a golpes.
+pub fn thunder() -> Vec<f32> {
+    let mut r = Rng::new(161);
+    let (mut crack, mut low, mut deep) = (Lp::new(1500.0), Lp::new(220.0), Lp::new(70.0));
+    drive(
+        gen(5.5, |t| {
+            let n = r.f() * 2.0 - 1.0;
+            let rolls = 0.55 + 0.45 * ((t * 5.3).sin() * (t * 2.1 + 1.0).sin()).abs();
+            let a = crack.run(n) * (-t / 0.10).exp() * 0.9;
+            let b = low.run(n) * (-t / 1.1).exp() * 2.6 * rolls;
+            let c = deep.run(n) * (-(t - 0.2).max(0.0) / 2.0).exp() * 5.0 * rolls;
+            (a + b + c) * (t / 0.02).min(1.0) * ((5.5 - t) / 1.5).min(1.0)
+        }),
+        1.8,
+        0.9,
+    )
+}
+
+/// Proyectil de mortero que baja: un silbido que cae y crece.
+pub fn incoming() -> Vec<f32> {
+    let mut r = Rng::new(162);
+    let (mut hp, mut lp) = (Hp::new(900.0), Lp::new(3200.0));
+    let mut phase = 0.0;
+    normalize(
+        gen(1.5, |t| {
+            let u = t / 1.5;
+            phase += TAU * (1750.0 - 950.0 * u * u) / RATE as f32;
+            let air = lp.run(hp.run(r.f() * 2.0 - 1.0)) * 0.45;
+            (phase.sin() * (0.8 + 0.2 * (t * 60.0).sin()) + air) * (0.08 + u * u) * ((1.5 - t) / 0.03).min(1.0)
+        }),
+        0.6,
+    )
+}
+
 /// Siseo de la granada de humo.
 pub fn smoke_hiss() -> Vec<f32> {
     let mut r = Rng::new(152);

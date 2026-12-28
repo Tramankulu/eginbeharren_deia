@@ -906,6 +906,50 @@ pub fn grenade_of(g: &mut Geo, pos: V3, spin: f32, nation: u8, smoke: bool) {
 }
 
 
+/// Radio de campaña: la mochila con sus mandos, el auricular y la antena.
+pub fn field_radio(g: &mut Geo, pos: V3, yaw: f32) {
+    let ax = [V3::right_of_yaw(yaw), V3::UP, V3::from_yaw(yaw)];
+    let at = |x: f32, y: f32, z: f32| pos + ax[0] * x + V3::UP * y + ax[2] * z;
+    let (olive, dark) = ([0.42, 0.44, 0.27, 1.0], [0.16, 0.16, 0.15, 1.0]);
+    g.set(m::METAL);
+    g.next_id();
+    g.obox(at(0.0, 0.18, 0.0), ax, [0.17, 0.21, 0.10], olive);
+    g.next_id();
+    g.obox(at(0.0, 0.40, 0.0), ax, [0.18, 0.025, 0.11], [0.35, 0.37, 0.23, 1.0]);
+    for x in [-0.09, 0.0, 0.09] {
+        g.cylinder(at(x, 0.32, 0.10), at(x, 0.32, 0.125), 0.024, 0.020, 10, dark, true);
+    }
+    g.set(m::PLAIN);
+    g.obox(at(0.0, 0.17, 0.102), ax, [0.10, 0.06, 0.004], [0.86, 0.80, 0.55, 1.0]);
+    // Auricular colgado y antena
+    g.next_id();
+    g.cylinder(at(0.20, 0.36, 0.05), at(0.22, 0.14, 0.05), 0.022, 0.022, 8, dark, true);
+    g.sphere(at(0.20, 0.37, 0.05), v3(0.038, 0.038, 0.038), dark);
+    g.sphere(at(0.22, 0.13, 0.05), v3(0.038, 0.038, 0.038), dark);
+    g.set(m::METAL);
+    g.cylinder(at(-0.13, 0.42, 0.0), at(-0.17, 1.35, 0.02), 0.008, 0.004, 6, dark, true);
+}
+
+/// Carga explosiva: un macuto de lona con cartuchos atados y la mecha.
+pub fn charge(g: &mut Geo, pos: V3, yaw: f32, t: f32) {
+    let ax = [V3::right_of_yaw(yaw), V3::UP, V3::from_yaw(yaw)];
+    let at = |x: f32, y: f32, z: f32| pos + ax[0] * x + V3::UP * (y - 0.06) + ax[2] * z;
+    g.set(m::PLAIN);
+    g.next_id();
+    g.obox(at(0.0, 0.05, 0.0), ax, [0.17, 0.05, 0.12], [0.58, 0.50, 0.32, 1.0]);
+    for (k, x) in [-0.10, -0.035, 0.035, 0.10].into_iter().enumerate() {
+        g.next_id();
+        g.cylinder(at(x, 0.125, -0.13), at(x, 0.125, 0.13), 0.032, 0.032, 10, if k % 2 == 0 { [0.72, 0.30, 0.20, 1.0] } else { [0.66, 0.26, 0.18, 1.0] }, true);
+    }
+    g.next_id();
+    for z in [-0.06, 0.06] {
+        g.obox(at(0.0, 0.10, z), ax, [0.145, 0.065, 0.012], [0.28, 0.22, 0.15, 1.0]);
+    }
+    // El reloj parpadea
+    let on = (t * 4.0).fract() < 0.5;
+    g.sphere(at(0.0, 0.175, 0.0), v3(0.022, 0.022, 0.022), if on { [1.0, 0.35, 0.2, 1.0] } else { [0.35, 0.10, 0.08, 1.0] });
+}
+
 /// Cartuchera de lona con dos bolsillos, tirada en el suelo.
 pub fn ammo_pouch(g: &mut Geo, pos: V3, yaw: f32) {
     let ax = [V3::right_of_yaw(yaw), V3::UP, V3::from_yaw(yaw)];

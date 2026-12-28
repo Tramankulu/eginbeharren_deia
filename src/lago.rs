@@ -526,6 +526,8 @@ let p = c.lerp(p, 0.97);
         // Torre con escalera y tobogán
         let o = v3(-49.0, 0.0, -21.6);
         w.painted(o + v3(0.0, 1.32, -1.3), o + v3(2.6, 1.44, 1.3), YELLOW, Mat::Wood);
+        // Cerrada por debajo: si no, parece que se puede pasar y los zombis se quedan empujando
+        w.painted(o + v3(0.1, 0.0, -1.2), o + v3(2.5, 1.32, 1.2), BLUE, Mat::Wood);
         w.tiers(o.x - 1.6, [o.z - 0.9, o.z + 0.9], 4, 0.4, 1.0, Mat::Wood);
         for (x, z) in [(0.1f32, -1.2f32), (2.5, -1.2), (0.1, 1.2), (2.5, 1.2)] {
             w.painted(o + v3(x - 0.08, 0.0, z - 0.08), o + v3(x + 0.08, 3.0, z + 0.08), BLUE, Mat::Wood);

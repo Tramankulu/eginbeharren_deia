@@ -28,7 +28,7 @@ const RT: usize = 15;
 const NAMES: [&str; 16] = ["A", "B", "X", "Y", "LB", "RB", "Select", "Start", "L3", "R3", "↑", "↓", "←", "→", "LT", "RT"];
 
 /// Para qué sirve cada botón en la partida: acción, botón y si hay que mantenerlo.
-pub const LAYOUT: [(Action, usize, bool); 18] = [
+pub const LAYOUT: [(Action, usize, bool); 20] = [
     (Action::Fire, RT, false),
     (Action::Aim, LT, false),
     (Action::Jump, A, false),
@@ -38,10 +38,12 @@ pub const LAYOUT: [(Action, usize, bool); 18] = [
     (Action::Use, X, true),
     (Action::Swap, Y, false),
     (Action::Smoke, LB, false),
+    (Action::Charge, LB, true),
     (Action::Grenade, RB, false),
     (Action::Sprint, L3, false),
     (Action::Melee, R3, false),
     (Action::Order, UP, false),
+    (Action::Glass, UP, true),
     (Action::Kit, DOWN, false),
     (Action::Film, LEFT, false),
     (Action::NextGun, LEFT, false),

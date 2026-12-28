@@ -25,6 +25,8 @@ fn usage() -> ! {
          --aliados NACIÓN   eeuu, britanicos o rusos (por defecto eeuu)\n  \
          --armas TIPO       clasicas (una corta y una larga), todas, pistolas, subfusiles,\n                     fusiles, francotirador, escopetas o ametralladoras\n  \
          --armas-de QUIÉN   propias (las de tu ejército) o cualquiera\n  \
+         --artilleria QUÉ   ninguna, efecto (solo se ve y se oye) o dano (por defecto dano)\n  \
+         --lluvia SI        «no» para que nunca llueva\n  \
          --codigo CÓDIGO    Usar siempre este código (tres palabras y un número) en vez de uno nuevo\n\n\
          Para jugar por internet basta con pasar el código que sale al arrancar."
     );
@@ -32,7 +34,7 @@ fn usage() -> ! {
 }
 
 fn main() {
-    let mut cfg = ServerConfig { log: true, ..Default::default() };
+    let mut cfg = ServerConfig { log: true, mortar: 2, radio: true, weather: true, ..Default::default() };
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut code = deia::tunel::new_code();
     let mut i = 0;
@@ -102,6 +104,18 @@ fn main() {
                         }
                     }
             }
+            "--artilleria" => {
+                (cfg.mortar, cfg.radio) = match val(i).as_str() {
+                    "ninguna" => (0, false),
+                    "efecto" => (1, false),
+                    "dano" | "daño" => (2, true),
+                    _ => {
+                        eprintln!("Usa --artilleria ninguna, efecto o dano");
+                        std::process::exit(2)
+                    }
+                }
+            }
+            "--lluvia" => cfg.weather = val(i) != "no",
             "--codigo" => {
                 code = deia::tunel::parse_code(&val(i)).unwrap_or_else(|| {
                     eprintln!("Código no válido: tres palabras de la lista del juego y dos cifras, como mendi-itsaso-haize-42");

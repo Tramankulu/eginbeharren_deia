@@ -108,6 +108,8 @@ pub struct Town {
     basque: Texture2D,
     /// Luz: (amanecer, invierno, nieve posada)
     pub mood: Vec3,
+    /// Lo nublado que es el mapa sin que llueva
+    pub overcast: f32,
     pub soldier: Texture2D,
     pub weapon: Texture2D,
     pub sun_proj: Mat4,
@@ -214,7 +216,7 @@ impl Town {
         let zbuf = ctx.new_render_texture(tp(TextureFormat::Depth));
         let shadow_pass = ctx.new_render_pass(color, Some(zbuf));
         textures.push(Texture2D::from_miniquad_texture(color));
-        let mut town = Town { solid, leaf, depth, shadow_pass, tiles: Vec::new(), textures, desert, snow, brick, roof: tiles_tex, autumn, flats, park: [paving, leaves], clay, basque, mood: Vec3::ZERO, soldier, weapon, sun_proj };
+        let mut town = Town { solid, leaf, depth, shadow_pass, tiles: Vec::new(), textures, desert, snow, brick, roof: tiles_tex, autumn, flats, park: [paving, leaves], clay, basque, mood: Vec3::ZERO, overcast: 0.0, soldier, weapon, sun_proj };
         town.rebuild(geos, map_id);
         town
     }
@@ -226,6 +228,7 @@ impl Town {
         let on = |m: u32| (map_id == m) as u8 as f32;
         // En Brécourt, mañana cubierta: medio invierno sin nieve
         self.mood = Vec3::new(on(MERE), on(STATION) + 0.72 * on(BRECOURT), on(STATION));
+        self.overcast = self.mood.y;
         for t in self.tiles.drain(..) {
             ctx.delete_buffer(t.bind.vertex_buffers[0]);
             ctx.delete_buffer(t.bind.index_buffer);

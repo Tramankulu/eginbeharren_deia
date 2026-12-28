@@ -50,6 +50,8 @@ actions! {
     Order "ordenes" "¡Seguidme! (a los bots)" Key(X), [];
     Scores "marcador" "Marcador" Key(Tab), [];
     Film "guardar_video" "Guardar la repetición en vídeo" Key(F9), [];
+    Charge "carga" "Carga explosiva" Key(Key3), [Key(K)];
+    Glass "prismaticos" "Prismáticos" Key(Key5), [Key(P)];
     NextGun "arma_siguiente" "Siguiente arma (entrenamiento)" Key(N), [];
 }
 

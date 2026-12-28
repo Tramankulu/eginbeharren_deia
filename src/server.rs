@@ -8,6 +8,8 @@ use crate::sim::*;
 use crate::voz;
 use crate::mapas::{self, Info};
 use crate::world::{builtin, Turret, World, MAPS, PLANKS, STATION};
+mod guerra;
+pub use guerra::{can_rain, IDLE_OUT, SHIELD_TIME, strike_spot};
 use std::collections::VecDeque;
 use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
@@ -49,6 +51,12 @@ pub struct ServerConfig {
     pub scene: Option<(std::path::PathBuf, f32)>,
     /// Al acabar se salta al azar entre todos los modos y mapas de la lista, en vez de ir por orden
     pub shuffle: bool,
+    /// Morteros perdidos: 0 ninguno, 1 solo se ven y se oyen, 2 también hieren
+    pub mortar: u8,
+    /// Llueve y escampa (donde puede llover)
+    pub weather: bool,
+    /// De vez en cuando aparece una radio con la que pedir artillería
+    pub radio: bool,
 }
 
 /// A cuántos metros se oye el aviso de un bot, y cada cuánto puede haber uno por equipo.
@@ -111,6 +119,9 @@ impl Default for ServerConfig {
             wait_humans: false,
             scene: None,
             shuffle: false,
+            mortar: 0,
+            weather: false,
+            radio: false,
         }
     }
 }
@@ -236,6 +247,14 @@ pub struct Slot {
     pub fresh: f32,
     /// Ya ha elegido sus armas (hasta entonces no aparece)
     pub ready: bool,
+    /// Segundos de protección que le quedan, y dónde ha aparecido
+    pub shield: f32,
+    born: V3,
+    /// Lleva casco
+    pub helmet: bool,
+    /// Segundos sin tocar nada, y lo último que tocó
+    pub idle: f32,
+    last_input: Cmd,
 }
 
 impl Slot {
@@ -260,6 +279,7 @@ pub struct Server {
     den: Option<[f32; 4]>,
     /// Hasta cuándo callan los bots de cada equipo
     quiet_until: [u32; 2],
+    pub war: guerra::War,
     pub slots: Vec<Option<Slot>>,
     pub tick: u32,
     pub rng: Rng,
@@ -371,6 +391,7 @@ impl Server {
             banned: Vec::new(),
             ballot: Vec::new(),
             den: None,
+            war: guerra::War::new(),
             quiet_until: [0; 2],
             world,
             slots: (0..MAX_PLAYERS).map(|_| None).collect(),
@@ -843,6 +864,11 @@ impl Server {
             lock,
             voice_budget: 0.0,
             progress: 0.0,
+            shield: 0.0,
+            born: V3::ZERO,
+            helmet: true,
+            idle: 0.0,
+            last_input: Cmd::default(),
         });
         self.send_welcome(id);
         let txt = if self.mode.teams() {
@@ -1055,6 +1081,13 @@ impl Server {
 
     fn apply_cmd(&mut self, id: usize, cmd: &Cmd) {
         let frozen = self.phase == Phase::Intermission || self.paused();
+        {
+            let s = self.slots[id].as_mut().unwrap();
+            let same = Cmd { seq: s.last_input.seq, view_tick: s.last_input.view_tick, slot: s.last_input.slot, ..*cmd };
+            if same != s.last_input {
+                (s.last_input, s.idle) = (same, 0.0);
+            }
+        }
         let pressed_use = {
             let s = self.slots[id].as_ref().unwrap();
             cmd.has(btn::USE) && !s.use_held && s.alive && !frozen
@@ -1116,9 +1149,10 @@ impl Server {
         }
         let s = self.slots[id].as_ref().unwrap();
         let (pos, side, gun_id, nat) = (s.ps.pos, s.ps.side, s.ps.gun_id(), s.ps.nation);
-        if out.shot.is_some() || out.throw.is_some() || out.melee.is_some() {
+        if out.shot.is_some() || out.throw.is_some() || out.melee.is_some() || out.strike.is_some() {
             if let Some(s) = self.slots[id].as_mut() {
                 s.fresh = 0.0;
+                s.shield = 0.0;
             }
         }
         if let Some((eye, dir)) = out.shot {
@@ -1129,7 +1163,7 @@ impl Server {
                 let gid = self.next_grenade;
                 self.next_grenade = self.next_grenade.wrapping_add(1).max(1);
                 // Sale del ojo: pegado a una pared, estalla en la pared y no detrás
-                self.grenades.push(Grenade { id: gid, pos: eye, vel: dir * crate::sim::ROCKET_SPEED, fuse: 4.0, owner: id as u8, side, bounce_cd: 0.0, nation: nat, smoke: false, rocket: true });
+                self.grenades.push(Grenade { id: gid, pos: eye, vel: dir * crate::sim::ROCKET_SPEED, fuse: 4.0, owner: id as u8, side, bounce_cd: 0.0, nation: nat, smoke: false, rocket: true, charge: false });
             } else {
                 self.fire(id, eye, dir, cmd.view_tick, gun_id);
             }
@@ -1137,9 +1171,15 @@ impl Server {
         if let Some((p, v)) = out.throw {
             let gid = self.next_grenade;
             self.next_grenade = self.next_grenade.wrapping_add(1).max(1);
-            let fuse = if out.smoke { 1.6 } else { 3.0 };
-            self.grenades.push(Grenade { id: gid, pos: p, vel: v, fuse, owner: id as u8, side, bounce_cd: 0.0, nation: nat, smoke: out.smoke, rocket: false });
+            let fuse = if out.charge { 5.0 } else if out.smoke { 1.6 } else { 3.0 };
+            self.grenades.push(Grenade { id: gid, pos: p, vel: v, fuse, owner: id as u8, side, bounce_cd: 0.0, nation: nat, smoke: out.smoke, rocket: false, charge: out.charge });
             self.push(Ev::Throw { who: id as u8, pos: p });
+        }
+        if let Some((eye, dir)) = out.strike {
+            self.strike(id, eye, dir);
+        }
+        if out.land > 0.0 {
+            self.fall(id, out.land);
         }
         if let Some((eye, dir)) = out.melee {
             self.melee(id, eye, dir);
@@ -1196,7 +1236,7 @@ impl Server {
         }
         let (pos, eye, f, side, vel) = (s.ps.pos, s.ps.eye(), s.ps.forward(), s.ps.side, s.ps.vel);
         let right = s.ps.right();
-        let Some(g) = self.grenades.iter_mut().filter(|g| !g.smoke && !g.rocket && g.fuse > 0.25 && g.pos.dist_flat(pos) < 1.7 && (g.pos.y - pos.y).abs() < 1.6).min_by(|a, b| {
+        let Some(g) = self.grenades.iter_mut().filter(|g| !g.smoke && !g.rocket && !g.charge && g.fuse > 0.25 && g.pos.dist_flat(pos) < 1.7 && (g.pos.y - pos.y).abs() < 1.6).min_by(|a, b| {
             a.pos.dist(pos).partial_cmp(&b.pos.dist(pos)).unwrap_or(std::cmp::Ordering::Equal)
         }) else {
             return false;
@@ -1288,10 +1328,18 @@ impl Server {
             return;
         }
         let Some(v) = self.slots[victim].as_mut() else { return };
-        if !v.alive {
+        if !v.alive || v.shield > 0.0 {
             return;
         }
         let dmg = if v.ps.perk == perk::TOUGH && (weapon as usize) < GUNS.len() { dmg * 0.8 } else { dmg };
+        if head && v.health <= dmg && self.saved_by_helmet(victim, from, weapon) {
+            self.push(Ev::Hurt { victim: victim as u8, from });
+            if let Some(a) = attacker {
+                self.push(Ev::Hit { shooter: a as u8 });
+            }
+            return;
+        }
+        let Some(v) = self.slots[victim].as_mut() else { return };
         v.health -= dmg;
         if self.cfg.training && !v.is_bot() {
             // Se nota el golpe, pero no se muere
@@ -1353,6 +1401,14 @@ impl Server {
                 if !s.alive || s.zombie || s.ps.pos.dist_flat(info.pos) > 1.0 || (s.ps.pos.y - info.pos.y).abs() > 1.2 {
                     continue;
                 }
+                if info.gun == FIELD_RADIO {
+                    if s.is_bot() || s.ps.strikes > 0 {
+                        continue;
+                    }
+                    s.ps.strikes = 1;
+                    taken = Some(i);
+                    break;
+                }
                 if matches!(info.gun, AMMO_BOX | AMMO_POUCH) {
                     // Las cajas escondidas son para la gente: un bot solo coge si anda justo
                     if info.gun == AMMO_BOX && s.is_bot() && (0..2).any(|k| s.ps.ammo[k].reserve > crate::sim::gun(s.ps.guns[k]).start_reserve / 3) {
@@ -1369,6 +1425,10 @@ impl Server {
                             a.reserve = (a.reserve + def.mag * mags).min(cap);
                             got = true;
                         }
+                    }
+                    if info.gun == AMMO_BOX && s.ps.charges == 0 {
+                        s.ps.charges = 1;
+                        got = true;
                     }
                     if info.gun == AMMO_BOX && s.ps.grenades < 3 {
                         s.ps.grenades += 1;
@@ -1417,7 +1477,7 @@ impl Server {
             .drops
             .iter()
             .enumerate()
-            .filter(|(_, d)| d.0.pos.dist_flat(pos) < 1.4 && !matches!(d.0.gun, AMMO_BOX | AMMO_POUCH) && pickup_slot(rule, d.0.gun, s.ps.slot).is_some() && !s.ps.guns.contains(&d.0.gun))
+            .filter(|(_, d)| d.0.pos.dist_flat(pos) < 1.4 && is_gun(d.0.gun) && pickup_slot(rule, d.0.gun, s.ps.slot).is_some() && !s.ps.guns.contains(&d.0.gun))
             .min_by(|a, b| a.1 .0.pos.dist_flat(pos).partial_cmp(&b.1 .0.pos.dist_flat(pos)).unwrap_or(std::cmp::Ordering::Equal))
             .map(|(k, _)| k)
         else {
@@ -1446,8 +1506,12 @@ impl Server {
             if !v.zombie && v.alive {
                 let slot = (v.ps.slot as usize).min(2);
                 let (pos, yaw, g, a) = (v.ps.pos, v.ps.yaw, v.ps.guns[slot], v.ps.ammo[slot]);
+                let radio = v.ps.strikes > 0 && !self.cfg.training;
                 self.drop_gun(pos, yaw, g, a.mag, a.reserve);
                 self.push_drop(pos + V3::right_of_yaw(yaw) * 0.45, yaw, AMMO_POUCH, 0, 0);
+                if radio {
+                    self.drop_radio(pos - V3::right_of_yaw(yaw) * 0.5);
+                }
             } else if v.zombie && v.alive {
                 // La munición hay que buscarla: solo la dejan los grandes
                 let (pos, yaw) = (v.ps.pos, v.ps.yaw);
@@ -1486,13 +1550,14 @@ impl Server {
                 }
             }
             None => {
-                if counting && matches!(self.mode, Mode::Dm | Mode::Tdm) {
+                // Un mortero no es culpa de nadie
+                if counting && weapon != weapon::MORTAR && matches!(self.mode, Mode::Dm | Mode::Tdm) {
                     let v = self.slots[victim].as_mut().unwrap();
                     v.score -= 1;
                 }
             }
         }
-        let weapon = if killer.is_none() && weapon != BOMB_W { weapon::SUICIDE } else { weapon };
+        let weapon = if killer.is_none() && !matches!(weapon, BOMB_W | weapon::MORTAR | weapon::FALL) { weapon::SUICIDE } else { weapon };
         self.log(&format!("{} -> {} ({})", if kname.is_empty() { "-" } else { &kname }, vname, weapon));
         self.push(Ev::Kill {
             killer: killer.map(|k| k as u8).unwrap_or(victim as u8),
@@ -1528,6 +1593,9 @@ impl Server {
         s.ps = PState::equip_in(rule, pos, yaw, side, if s.zombie { nation::ZOMBIE } else { nat }, &lo);
         s.alive = true;
         s.fresh = 12.0;
+        s.shield = if s.zombie { 0.0 } else { guerra::SHIELD_TIME };
+        s.born = pos;
+        s.helmet = !s.zombie && crate::figura::has_helmet(s.ps.nation, id as u8);
         s.health = if s.zombie {
             zhealth * match s.level {
                 zkind::CRAWLER => 0.7,
@@ -1712,6 +1780,7 @@ impl Server {
             s.score = 0;
         }
         self.phase = Phase::Playing;
+        self.reset_war();
         self.push(Ev::Whistle);
         self.hq_state = hq_state::NONE;
         self.hq_timer = 3.0;
@@ -1828,6 +1897,7 @@ impl Server {
     }
 
     fn use_world(&mut self, world: World) {
+        self.war = guerra::War::new();
         self.map_file = map_file(&world);
         self.map_queue.clear();
         self.world = world;
@@ -2131,7 +2201,7 @@ impl Server {
             if self.bomb_timer <= 0.0 {
                 self.bomb_state = bomb_state::EXPLODED;
                 let p = self.world.bomb_sites[self.bomb_site as usize] + V3::UP * 0.5;
-                self.explode(p, None, att, true, BOMB_W);
+                self.explode(p, None, true, BOMB_W);
                 self.end_round(att, "El objetivo ha sido destruido");
                 return;
             }
@@ -2182,7 +2252,7 @@ impl Server {
                     self.next_event += 1;
                 } else {
                     let w = if g.rocket { crate::sim::nation_gun(g.nation, GunKind::Rocket) } else { weapon::GRENADE };
-                    booms.push((g.pos, g.owner, g.side, w));
+                    booms.push((g.pos, g.owner, if g.charge { weapon::CHARGE } else { w }));
                 }
             }
         }
@@ -2194,35 +2264,21 @@ impl Server {
         for p in bounces {
             self.push(Ev::Bounce { pos: p });
         }
-        for (p, owner, side, w) in booms {
+        for (p, owner, w) in booms {
             let owner = owner as usize;
             let o = if self.slots[owner].is_some() { Some(owner) } else { None };
-            self.explode(p, o, side, false, w);
+            if w == weapon::CHARGE {
+                self.charge(p, o);
+            } else {
+                self.explode(p, o, false, w);
+            }
         }
     }
 
-    fn explode(&mut self, pos: V3, owner: Option<usize>, side: u8, big: bool, w: u8) {
+    fn explode(&mut self, pos: V3, owner: Option<usize>, big: bool, w: u8) {
         self.push(Ev::Explosion { pos, big });
         let (radius, max_dmg) = if big { (14.0, 500.0) } else { (7.5, 230.0) };
-        let teams = self.mode.teams();
-        let owner_team = owner.and_then(|o| self.slots[o].as_ref()).map(|s| s.team);
-        let origin = pos + V3::UP * 0.3;
-        for i in 0..self.slots.len() {
-            let Some(s) = self.slots[i].as_ref() else { continue };
-            if !s.alive {
-                continue;
-            }
-            if !big && teams && Some(i) != owner && Some(s.team) == owner_team {
-                continue;
-            }
-            let c = s.ps.pos + V3::UP * 0.9;
-            let d = c.dist(pos);
-            if d < radius && (big || self.world.los(origin, c)) {
-                let dmg = max_dmg * (1.0 - d / radius).powf(1.3) + 10.0;
-                self.damage(i, dmg, owner, w, false, pos);
-            }
-        }
-        let _ = side;
+        self.blast(pos, owner, radius, max_dmg, big, w);
     }
 
     // ------------------------------------------------------------------
@@ -2315,6 +2371,9 @@ impl Server {
         }
         self.update_grenades(dt);
         self.update_drops(dt);
+        self.fade_shields(dt);
+        self.watch_idle(dt);
+        self.update_war(dt);
         self.update_mode(dt);
 
         let tick = self.tick;
@@ -2357,6 +2416,8 @@ impl Server {
                     bot: s.is_bot(),
                     mounted: if s.alive { s.ps.mounted } else { NO_TURRET },
                     melee: s.ps.melee_t > 0.45,
+                    shield: s.shield > 0.0,
+                    bare: !s.helmet && crate::figura::has_helmet(s.ps.nation, i as u8),
                     pos: s.ps.pos,
                     yaw: s.ps.yaw,
                     pitch: s.ps.pitch,
@@ -2372,7 +2433,7 @@ impl Server {
 
     fn send_snapshots(&mut self) {
         let players = self.player_infos();
-        let grenades: Vec<GrenadeInfo> = self.grenades.iter().map(|g| GrenadeInfo { id: g.id, pos: g.pos, side: g.side, nation: g.nation, smoke: g.smoke, rocket: g.rocket }).collect();
+        let grenades: Vec<GrenadeInfo> = self.grenades.iter().map(|g| GrenadeInfo { id: g.id, pos: g.pos, side: g.side, nation: g.nation, smoke: g.smoke, rocket: g.rocket, charge: g.charge }).collect();
         let mut out: Vec<(usize, Vec<u8>)> = Vec::new();
         for (at, s) in self.slots.iter().enumerate().filter_map(|(k, s)| Some((k, s.as_ref()?))).filter(|(_, s)| !s.is_bot()) {
             let events: Vec<(u32, Ev)> = self
@@ -2380,7 +2441,7 @@ impl Server {
                 .iter()
                 .filter(|(id, e)| *id > s.event_ack && match e {
                     // Solo le importan a quien acierta
-                    Ev::Hit { shooter: who } => *who as usize == at,
+                    Ev::Hit { shooter: who } | Ev::Idle { who } => *who as usize == at,
                     _ => true,
                 })
                 .cloned()
@@ -2408,6 +2469,7 @@ impl Server {
                 ballot: self.ballot.iter().enumerate().map(|(k, b)| (b.0, b.1 as u8, self.votes(k) as u8)).collect(),
                 vote_kick: !self.cfg.wait_humans,
                 map: if builtin(self.world.map_id) { self.world.map_id as u8 } else { 255 },
+                rain: (self.war.rain * 255.0) as u8,
                 wave: self.wave,
                 zombies_left: self.zombies_left(),
                 progress: s.progress,
@@ -2564,6 +2626,11 @@ impl Server {
             melee_cd: 0.0,
             fresh: 0.0,
             ready: true,
+            shield: 0.0,
+            born: V3::ZERO,
+            helmet: true,
+            idle: 0.0,
+            last_input: Cmd::default(),
         });
         Some(id)
     }
@@ -2659,6 +2726,7 @@ impl Server {
             hq_pos: self.hq_pos,
             smokes: self.smokes.iter().map(|s| s.0).collect(),
             den: self.den,
+            rain: self.war.rain,
         }
     }
 
@@ -3207,7 +3275,11 @@ mod tests {
         let mut s = Server::bind(ServerConfig { port: 0, modes: vec![Mode::Tdm], min_players: 1, bots, ..Default::default() }).unwrap();
         let world = World::load_map(0);
         let mut c = NetClient::connect_map(format!("127.0.0.1:{}", s.local_port()).parse().unwrap(), "Uno", world.map_id).unwrap();
-        for _ in 0..20 * TICK_HZ {
+        for k in 0..40 * TICK_HZ {
+            // Un tiro en la cabeza puede haberlo tumbado justo al final: se espera a que vuelva
+            if k > 20 * TICK_HZ && c.alive() {
+                break;
+            }
             s.slots.iter_mut().flatten().for_each(|p| p.health = MAX_HEALTH);
             s.update();
             c.update(&FrameInput::default(), DT, &world);
@@ -3343,6 +3415,28 @@ mod tests {
     }
 
     #[test]
+    fn el_casco_salva_alguna_vez_y_solo_una() {
+        let mut s = duel("Thompson", 10.0);
+        let id = GUNS.iter().position(|g| g.name == "Thompson").unwrap() as u8;
+        let (mut saved, sniper) = (0, GUNS.iter().position(|g| g.kind == GunKind::Sniper).unwrap() as u8);
+        for k in 0..600 {
+            // Que no se acabe la partida a mitad
+            s.team_scores = [0, 0];
+            s.slots.iter_mut().flatten().for_each(|p| p.score = 0);
+            let v = s.slots[1].as_mut().unwrap();
+            (v.alive, v.health, v.helmet, v.shield) = (true, 30.0, k % 2 == 0, 0.0);
+            s.damage(1, 90.0, Some(0), if k % 4 == 2 { sniper } else { id }, true, V3::ZERO);
+            let v = s.slots[1].as_ref().unwrap();
+            if v.alive {
+                assert!(k % 4 == 0 && !v.helmet && v.health <= 20.0, "{k}");
+                saved += 1;
+            }
+        }
+        // Uno de cada seis, de los 150 que podían
+        assert!((8..50).contains(&saved), "{saved}");
+    }
+
+    #[test]
     fn en_las_piernas_duele_menos() {
         let hit = |pitch: f32| {
             let mut s = duel("M1903 Springfield", 5.0);
@@ -3455,6 +3549,8 @@ mod tests {
         s.cfg.training = true;
         // El de la posición 0 pasa a ser una persona
         s.slots[0].as_mut().unwrap().bot = None;
+        // Sin casco: si no, alguna vez salva
+        s.slots[1].as_mut().unwrap().helmet = false;
         for _ in 0..30 {
             s.damage(0, 500.0, Some(1), 0, true, V3::ZERO);
         }

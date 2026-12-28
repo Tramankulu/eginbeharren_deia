@@ -126,6 +126,7 @@ vec3 sky(vec3 d) {
     float l = dot(c, vec3(0.35, 0.45, 0.20));
     c = mix(c, mix(l * vec3(1.32, 0.90, 0.72) + vec3(0.06, 0.02, 0.0), l * vec3(0.78, 0.74, 1.04), smoothstep(0.0, 0.62, h + 0.25 * (1.0 - s))), Mood.x * 0.88);
     c = mix(c, vec3(0.30, 0.33, 0.36) + l * vec3(0.52, 0.55, 0.60), Mood.y * 0.9);
+    c *= 1.0 - 0.24 * max(-Mood.z, 0.0);
     return c + vec3(1.0, 0.85, 0.6) * (pow(s, 40.0) * 0.12 + pow(s, 900.0) * 0.8);
 }
 
@@ -307,6 +308,9 @@ void main() {
 #endif
     float direct = band * (mat > 17.5 ? color.r : mat > 16.5 ? 1.0 : nrm.w);
     if (direct > 0.0) direct *= shadow(p, n);
+    // Lloviendo (Mood.z negativo) el sol apenas pasa: la luz se reparte
+    float wet = max(-Mood.z, 0.0);
+    direct = mix(direct, 0.30, wet * 0.82);
     vec3 sun = mix(vec3(1.12, 1.02, 0.89), vec3(1.20, 0.90, 0.70), Mood.x);
     sun = mix(sun, vec3(1.04, 1.04, 1.06), Mood.y);
     vec3 shade = mix(vec3(0.50, 0.46, 0.50), vec3(0.56, 0.56, 0.67), 0.5 + 0.5 * n.y);
@@ -357,7 +361,9 @@ void main() {
     vec3 haze = mix(vec3(0.74, 0.80, 0.88), vec3(0.95, 0.86, 0.72), glare * glare * glare * 0.6);
     if (Mood.x > 0.0) haze = mix(haze, mix(vec3(0.72, 0.64, 0.76), vec3(1.0, 0.76, 0.58), glare * glare), Mood.x);
     haze = mix(haze, vec3(0.74, 0.79, 0.85), Mood.y);
-    fog *= 1.0 + 0.7 * Mood.y;
+    fog *= 1.0 + 0.7 * Mood.y + 0.6 * wet;
+    haze *= 1.0 - 0.16 * wet;
+    c *= mix(vec3(1.0), vec3(0.86, 0.92, 1.0), wet);
     c = mix(c, haze, clamp(fog, 0.0, 0.82));
 #ifdef STATIC
     // Y sin perfilar, para que los personajes, que sí llevan tinta, se despeguen de él

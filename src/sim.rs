@@ -240,6 +240,12 @@ pub mod zkind {
 pub const AMMO_BOX: u8 = 254;
 /// Cartuchera que deja cada caído: un cargador para cada arma de quien la coge.
 pub const AMMO_POUCH: u8 = 253;
+/// Radio para pedir artillería (en `DropInfo::gun`)
+pub const FIELD_RADIO: u8 = 252;
+/// ¿Es un arma lo que hay en el suelo?
+pub fn is_gun(drop: u8) -> bool {
+    drop < FIELD_RADIO
+}
 
 pub fn mounted_gun(n: u8) -> u8 {
     nation_gun(if n == nation::ZOMBIE { nation::DE } else { n }, GunKind::Mounted)
@@ -462,6 +468,10 @@ pub mod btn {
     pub const PRONE: u16 = 4096;
     /// Que los bots cercanos le sigan, o que dejen de hacerlo (flanco)
     pub const ORDER: u16 = 8192;
+    /// Dejar la carga explosiva (flanco)
+    pub const CHARGE: u16 = 16384;
+    /// Mirar por los prismáticos
+    pub const GLASS: u16 = 32768;
 }
 
 /// Un paso de entrada del jugador (uno por tick de 1/60 s).
@@ -527,6 +537,11 @@ pub struct PState {
     pub throw_t: f32,
     pub grenades: u8,
     pub smokes: u8,
+    /// Cargas explosivas, y ataques de artillería que puede pedir con la radio
+    pub charges: u8,
+    pub strikes: u8,
+    /// Mirando por los prismáticos: ni dispara ni corre
+    pub glass: bool,
     /// Tiempo que falta del culatazo en curso
     pub melee_t: f32,
     /// Ametralladora montada que se está usando (255 = ninguna)
@@ -559,6 +574,8 @@ impl PState {
         }
         self.grenades = 3;
         self.smokes = 1;
+        self.charges = 1;
+        self.strikes = 1;
     }
 
     /// Jugador con las armas de siempre de su bando.
@@ -606,6 +623,9 @@ impl PState {
             throw_t: 0.0,
             grenades,
             smokes: if nat == nation::ZOMBIE { 0 } else { 1 },
+            charges: if nat == nation::ZOMBIE { 0 } else { 1 },
+            strikes: 0,
+            glass: false,
             melee_t: 0.0,
             mounted: NO_TURRET,
             carrying: NO_TURRET,
@@ -709,6 +729,12 @@ pub struct Outcome {
     pub throw: Option<(V3, V3)>,
     /// La granada lanzada es de humo
     pub smoke: bool,
+    /// Lo lanzado es la carga explosiva
+    pub charge: bool,
+    /// Pide artillería ahí: (ojo, dirección)
+    pub strike: Option<(V3, V3)>,
+    /// Ha llegado al suelo a esta velocidad
+    pub land: f32,
     /// Culatazo: (ojo, dirección)
     pub melee: Option<(V3, V3)>,
     /// Ha cogido (Some(true)) o soltado (Some(false)) una ametralladora
@@ -820,6 +846,7 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
     let strafe_in = if still { 0.0 } else { cmd.strafe_f() };
 
     // Agacharse
+    p.glass = cmd.has(btn::GLASS) && !carrying && !p.busy && p.reload_t <= 0.0 && p.throw_t <= 0.0;
     let can_stand = world.body_free(p.pos, PLAYER_R, STAND_H);
     if cmd.has(btn::CROUCH) {
         p.crouching = true;
@@ -839,6 +866,7 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
     p.sprinting = cmd.has(btn::SPRINT)
         && fwd_in > 0.5
         && !p.crouching
+        && !p.glass
         && p.crouch < 1.0
         && p.stamina > 0.05
         && p.reload_t <= 0.0
@@ -849,7 +877,7 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
     } else {
         p.stamina = (p.stamina + dt * 0.6).min(p.max_stamina());
     }
-    let ads_target = if cmd.has(btn::ADS) && p.reload_t <= 0.0 && p.switch_t <= 0.0 && !p.sprinting && !p.busy {
+    let ads_target = if cmd.has(btn::ADS) && p.reload_t <= 0.0 && p.switch_t <= 0.0 && !p.sprinting && !p.busy && !p.glass {
         1.0
     } else {
         0.0
@@ -873,7 +901,7 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
         2.4
     } else {
         4.4
-    } * (1.0 - 0.45 * p.ads)
+    } * (1.0 - 0.45 * if p.glass { 1.0 } else { p.ads })
         * match p.gun().kind {
             GunKind::Sniper if p.ads > 0.5 => 0.7,
             GunKind::Rocket => 0.85,
@@ -904,6 +932,7 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
     p.vel.z = actual.z;
     p.grounded = grounded;
     if grounded && p.vel.y < 0.0 {
+        out.land = -p.vel.y;
         p.vel.y = 0.0;
     }
     p.pos = np;
@@ -913,6 +942,13 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
         p.bob += hs * dt * 1.8;
     }
     if carrying {
+        return out;
+    }
+    if p.glass {
+        // Con las dos manos en los prismáticos solo se puede pedir artillería
+        if cmd.has(btn::FIRE_PRESSED) && p.strikes > 0 {
+            out.strike = Some((p.eye(), p.forward()));
+        }
         return out;
     }
 
@@ -1007,6 +1043,16 @@ pub fn step(world: &World, p: &mut PState, cmd: &Cmd, rng: &mut Rng) -> Outcome 
         return out;
     }
 
+    // La carga se deja a los pies, un poco por delante
+    if cmd.has(btn::CHARGE) && p.charges > 0 && ready {
+        p.charges -= 1;
+        p.throw_t = 0.8;
+        let f = p.forward();
+        out.throw = Some((p.eye() + f * 0.35, f * 4.5 + V3::UP * 1.2 + p.vel.flat() * 0.5));
+        out.charge = true;
+        return out;
+    }
+
     // Culatazo o cuchillada
     if cmd.has(btn::MELEE) && p.melee_t <= 0.0 && p.throw_t <= 0.0 && !p.busy && def.kind != GunKind::Melee {
         p.melee_t = 0.75;
@@ -1070,6 +1116,8 @@ pub struct Grenade {
     pub smoke: bool,
     /// Cohete: vuela casi recto y estalla al chocar
     pub rocket: bool,
+    /// Carga explosiva
+    pub charge: bool,
 }
 
 /// Perdigones por disparo de escopeta y cuánto se abren (radianes)

@@ -198,6 +198,20 @@ fn swing(from: [V3; 3], down: V3) -> [V3; 3] {
 /// Sin nada en las manos (al elegir ejército)
 pub const NO_GUN: u8 = 253;
 
+/// ¿Lleva casco este soldado? (los soviéticos, uno de cada tres; los demás van con gorro o gorra)
+pub fn has_helmet(nat: u8, variant: u8) -> bool {
+    match nat {
+        na::ZOMBIE => false,
+        na::RU => variant % 3 == 0,
+        _ => true,
+    }
+}
+
+/// Un casco suelto, por el aire o en el suelo.
+pub fn helmet(g: &mut Geo, nat: u8, at: V3, ax: [V3; 3]) {
+    place(g, nat, HELMET, at, ax, 1.02);
+}
+
 pub struct SoldierLook {
     /// Nación (uniforme y casco); ver `sim::nation`
     pub nation: u8,
@@ -210,6 +224,8 @@ pub struct SoldierLook {
     pub aim: f32,
     /// Distingue a unos soldados de otros (gorro, gorra o casco)
     pub variant: u8,
+    /// Ha perdido el casco
+    pub bare: bool,
     /// Avance del culatazo (0..1; 0 = sin culatazo)
     pub melee: f32,
     /// Grita (al disparar)
@@ -334,7 +350,7 @@ pub fn soldier(g: &mut Geo, pos: V3, yaw: f32, death_t: Option<f32>, walk: f32, 
     let neck = on(0.0, 0.55, 0.01);
     place(g, nat, head(nat, look.variant, look.shout || zombie), neck, hax, 1.0);
     // Solo algunos zombis conservan el casco; los soviéticos llevan casco, gorro o gorra
-    if !zombie || look.variant % 2 == 0 {
+    if !look.bare && (!zombie || look.variant % 2 == 0) {
         let hat = if nat == na::RU { [HELMET, EXTRA, PILOTKA][look.variant as usize % 3] } else { HELMET };
         place(g, nat, hat, neck, hax, 1.02);
     }
@@ -688,7 +704,7 @@ mod tests {
         let w = crate::world::World::load_map(0);
         let t = w.turrets[0];
         for idx in [30u8, 31, 32, 33] {
-            let mut look = SoldierLook { nation: na::US, gun: idx, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: 1, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, mounted: Some(t.pos), size: 1.0, fine: false };
+            let mut look = SoldierLook { nation: na::US, gun: idx, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, bare: false, variant: 1, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, mounted: Some(t.pos), size: 1.0, fine: false };
             let draw = |look: &SoldierLook| {
                 let mut g = Geo::new();
                 let miss = soldier(&mut g, w.gunner_spot(&t, t.yaw), t.yaw, None, 0.0, 0.0, look);
@@ -731,7 +747,7 @@ mod tests {
         for idx in 0..crate::sim::GUNS.len() as u8 {
             for nation in [na::US, na::UK, na::RU, na::DE, na::ZOMBIE] {
                 g.clear();
-                let look = SoldierLook { nation, gun: idx, crouch: 0.5, pitch: 0.3, has_flag: None, aim: 0.5, variant: idx, shout: idx % 2 == 0, melee: idx as f32 / 50.0, flinch: 0.5, reload: Some(nation as f32 * 0.24), spare: [None; 2], salute: 0.0, mounted: None, size: 1.0, fine: false };
+                let look = SoldierLook { nation, gun: idx, crouch: 0.5, pitch: 0.3, has_flag: None, aim: 0.5, bare: false, variant: idx, shout: idx % 2 == 0, melee: idx as f32 / 50.0, flinch: 0.5, reload: Some(nation as f32 * 0.24), spare: [None; 2], salute: 0.0, mounted: None, size: 1.0, fine: false };
                 soldier(&mut g, V3::ZERO, 0.4, None, 1.0, 1.0, &look);
                 for v in &g.v {
                     assert!(v.p.len().is_finite() && v.p.len() < 3.0, "arma {idx}: vértice en {:?}", v.p);
@@ -749,7 +765,7 @@ mod tests {
             let mut worst = [0.0f32; 2];
             for t in 0..=42 {
                 let (reload, aim) = if t <= 40 { (Some(t as f32 / 40.0), 0.0) } else { (None, (t - 41) as f32) };
-                let look = SoldierLook { nation: d.nation, gun: idx as u8, crouch: 0.0, pitch: 0.0, has_flag: None, aim, variant: 0, shout: false, melee: 0.0, flinch: 0.0, reload, spare: [None; 2], salute: 0.0, mounted: None, size: 1.0, fine: false };
+                let look = SoldierLook { nation: d.nation, gun: idx as u8, crouch: 0.0, pitch: 0.0, has_flag: None, aim, bare: false, variant: 0, shout: false, melee: 0.0, flinch: 0.0, reload, spare: [None; 2], salute: 0.0, mounted: None, size: 1.0, fine: false };
                 let mut g = Geo::new();
                 g.lod = 3;
                 let miss = soldier(&mut g, V3::ZERO, 0.0, None, 0.0, 0.0, &look);
@@ -781,7 +797,7 @@ mod tests {
         for _ in 0..50 {
             g.clear();
             for k in 0..20u8 {
-                let look = SoldierLook { nation: k % 4, gun: k % 8, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 0.0, variant: k, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, mounted: None, size: 1.0, fine: false };
+                let look = SoldierLook { nation: k % 4, gun: k % 8, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 0.0, bare: false, variant: k, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, mounted: None, size: 1.0, fine: false };
                 soldier(&mut g, V3::ZERO, 0.4, None, 1.0, 1.0, &look);
             }
         }

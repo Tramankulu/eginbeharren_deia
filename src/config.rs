@@ -47,6 +47,10 @@ pub struct Settings {
     pub host_nation: u8,
     /// Qué armas se pueden llevar en ella (ver `sim::arms`)
     pub host_arms: u8,
+    /// Artillería: 0 ninguna, 1 solo se ve y se oye, 2 con daño y con la radio para pedirla
+    pub host_shells: u8,
+    /// Que llueva y escampe
+    pub host_weather: bool,
     /// Mapa al crear partida o entrenar (ver `world::MAPS`); el siguiente al último, todos
     pub host_map: u8,
     /// Mapas entre los que se salta al azar en la partida que se aloja
@@ -104,6 +108,8 @@ impl Default for Settings {
             host_bot_skill: 1,
             host_nation: 0,
             host_arms: 0,
+            host_shells: 2,
+            host_weather: true,
             host_map: 0,
             host_maps: vec![0],
             host_scene: String::new(),
@@ -188,6 +194,8 @@ impl Settings {
                 "sensibilidad_mando" => s.pad_sensitivity = v.parse::<f32>().unwrap_or(1.0).clamp(0.3, 2.5),
                 "amigos" => s.friends = v != "no",
                 "registro" => s.log = v == "si",
+                "servidor_artilleria" => s.host_shells = v.parse::<u8>().unwrap_or(2).min(2),
+                "servidor_tiempo" => s.host_weather = v != "no",
                 "musica" => s.music = v.parse::<f32>().unwrap_or(0.5).clamp(0.0, 1.0),
                 "voz" => s.voice = v.parse::<u8>().unwrap_or(1).min(2),
                 "volumen_voz" => s.voice_volume = v.parse::<f32>().unwrap_or(1.0).clamp(0.0, 2.0),
@@ -243,7 +251,7 @@ impl Settings {
         ));
         let yes = |b: bool| if b { "si" } else { "no" };
         t.push_str(&format!(
-            "calidad={}\npantalla_completa={}\nsensibilidad_apuntar={:.2}\napuntar_pulsando={}\nagacharse_pulsando={}\ncorrer_pulsando={}\ndaltonicos={}\nletra_grande={}\nmira_color={}\nmira_tamano={:.1}\nultima_partida={}\nmando={}\nsensibilidad_mando={:.2}\namigos={}\nregistro={}\n",
+            "calidad={}\npantalla_completa={}\nsensibilidad_apuntar={:.2}\napuntar_pulsando={}\nagacharse_pulsando={}\ncorrer_pulsando={}\ndaltonicos={}\nletra_grande={}\nmira_color={}\nmira_tamano={:.1}\nultima_partida={}\nmando={}\nsensibilidad_mando={:.2}\namigos={}\nregistro={}\nservidor_artilleria={}\nservidor_tiempo={}\n",
             self.quality,
             yes(self.fullscreen),
             self.aim_sensitivity,
@@ -258,7 +266,9 @@ impl Settings {
             yes(self.pad),
             self.pad_sensitivity,
             yes(self.friends),
-            yes(self.log)
+            yes(self.log),
+            self.host_shells,
+            yes(self.host_weather)
         ));
         for (a, k) in &self.keys {
             t.push_str(&format!("tecla_{a}={k}\n"));

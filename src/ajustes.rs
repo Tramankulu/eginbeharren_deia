@@ -202,7 +202,7 @@ impl App {
                 }));
                 let col = rows.len().div_ceil(2);
                 for (k, (what, which)) in rows.iter().enumerate() {
-                    let p = vec2(x + (k / col) as f32 * 490.0, 372.0 + (k % col) as f32 * 24.5);
+                    let p = vec2(x + (k / col) as f32 * 490.0, 370.0 + (k % col) as f32 * 22.5);
                     txt(what, p.x, p.y, fit(FontKind::Ui, what, 18.0, 290.0), DIM);
                     txt_r(which, p.x + 450.0, p.y, fit(FontKind::Ui, which, 18.0, 150.0), CREAM);
                 }
@@ -256,7 +256,7 @@ impl App {
             let (px, py) = (x + (k / col) as f32 * 490.0, 218.0 + (k % col) as f32 * (424.0 / col as f32));
             txt(a.2, px, py + 22.0, fit(FontKind::Ui, a.2, 20.0, 260.0), DIM);
             let label = if self.binding == Some(a.0) { "Pulsa una tecla…" } else { teclas::name(self.keys.get(a.0)) };
-            if small_button(Rect::new(px + 270.0, py, 180.0, 29.0), label) && waiting.is_none() {
+            if small_button(Rect::new(px + 270.0, py, 180.0, (424.0 / col as f32 - 2.0).min(29.0)), label) && waiting.is_none() {
                 self.binding = Some(a.0);
             }
         }

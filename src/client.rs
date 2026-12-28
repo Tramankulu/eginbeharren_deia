@@ -98,6 +98,10 @@ pub struct FrameInput {
     pub mount: bool,
     /// Que los bots cercanos le sigan, o que lo dejen (flanco)
     pub order: bool,
+    /// Dejar la carga explosiva (flanco)
+    pub charge: bool,
+    /// Mirando por los prismáticos
+    pub glass: bool,
 }
 
 /// Efectos del propio jugador predichos localmente (sin esperar al servidor).
@@ -452,7 +456,7 @@ impl NetClient {
 
     /// Durante la repetición se oye y se ve lo de entonces, no lo de ahora.
     fn replay_events(&mut self, before: f64) {
-        let world = |e: &Ev| matches!(e, Ev::Shot { .. } | Ev::Hurt { .. } | Ev::Explosion { .. } | Ev::Bounce { .. } | Ev::Throw { .. } | Ev::Reload { .. } | Ev::Ping { .. } | Ev::Growl { .. } | Ev::Melee { .. } | Ev::Smoke { .. });
+        let world = |e: &Ev| matches!(e, Ev::Shot { .. } | Ev::Hurt { .. } | Ev::Explosion { .. } | Ev::Bounce { .. } | Ev::Throw { .. } | Ev::Reload { .. } | Ev::Ping { .. } | Ev::Growl { .. } | Ev::Melee { .. } | Ev::Smoke { .. } | Ev::Shell { .. } | Ev::Helmet { .. });
         self.past.extend(self.events.iter().filter(|e| world(e)).map(|e| (self.clock, e.clone())));
         while self.past.front().is_some_and(|e| e.0 < self.clock - REPLAY_KEPT) {
             self.past.pop_front();
@@ -714,6 +718,9 @@ impl NetClient {
         if inp.order {
             self.edges |= btn::ORDER;
         }
+        if inp.charge {
+            self.edges |= btn::CHARGE;
+        }
         if let Some(s) = inp.slot {
             self.slot = s.min(2);
         }
@@ -756,6 +763,9 @@ impl NetClient {
             }
             if inp.use_key {
                 b |= btn::USE;
+            }
+            if inp.glass {
+                b |= btn::GLASS;
             }
             // Arma vacía del todo (cargador y reserva): se saca otra que tenga munición
             if let Some(p) = self.pred.as_ref().filter(|p| !self.training && !p.is_mounted() && !p.is_carrying()) {

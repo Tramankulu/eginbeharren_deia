@@ -51,6 +51,8 @@ pub struct BotView {
     pub smokes: Vec<V3>,
     /// Zombis: la casa que se defiende (ver `Server::pick_den`)
     pub den: Option<[f32; 4]>,
+    /// Lluvia (0 a 1): con ella se ve menos, como le pasa a la gente
+    pub rain: f32,
 }
 
 impl BotView {
@@ -287,7 +289,7 @@ impl Brain {
             GunKind::Support => 55.0,
             GunKind::Mounted => 70.0,
             _ => 60.0,
-        };
+        } * (1.0 - 0.35 * v.rain);
         let mut best: Option<(u8, f32, V3, f32)> = None;
         for p in v.players.iter().filter(|p| is_enemy(p)) {
             let chest = p.pos + V3::UP * stance(1.25, 0.8, 0.25, p.crouch);
@@ -743,7 +745,8 @@ impl Brain {
         let Some(prey) = prey else { return cmd };
         let d = prey.pos.dist_flat(ps.pos);
         self.pick_gap(world, ps.pos, prey.pos);
-        self.parked = if self.parked.0.dist(ps.pos) > 1.5 || d < 4.0 { (ps.pos, 0.0) } else { (self.parked.0, self.parked.1 + DT) };
+        // En llano: saltar en el sitio no es avanzar
+        self.parked = if self.parked.0.dist_flat(ps.pos) > 1.5 || d < 4.0 { (ps.pos, 0.0) } else { (self.parked.0, self.parked.1 + DT) };
         self.repath -= DT;
         let mut at_boards = false;
         if let Some(g) = self.gap.map(|k| world.gaps[k]) {

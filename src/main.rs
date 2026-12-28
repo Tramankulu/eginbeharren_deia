@@ -7,6 +7,7 @@
 mod arte;
 mod render;
 mod ajustes;
+mod cielo;
 mod intro;
 mod mando;
 mod panel_amigos;
@@ -46,6 +47,9 @@ const GOLD: Color = Color::new(1.0, 0.82, 0.45, 1.0);
 
 /// Lo que dura en pantalla el aspa de «le he dado»
 const HIT_TIME: f32 = 0.45;
+
+/// Campo de visión de los prismáticos, en grados
+const GLASS_FOV: f32 = 13.0;
 
 const TITLE: &str = "Eginbeharraren deia";
 
@@ -183,6 +187,11 @@ struct Sounds {
     far_rifle: Vec<Spatial>,
     far_smg: Vec<Spatial>,
     explosion: Spatial,
+    incoming: Spatial,
+    thunder: Option<Snd>,
+    /// Bucle de lluvia, y a qué volumen va
+    rain: Option<Snd>,
+    rain_volume: f32,
     zombie: Vec<Spatial>,
     zombie_attack: Vec<Spatial>,
     zombie_death: Vec<Spatial>,
@@ -248,6 +257,10 @@ impl Sounds {
             far_rifle: spatials(&grabado::LEJOS_FUSIL).await,
             far_smg: spatials(&grabado::LEJOS_SUBFUSIL).await,
             explosion: spatial(sfx::explosion()).await,
+            incoming: spatial(sfx::incoming()).await,
+            thunder: snd(sfx::thunder()).await,
+            rain: snd(sfx::rain()).await,
+            rain_volume: 0.0,
             zombie: spatials(&grabado::ZOMBI_GIME).await,
             zombie_attack: spatials(&grabado::ZOMBI_ATACA).await,
             zombie_death: spatials(&grabado::ZOMBI_MUERE).await,
@@ -336,6 +349,21 @@ impl Sounds {
         }
     }
 
+    /// Volumen de la lluvia; a cero, el bucle se para.
+    fn rain(&mut self, volume: f32) {
+        let Some(s) = &self.rain else { return };
+        if volume > 0.0 && self.rain_volume == 0.0 {
+            play_sound(&s.sound, PlaySoundParams { looped: true, volume });
+        } else if volume == 0.0 && self.rain_volume > 0.0 {
+            stop_sound(&s.sound);
+        } else if (volume - self.rain_volume).abs() > 0.01 {
+            set_sound_volume(&s.sound, volume);
+        } else {
+            return;
+        }
+        self.rain_volume = volume;
+    }
+
     /// Empieza a apuntar lo que suena, con el ambiente de fondo.
     fn start_log(&self) {
         self.now.set(0.0);
@@ -418,6 +446,8 @@ struct Corpse {
     gun: u8,
     size: f32,
     t: f32,
+    /// Ha caído sin el casco
+    bare: bool,
 }
 
 struct FeedLine {
@@ -576,6 +606,8 @@ struct Renderer {
     opaque: Material,
     trans: Material,
     town: render::Town,
+    /// Cuánto llueve (0 a 1): nubla el cielo y espesa la bruma
+    rain: f32,
     scratch: Geo,
     /// La escena se dibuja en esta imagen; al pasarla a pantalla se traza la tinta
     scene: Option<(RenderTarget, u32, u32)>,
@@ -614,6 +646,7 @@ impl Renderer {
             opaque: load_world_material(&town, true, true),
             trans: load_world_material(&town, true, false),
             town,
+            rain: 0.0,
             scratch: Geo::new(),
             scene: None,
             quality: 0,
@@ -707,13 +740,18 @@ impl Renderer {
             ..Default::default()
         };
         set_camera(&camera);
+        self.town.mood.y = self.town.overcast.max(0.85 * self.rain);
+        if self.town.mood.z <= 0.0 {
+            // El sombreador lee ahí lo que llueve; en positivo, que hay nieve
+            self.town.mood.z = -self.rain;
+        }
         clear_background(Color::new(0.80, 0.89, 0.95, 0.5));
         let sun = geo::sun_dir();
         for m in [&self.opaque, &self.trans] {
             m.set_uniform("SunDir", vec3(sun.x, sun.y, sun.z));
             m.set_uniform("CamPos", tv(cam.eye));
             m.set_uniform("Time", time);
-            m.set_uniform("Mood", vec3(self.town.mood.x, self.town.mood.y, 0.0));
+            m.set_uniform("Mood", vec3(self.town.mood.x, self.town.mood.y, self.town.mood.z.min(0.0)));
         }
         self.town.draw(rt.render_pass.raw_miniquad_id(), camera.matrix(), cam.eye, time, |b| visible(cam, b, 2000.0));
         // El cielo va después, y solo donde no lo tapa nada
@@ -764,9 +802,9 @@ impl Renderer {
 /// Lado de la rejilla de techos, en metros
 const ROOFS: usize = 128;
 
-/// Altura del techo más alto en cada metro cuadrado, si nieva: debajo no cae.
+/// Altura del techo más alto en cada metro cuadrado, si nieva o puede llover: debajo no cae.
 fn roofs(w: &World) -> Vec<f32> {
-    if w.map_id != deia::world::STATION {
+    if w.map_id == deia::world::TUNIS {
         return Vec::new();
     }
     let mut top = vec![0.0f32; ROOFS * ROOFS];
@@ -782,8 +820,8 @@ fn roofs(w: &World) -> Vec<f32> {
 }
 
 /// Copos alrededor de la cámara: la misma nube se repite por todo el mapa.
-fn snowfall(g: &mut Geo, roofs: &[f32], cam: &Cam, t: f32) {
-    if roofs.is_empty() {
+fn snowfall(g: &mut Geo, map: u32, roofs: &[f32], cam: &Cam, t: f32) {
+    if map != deia::world::STATION || roofs.is_empty() {
         return;
     }
     let right = cam.fwd.cross(cam.up).norm();
@@ -912,13 +950,8 @@ fn draw_fx(fx: &[Fx], pg: &mut Geo, right: V3, up: V3) {
 
 /// Cazas aliados que cruzan el cielo en formación cada poco tiempo.
 fn planes(g: &mut Geo, t: f32) {
-    let u = (t / 38.0).fract();
-    if u > 0.6 {
-        return;
-    }
-    let dir = v3(0.9, 0.0, 0.43).norm();
+    let Some((lead, dir)) = cielo::planes_at(t) else { return };
     let side = dir.cross(V3::UP).norm();
-    let lead = v3(-20.0, 78.0, 90.0) + dir * lerp(-330.0, 330.0, u / 0.6);
     let col = [0.34, 0.37, 0.38, 1.0];
     g.set(geo::m::METAL);
     for (a, b) in [(0.0f32, 0.0f32), (-13.0, 12.0), (-15.0, -13.0)] {
@@ -1248,6 +1281,16 @@ struct App {
     /// Cuándo se copió el código por última vez
     copied: f64,
     casings: Vec<Casing>,
+    /// Cascos que han saltado, y a quién se le ha ido con el tiro que lo ha abatido
+    hats: Vec<cielo::Hat>,
+    popped: HashMap<u8, f32>,
+    /// Lluvia que se ve; fulgor del relámpago, y truenos que faltan por oírse
+    rain: f32,
+    lightning: f32,
+    thunders: Vec<f32>,
+    /// Mirando por los prismáticos, y cuánto se han levantado ya (0 a 1)
+    glass: bool,
+    glass_t: f32,
     /// Segundos desde mi último disparo, y si su casquillo ya ha saltado
     shot_age: f32,
     ejected: bool,
@@ -1400,6 +1443,13 @@ impl App {
             tunnel: None,
             copied: -9.0,
             casings: Vec::new(),
+            hats: Vec::new(),
+            popped: HashMap::new(),
+            rain: 0.0,
+            lightning: 0.0,
+            thunders: Vec::new(),
+            glass: false,
+            glass_t: 0.0,
             shot_age: 9.0,
             ejected: true,
             winded: false,
@@ -1510,6 +1560,7 @@ impl App {
         self.r.set_world(&self.world);
         self.tracers.clear();
         self.fx.clear();
+        self.hats.clear();
         self.corpses.clear();
     }
 
@@ -1524,7 +1575,7 @@ impl App {
         self.last_mouse = None;
         self.changing = false;
         self.stance = 0;
-        (self.aim_on, self.sprint_on, self.options) = (false, false, false);
+        (self.aim_on, self.sprint_on, self.options, self.glass) = (false, false, false, false);
         self.pause = false;
         self.team_menu = false;
         self.chat = None;
@@ -1574,6 +1625,9 @@ impl App {
             self.close_host();
         }
         self.client = None;
+        self.sounds.rain(0.0);
+        (self.rain, self.r.rain, self.lightning) = (0.0, 0.0, 0.0);
+        self.thunders.clear();
         self.friends_ui.open = false;
         self.end_film();
         // Cierra el micrófono
@@ -1651,6 +1705,9 @@ impl App {
             bot_skill: deia::server::bot_skill_of(self.settings.host_bot_skill),
             allied_nation: self.settings.host_nation,
             arms: self.settings.host_arms,
+            mortar: self.settings.host_shells,
+            radio: self.settings.host_shells > 1,
+            weather: self.settings.host_weather,
             maps: self.settings.host_maps.iter().map(|&m| m as u32).collect(),
             shuffle: true,
             // Con bots se puede empezar a jugar solo
@@ -1756,7 +1813,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let mut pg = std::mem::take(&mut self.pg);
         pg.clear();
         fires(&mut pg, &self.world, &cam, self.clock);
-        snowfall(&mut pg, &self.roofs, &cam, self.clock);
+        snowfall(&mut pg, self.world.map_id, &self.roofs, &cam, self.clock);
         self.r.transparent(&pg, cam.eye);
         self.pg = pg;
         self.r.end();
@@ -2057,30 +2114,34 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 }
             }
         }
-        let d = stepper(x, 262.0, col, "Jugadores máximos", &self.settings.host_max.to_string());
+        let d = stepper(x, 256.0, col, "Jugadores máximos", &self.settings.host_max.to_string());
         self.settings.host_max = (self.settings.host_max as i32 + d).clamp(2, MAX_PLAYERS as i32) as u8;
         let bots = if self.settings.host_bots == 0 { "Sin bots".to_string() } else { format!("Hasta {}", self.settings.host_bots) };
-        let d = stepper(x, 302.0, col, "Bots", &bots);
+        let d = stepper(x, 292.0, col, "Bots", &bots);
         // «Hasta 1» contándote a ti sería ninguno: de 0 se pasa a 2
         let step = if d > 0 && self.settings.host_bots == 0 || d < 0 && self.settings.host_bots <= 2 { 2 * d } else { d };
         self.settings.host_bots = (self.settings.host_bots as i32 + step).clamp(0, MAX_PLAYERS as i32 - 1) as u8;
         let levels = ["Novatos", "Regulares", "Veteranos", "Élite"];
-        let d = stepper(x, 342.0, col, "Nivel de los bots", levels[self.settings.host_bot_skill.min(3) as usize]);
+        let d = stepper(x, 328.0, col, "Nivel de los bots", levels[self.settings.host_bot_skill.min(3) as usize]);
         self.settings.host_bot_skill = (self.settings.host_bot_skill as i32 + d).clamp(0, 3) as u8;
-        self.nation_stepper(x, 382.0, col);
+        self.nation_stepper(x, 364.0, col);
+        let shells = ["Ninguna", "Solo se ve y se oye", "Con daño"];
+        let d = stepper(x, 400.0, col, "Artillería", shells[self.settings.host_shells.min(2) as usize]);
+        self.settings.host_shells = (self.settings.host_shells as i32 + d).rem_euclid(3) as u8;
         let kind = self.settings.host_arms % arms::ANY_ARMY;
-        let d = stepper(x2, 342.0, col, "Armas", arms::NAMES[kind as usize]);
+        let d = stepper(x2, 328.0, col, "Armas", arms::NAMES[kind as usize]);
         let kind = (kind as i32 + d).rem_euclid(arms::COUNT as i32) as u8;
-        let any = (self.settings.host_arms >= arms::ANY_ARMY) ^ (stepper(x2, 382.0, col, "De qué ejército", if self.settings.host_arms >= arms::ANY_ARMY { "De cualquiera" } else { "Del tuyo" }) != 0);
+        let any = (self.settings.host_arms >= arms::ANY_ARMY) ^ (stepper(x2, 364.0, col, "De qué ejército", if self.settings.host_arms >= arms::ANY_ARMY { "De cualquiera" } else { "Del tuyo" }) != 0);
         self.settings.host_arms = kind + any as u8 * arms::ANY_ARMY;
-        self.pick_host_map(Rect::new(x2, 262.0, col, 72.0), Rect::new(x, 428.0, w, 46.0), true);
+        self.settings.host_weather ^= stepper(x2, 400.0, col, "Tiempo", if self.settings.host_weather { "Llueve y escampa" } else { "Siempre despejado" }) != 0;
+        self.pick_host_map(Rect::new(x2, 256.0, col, 66.0), Rect::new(x, 442.0, w, 44.0), true);
 
         let line = |s: &str, y: f32, size: f32, c: Color| txt(s, x, y, fit(FontKind::Ui, s, size, w), c);
-        line("Modos (al acabar se salta al azar entre los que marques):", 500.0, 20.0, CREAM);
+        line("Modos (al acabar se salta al azar entre los que marques):", 507.0, 20.0, CREAM);
         let mode_w = (w - 24.0) / 3.0;
         for (k, m) in Mode::ALL.iter().enumerate() {
             let on = self.settings.host_modes.iter().position(|s| s == m.short());
-            let r = Rect::new(x + (k % 3) as f32 * (mode_w + 12.0), 510.0 + (k / 3) as f32 * 36.0, mode_w, 30.0);
+            let r = Rect::new(x + (k % 3) as f32 * (mode_w + 12.0), 515.0 + (k / 3) as f32 * 35.0, mode_w, 30.0);
             let over = mando::hover(r);
             round_rect(r, 6.0, Color::new(0.03, 0.07, 0.07, if over { 0.9 } else { 0.55 }));
             ajustes::tick(Rect::new(r.x + 3.0, r.y + 3.0, 24.0, 24.0), on.is_some());
@@ -2105,11 +2166,11 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                     TunnelState::Waiting => "Preparando el código para jugar por internet…".to_string(),
                     TunnelState::Failed => "Sin conexión a internet: solo se puede entrar desde tu red local.".to_string(),
                 };
-                line(&s, 600.0, 17.0, GOLD);
+                line(&s, 603.0, 17.0, GOLD);
             }
-            _ => line("Al generar el código se abre la partida: tus amigos ya pueden entrar y jugar, aunque tú no hayas entrado.", 600.0, 17.0, DIM),
+            _ => line("Al generar el código se abre la partida: tus amigos ya pueden entrar y jugar, aunque tú no hayas entrado.", 603.0, 17.0, DIM),
         }
-        line("En la misma red local te verán automáticamente en «Unirse a una partida».", 621.0, 17.0, DIM);
+        line("En la misma red local te verán automáticamente en «Unirse a una partida».", 623.0, 17.0, DIM);
         let go = button(Rect::new(x, 636.0, 300.0, 50.0), if self.host.is_some() { "Entrar en la partida" } else { "Crear y entrar" });
         let back = button(Rect::new(x + w - 200.0, 636.0, 200.0, 50.0), "Volver") || is_key_pressed(KeyCode::Escape);
         if go {
@@ -2327,10 +2388,12 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             .and_then(|_| self.client.as_ref()?.pred.as_ref().map(|p| p.gun().ads_fov / self.settings.fov))
             .unwrap_or(1.0);
         let alive = snap.is_some_and(|s| s.my_alive);
-        let s = self.settings.sensitivity * 0.001 * lerp(1.0, fov_k * self.settings.aim_sensitivity, ads);
+        // Con los prismáticos, tan despacio como lo que acercan
+        let zoom = lerp(1.0, GLASS_FOV / self.settings.fov, self.glass_t);
+        let s = self.settings.sensitivity * 0.001 * lerp(1.0, fov_k * self.settings.aim_sensitivity, ads) * zoom;
         let flip = if self.settings.invert { -1.0 } else { 1.0 };
         // El mando gira a tanto por segundo; también más despacio cuanto más aumenta la mira
-        let (stick, step) = (mando::look(), 3.6 * self.settings.pad_sensitivity * lerp(1.0, fov_k * 0.75, ads) * get_frame_time().min(0.1));
+        let (stick, step) = (mando::look(), 3.6 * self.settings.pad_sensitivity * lerp(1.0, fov_k * 0.75, ads) * zoom.max(0.3) * get_frame_time().min(0.1));
         i.look_yaw = md.x * s + stick.x * step;
         i.look_pitch = (stick.y * step * 0.65 - md.y * s) * flip;
         use Action::*;
@@ -2372,6 +2435,9 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         i.use_key = k.down(Use);
         i.mount = k.pressed(Use);
         i.order = k.pressed(Order);
+        i.charge = k.pressed(Charge);
+        self.glass = alive && !i.reload && !i.grenade && !i.charge && (self.glass != k.pressed(Glass));
+        i.glass = self.glass;
         if k.pressed(Gun1) {
             i.slot = Some(0);
         }
@@ -2546,11 +2612,19 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             let hop = p.grounded && d.abs() > 0.02 && d.abs() < 0.5;
             self.stair = (p.pos.y, (self.stair.1 - if hop { d } else { 0.0 }) * (-14.0 * dt).exp());
         }
+        let up = self.client.as_ref().and_then(|c| c.pred.as_ref()).is_some_and(|p| p.glass);
+        self.glass_t = (self.glass_t + if up { dt * 6.0 } else { -dt * 8.0 }).clamp(0.0, 1.0);
         let cam = self.game_camera();
         self.ear = cam.eye;
+        self.r.rain = self.rain;
         self.r.ink_on = self.settings.paint;
         self.render_game(&cam);
         self.r.finish();
+        if self.lightning > 0.0 && !self.loadout_menu {
+            // Dos fogonazos seguidos, como los de verdad
+            let k = if self.lightning > 0.72 || (0.35..0.55).contains(&self.lightning) { 1.0 } else { 0.25 };
+            draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.88, 0.93, 1.0, 0.42 * self.lightning * k));
+        }
         if self.demo_camera(self.demo_step).is_none() && !self.loadout_menu {
             self.hud(&cam);
         }
@@ -2607,6 +2681,42 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             let (f, r) = (V3::from_yaw(c.view_yaw), V3::right_of_yaw(c.view_yaw));
             for _ in 0..p.gun().mag {
                 self.eject(p.eye() + f * 0.45 - V3::UP * 0.15, f, r * 0.15, V3::UP * 0.4, armas::casing_of(g), 0.0);
+            }
+        }
+    }
+
+    /// Lluvia, truenos, antiaéreos y el vaho de quien respira en Stalingrado.
+    fn sky_step(&mut self, c: &NetClient, dt: f32) {
+        let want = c.snap.as_ref().map_or(0.0, |s| s.rain as f32 / 255.0);
+        self.rain = if (want - self.rain).abs() > 0.3 { want } else { self.rain + (want - self.rain) * (dt * 2.0).min(1.0) };
+        self.lightning = (self.lightning - dt * 2.2).max(0.0);
+        for t in self.thunders.iter_mut() {
+            *t -= dt;
+            if *t <= 0.0 {
+                self.sounds.play(&self.sounds.thunder, self.rng.range(0.55, 0.9));
+            }
+        }
+        self.thunders.retain(|t| *t > 0.0);
+        let covered = cielo::roof(&self.roofs, self.ear) > self.ear.y;
+        self.sounds.rain(self.rain * self.settings.volume * if covered { 0.28 } else { 0.5 });
+        if cielo::flak_burst(self.clock, dt) {
+            let v = self.rng.range(0.03, 0.07);
+            self.sounds.play(&self.sounds.explosion.0[self.rng.index(5)], v);
+        }
+        if self.world.map_id == deia::world::STATION {
+            // Cada cual respira a su compás, y más deprisa si corre
+            let puff = |id: u8, every: f32| ((self.clock + id as f32 * 0.73) / every).floor() != ((self.clock - dt + id as f32 * 0.73) / every).floor();
+            let mut mouths: Vec<(V3, V3)> = c.remotes().iter().filter(|p| p.alive && p.nation != nation::ZOMBIE && p.pos.dist(self.ear) < 25.0 && puff(p.id, if p.sprint { 1.1 } else { 2.6 })).map(|p| {
+                let f = V3::from_yaw_pitch(p.yaw, p.pitch * 0.6);
+                (p.pos + V3::UP * stance(1.56, 1.06, 0.52, p.crouch) + f * 0.20, f)
+            }).collect();
+            if let Some(p) = c.pred.as_ref().filter(|p| c.watched().is_none() && puff(c.my_id, if p.sprinting { 1.1 } else { 2.6 })) {
+                mouths.push((p.eye() + p.forward() * 0.34 - V3::UP * 0.13, p.forward()));
+            }
+            for (at, f) in mouths {
+                let n = self.fx.len();
+                spray(&mut self.fx, &mut self.rng, at, 4, [0.95, 0.97, 1.0], 0.10, 0.06, 0.045, 1.1, -0.10, 0.20, 0.26);
+                self.fx[n..].iter_mut().for_each(|x| x.vel += f * 0.45);
             }
         }
     }
@@ -2768,6 +2878,13 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                     if self.feed.len() > 5 {
                         self.feed.remove(0);
                     }
+                    // El casco sale volando con un tiro en la cabeza
+                    if let Some(p) = snap.and_then(|s| s.players.iter().find(|p| p.id == *victim)).filter(|p| *head && !p.bare && figura::has_helmet(p.nation, p.id)) {
+                        let from = snap.and_then(|s| s.players.iter().find(|k| k.id == *killer)).map_or(ear, |k| k.pos + V3::UP * 1.5);
+                        self.hats.push(cielo::Hat::pop(p.nation, p.pos + V3::UP * stance(1.62, 1.12, 0.6, p.crouch), from, &self.world, &mut self.rng));
+                        self.popped.insert(*victim, 1.0);
+                        self.corpses.iter_mut().filter(|k| k.id == *victim).for_each(|k| k.bare = true);
+                    }
                     if *victim == me {
                         self.killed_by = if killer != victim { Some(killer_name.clone()) } else { None };
                         self.killer_id = if killer != victim { Some(*killer) } else { None };
@@ -2786,6 +2903,32 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                     self.sounds.play_at(&self.sounds.explosion, boom(*pos, 150.0 * k), *pos, ear, yaw);
                     self.shake = (self.shake + (1.0 - pos.dist(ear) / (30.0 * k)).max(0.0)).min(1.2);
                 }
+                Ev::Shell { pos, landed: false } => self.sounds.play_at(&self.sounds.incoming, 0.9 * boom(*pos, 90.0), *pos, ear, yaw),
+                Ev::Shell { pos, landed: true } => {
+                    // Un surtidor de tierra, y humo que se queda
+                    spray(&mut self.fx, &mut self.rng, *pos, 10, [1.0, 0.62, 0.2], 5.0, 2.0, 0.45, 0.25, 0.0, 1.5, 0.95);
+                    spray(&mut self.fx, &mut self.rng, *pos, 34, [0.30, 0.24, 0.16], 3.2, 13.0, 0.26, 1.5, 13.0, 0.35, 0.95);
+                    spray(&mut self.fx, &mut self.rng, *pos, 24, [0.36, 0.31, 0.24], 2.4, 5.5, 0.8, 2.8, 2.0, 1.4, 0.75);
+                    self.sounds.play_at(&self.sounds.explosion, boom(*pos, 190.0), *pos, ear, yaw);
+                    self.shake = (self.shake + 1.3 * (1.0 - pos.dist(ear) / 38.0).max(0.0)).min(1.4);
+                }
+                Ev::Bolt { far } => {
+                    self.lightning = 1.0;
+                    self.thunders.push(*far as f32 / 10.0);
+                }
+                Ev::Helmet { who, from } => {
+                    let head = if *who == own { ear + V3::UP * 0.1 } else if let Some(p) = c.remotes().iter().find(|p| p.id == *who) { p.pos + V3::UP * stance(1.62, 1.12, 0.6, p.crouch) } else { continue };
+                    let nat = if *who == me { c.pred.as_ref().map_or(0, |p| p.nation) } else { snap.and_then(|s| s.players.iter().find(|p| p.id == *who)).map_or(0, |p| p.nation) };
+                    self.hats.push(cielo::Hat::pop(nat, head, *from, &self.world, &mut self.rng));
+                    self.sounds.play_at(&self.sounds.impact, 0.9 * near(head, 40.0), head, ear, yaw);
+                    if *who == own {
+                        self.shake = (self.shake + 0.6).min(1.2);
+                        self.jolt = (1.0, 0.0);
+                        self.sounds.play(&self.sounds.ping, 0.7);
+                        self.announces.push(("¡El casco te ha salvado la vida!".into(), tone::ALERT, 3.5));
+                    }
+                }
+                Ev::Idle { .. } => self.announces.push(("¿Sigues ahí? Muévete o dejarás tu sitio a otro".into(), tone::ALERT, 12.0)),
                 Ev::Bounce { pos } => self.sounds.play(&self.sounds.bounce, 0.5 * near(*pos, 30.0)),
                 Ev::Throw { who, pos } if *who != own => self.sounds.play(&self.sounds.throw, 0.4 * near(*pos, 25.0)),
                 Ev::Reload { who, pos } if *who != own => {
@@ -2835,6 +2978,8 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                         self.sounds.part(if *weapon { Pieza::CogeArma } else { Pieza::Municion }, 0.7);
                         let t = if *g == deia::sim::AMMO_BOX {
                             "Munición y una granada".to_string()
+                        } else if *g == deia::sim::FIELD_RADIO {
+                            "Radio de artillería: mira por los prismáticos y dispara".to_string()
                         } else if *g == deia::sim::AMMO_POUCH {
                             "Munición".to_string()
                         } else if *weapon {
@@ -2879,7 +3024,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                     let k = self.rng.index(3);
                     self.sounds.play_at(&self.sounds.death[k], 0.9 * voice(&self.world, p.pos + V3::UP, 32.0), p.pos, ear, yaw);
                 }
-                self.corpses.push(Corpse { id: p.id, pos: p.pos, yaw: p.yaw, side: p.side, nation: p.nation, gun: p.gun, size: if p.nation == nation::ZOMBIE { zkind::size(p.level) } else { 1.0 }, t: if p.crouch > 1.5 { 0.5 } else { 0.0 } });
+                self.corpses.push(Corpse { id: p.id, pos: p.pos, yaw: p.yaw, side: p.side, nation: p.nation, gun: p.gun, size: if p.nation == nation::ZOMBIE { zkind::size(p.level) } else { 1.0 }, t: if p.crouch > 1.5 { 0.5 } else { 0.0 }, bare: p.bare || self.popped.contains_key(&p.id) });
             }
             if p.alive {
                 self.corpses.retain(|k| k.id != p.id);
@@ -2924,6 +3069,13 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
 
         // Temporizadores
+        self.hats.iter_mut().for_each(|h| h.step(dt));
+        self.hats.retain(|h| h.t < 25.0);
+        self.popped.retain(|_, t| {
+            *t -= dt;
+            *t > 0.0
+        });
+        self.sky_step(c, dt);
         for k in self.corpses.iter_mut() {
             k.t += dt;
         }
@@ -3051,7 +3203,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 let s = self.shake * 0.05;
                 e += V3::UP * ((t * 41.0).sin() * s) + right * ((t * 37.0).cos() * s);
             }
-            let fov = lerp(self.settings.fov, p.gun().ads_fov, p.ads);
+            let fov = lerp(lerp(self.settings.fov, p.gun().ads_fov, p.ads), GLASS_FOV, self.glass_t);
             return Cam { eye: e, fwd, up: (V3::UP + right * (0.09 * k * self.jolt.1)).norm(), fov };
         }
         // Muerto: en Buscar y destruir se sigue a un compañero; si no, cámara de muerte
@@ -3120,7 +3272,9 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         dg.clear();
         pg.clear();
         fires(&mut pg, &self.world, cam, self.clock);
-        snowfall(&mut pg, &self.roofs, cam, self.clock);
+        snowfall(&mut pg, self.world.map_id, &self.roofs, cam, self.clock);
+        cielo::rainfall(&mut pg, &self.roofs, cam, self.clock, self.rain);
+        cielo::anti_air(&mut pg, cam, self.clock);
 
         if let Some(s) = snap {
             match s.mode {
@@ -3166,6 +3320,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 pitch: p.pitch,
                 has_flag: if p.has_flag { flag_of(p.id) } else { None },
                 aim: self.aim.get(&p.id).copied().unwrap_or(0.0),
+                bare: p.bare,
                 variant: p.id,
                 shout: self.flash.get(&p.id).is_some_and(|t| *t > -0.35) || self.flinch.get(&p.id).is_some_and(|t| *t < 0.5),
                 melee: self.bash.get(&p.id).map_or(0.0, |t| (t / 0.6).min(1.0)),
@@ -3196,6 +3351,15 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 figura::soldier(&mut dg, p.pos, p.yaw, None, walk, p.moving, &look);
             }
             pg.blob_shadow(p.pos, 0.55 * look.size, 0.35);
+            if p.shield {
+                // Aro a los pies de quien acaba de aparecer: aún no se le puede herir
+                pg.set(geo::m::GLOW);
+                let k = 0.5 + 0.5 * (self.clock * 6.0).sin();
+                for i in 0..20 {
+                    let at = |i: i32, q: f32| p.pos + V3::from_yaw(i as f32 * std::f32::consts::TAU / 20.0) * q + V3::UP * 0.05;
+                    pg.quad_n([at(i, 0.50), at(i + 1, 0.50), at(i + 1, 0.60), at(i, 0.60)], V3::UP, [0.70, 0.90, 1.0, 0.35 + 0.35 * k]);
+                }
+            }
             if self.flash.get(&p.id).copied().unwrap_or(-1.0) > 0.0 {
                 let f = V3::from_yaw_pitch(p.yaw, p.pitch);
                 let m = p.pos + V3::UP * (stance(1.3, 0.85, 0.36, p.crouch)) + f * 1.05 + V3::right_of_yaw(p.yaw) * 0.08;
@@ -3203,7 +3367,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             }
         }
         for k in self.corpses.iter().filter(|k| visible(cam, &Aabb::cs(k.pos, v3(4.4, 2.4, 4.4)), 400.0)) {
-            let look = SoldierLook { nation: k.nation, gun: k.gun, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k.id, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, mounted: None, size: k.size, fine: false };
+            let look = SoldierLook { nation: k.nation, gun: k.gun, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, bare: k.bare, variant: k.id, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, mounted: None, size: k.size, fine: false };
             let sun = sun_vis(&self.world, k.pos + V3::UP * 0.4);
             let pose = arte::SoldierPose { pos: k.pos, yaw: k.yaw, pitch: 0.0, moving: 0.0, sprint: false, crouch: 0.0, time: 0.0, dead: Some(k.t), sun };
             if k.nation == nation::ZOMBIE || !self.r.art.draw_soldier(k.side, false, &pose) {
@@ -3234,7 +3398,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                     pitch: 0.0,
                     has_flag: None,
                     aim: (pose == 0 && view == 3 || pose >= 2) as u8 as f32,
-                    variant: if view == 7 { 2 } else if view < 3 { 1 + (view == 2) as u8 } else { 0 },
+                    bare: false, variant: if view == 7 { 2 } else if view < 3 { 1 + (view == 2) as u8 } else { 0 },
                     // La última vista: abrigos andando y culatazos
                     melee: if view == 7 && k < 2 { 0.5 } else { 0.0 },
                     shout: view >= 2 && k % 2 == 0,
@@ -3304,6 +3468,8 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                     geo::ammo_box(&mut dg, d.pos, d.yaw);
                 } else if d.gun == deia::sim::AMMO_POUCH {
                     geo::ammo_pouch(&mut dg, d.pos, d.yaw);
+                } else if d.gun == deia::sim::FIELD_RADIO {
+                    geo::field_radio(&mut dg, d.pos, d.yaw);
                 } else {
                     figura::dropped_gun(&mut dg, d.pos, d.yaw, d.gun);
                 }
@@ -3328,6 +3494,10 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 muzzle_flash(&mut pg, g.pos - dir * 0.32, right, up, 0.16, self.clock);
                 continue;
             }
+            if g.charge {
+                geo::charge(&mut dg, g.pos, g.id as f32, self.clock);
+                continue;
+            }
             geo::grenade_of(&mut dg, g.pos, self.clock * 8.0 + g.id as f32, g.nation, g.smoke);
         }
         if self.loadout_menu {
@@ -3335,6 +3505,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             pg.blob_shadow(KIT_STAGE, 0.42, 0.5);
         }
         planes(&mut dg, self.clock);
+        self.hats.iter().for_each(|h| h.draw(&mut dg));
         for c in self.casings.iter().filter(|c| c.t > 0.0) {
             armas::cartridge(&mut dg, c.pos, c.dir, c.size, false);
         }
@@ -3375,8 +3546,8 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             let mut port = cam.eye + cam.fwd * 0.35 + right * 0.08 - up * 0.08;
             let gi = p.gun_id() as usize;
             let scoped_in = p.gun().scoped() && p.ads > 0.85;
-            if scoped_in {
-                // Con la mira telescópica puesta no se ve el arma
+            if scoped_in || self.glass_t > 0.4 {
+                // Con la mira telescópica o los prismáticos puestos no se ve el arma
             } else if gi < 4 && self.r.art.has_view(gi) && p.melee_t <= 0.0 {
                 let pose = arte::ViewPose {
                     eye: cam.eye,
@@ -3496,6 +3667,42 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
     }
 
+    /// Los dos círculos de los prismáticos, con la distancia y, con la radio, el fuego que se puede pedir.
+    fn glass_overlay(&self, cam: &Cam, p: &deia::sim::PState, sw: f32, sh: f32) {
+        let (cx, cy, r) = (sw / 2.0, sh / 2.0, sh * 0.42);
+        let black = Color::new(0.02, 0.02, 0.02, 1.0);
+        // Por columnas: lo que queda fuera de los dos círculos
+        let half = r * 0.62;
+        let step = 3.0;
+        let mut x = 0.0;
+        while x < sw {
+            let edge = |c: f32| (r * r - (x + step / 2.0 - c).powi(2)).max(0.0).sqrt();
+            let open = edge(cx - half).max(edge(cx + half));
+            draw_rectangle(x, 0.0, step + 0.5, cy - open, black);
+            draw_rectangle(x, cy + open, step + 0.5, sh - cy - open, black);
+            x += step;
+        }
+        let ink = Color::new(0.02, 0.02, 0.02, 0.85);
+        draw_line(cx - 60.0, cy, cx - 10.0, cy, 1.5, ink);
+        draw_line(cx + 10.0, cy, cx + 60.0, cy, 1.5, ink);
+        for k in 1..=4 {
+            let y = cy + k as f32 * 16.0;
+            draw_line(cx - 6.0, y, cx + 6.0, y, 1.5, ink);
+        }
+        let far = self.world.raycast(cam.eye, cam.fwd, 250.0);
+        let text = far.map_or("— m".to_string(), |d| format!("{d:.0} m"));
+        let tag = Rect::new(cx - 60.0, cy + r * 0.62, 120.0, 34.0);
+        round_rect(tag, 8.0, Color::new(0.0, 0.0, 0.0, 0.55));
+        txt_c(&text, cx, tag.y + 25.0, 24.0, CREAM);
+        if p.strikes > 0 {
+            let ok = deia::server::strike_spot(&self.world, cam.eye, cam.fwd).is_some();
+            let line = if ok { format!("{}: pedir fuego de artillería ahí", lang::tr(self.keys.label(Action::Fire))) } else { "Ahí no llega la artillería: demasiado cerca, o fuera del mapa".into() };
+            let w = text_w(&line, 20.0) + 32.0;
+            round_rect(Rect::new(cx - w / 2.0, tag.y - 42.0, w, 34.0), 8.0, Color::new(0.0, 0.0, 0.0, 0.55));
+            txt_c(&line, cx, tag.y - 18.0, 20.0, if ok { GOLD } else { DIM });
+        }
+    }
+
     fn hud(&mut self, cam: &Cam) {
         let use_k = self.keys.label(Action::Use);
         let c = self.client.as_ref().unwrap();
@@ -3593,6 +3800,14 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 }
             }
         };
+        if s.phase != Phase::Intermission && c.pred.is_some() {
+            for d in s.drops.iter().filter(|d| d.gun == deia::sim::FIELD_RADIO) {
+                marker(d.pos + V3::UP * 1.6, "Radio de artillería", GOLD);
+            }
+            if s.players.iter().any(|p| p.id == me && p.shield) {
+                txt_c("Protegido hasta que te muevas o dispares", cx, cy + 110.0, 18.0, Color::new(0.70, 0.90, 1.0, 0.9));
+            }
+        }
         if s.mode == Mode::Sd {
             for (k, site) in self.world.bomb_sites.iter().enumerate() {
                 let planted = s.bomb_state == bomb_state::PLANTED && s.bomb_site as usize == k;
@@ -3619,7 +3834,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             self.best_strip(kills, k, teams);
         } else if let Some(p) = c.pred.as_ref().filter(|_| s.phase != Phase::Intermission) {
             // Retícula
-            if p.ads < 0.4 && !p.sprinting && !p.busy {
+            if p.ads < 0.4 && !p.glass && !p.sprinting && !p.busy {
                 let gap = 5.0 + p.spread() / (cam.fov.to_radians() * 0.5).tan() * sh * 0.5;
                 ajustes::draw_sight(vec2(cx, cy), gap, &self.settings, (1.0 - p.ads * 2.0).max(0.0));
             }
@@ -3677,7 +3892,13 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             } else {
                 hud_ammo(sw, sh, a.mag, a.reserve, def.mag, p.grenades, (&self.r.town.weapon, p.gun_id()), def.name);
                 if p.smokes > 0 {
-                    txt_r(&format!("Humo ×{} ({})", p.smokes, self.keys.label(Action::Smoke)), sw - 24.0, sh - 112.0, 15.0, DIM);
+                    txt_r(&format!("Humo ×{} ({})", p.smokes, self.keys.label(Action::Smoke)), sw - 24.0, sh - 146.0, 15.0, DIM);
+                }
+                if p.charges > 0 {
+                    txt_r(&format!("Carga explosiva ({})", self.keys.label(Action::Charge)), sw - 24.0, sh - 164.0, 15.0, DIM);
+                }
+                if p.strikes > 0 && !p.glass {
+                    txt_r(&format!("Radio de artillería: prismáticos ({})", self.keys.label(Action::Glass)), sw - 24.0, sh - 184.0, 16.0, GOLD);
                 }
                 // Nido de ametralladora libre cerca
                 let near_turret = self.world.turrets.iter().enumerate().find(|(k, t)| {
@@ -3685,7 +3906,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 });
                 // Arma en el suelo
                 if near_turret.is_none() {
-                    if let Some(d) = s.drops.iter().filter(|d| d.pos.dist_flat(p.pos) < 1.4 && !matches!(d.gun, deia::sim::AMMO_BOX | deia::sim::AMMO_POUCH) && deia::sim::pickup_slot(s.arms, d.gun, p.slot).is_some() && !p.guns.contains(&d.gun)).min_by(|a, b| a.pos.dist_flat(p.pos).partial_cmp(&b.pos.dist_flat(p.pos)).unwrap()) {
+                    if let Some(d) = s.drops.iter().filter(|d| d.pos.dist_flat(p.pos) < 1.4 && deia::sim::is_gun(d.gun) && deia::sim::pickup_slot(s.arms, d.gun, p.slot).is_some() && !p.guns.contains(&d.gun)).min_by(|a, b| a.pos.dist_flat(p.pos).partial_cmp(&b.pos.dist_flat(p.pos)).unwrap()) {
                         txt_c(&format!("Pulsa {use_k} para cambiar tu {} por el {}", gun(p.guns[deia::sim::pickup_slot(s.arms, d.gun, p.slot).unwrap_or(0)]).name, gun(d.gun).name), cx, cy + 150.0, 22.0, GOLD);
                     }
                 }
@@ -3730,6 +3951,9 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             // Granada a los pies: se puede devolver
             if c.grenades().iter().any(|g| g.pos.dist_flat(p.pos) < 1.7 && (g.pos.y - p.pos.y).abs() < 1.6) {
                 txt_c(&format!("¡Pulsa {use_k} para devolver la granada!"), cx, cy + 120.0, 26.0, GOLD);
+            }
+            if self.glass_t > 0.4 {
+                self.glass_overlay(cam, p, sw, sh);
             }
             // Mira telescópica
             if p.gun().scoped() && p.ads > 0.85 {
@@ -3800,17 +4024,25 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 weapon::BOMB => "bomba",
                 weapon::MELEE => "zarpazo",
                 weapon::BASH => "culatazo",
+                weapon::ARTILLERY => "artillería",
+                weapon::CHARGE => "carga explosiva",
                 _ => "",
             };
             let w_name = lang::tr(w_name);
-            let mid = if f.weapon == weapon::SUICIDE {
-                lang::tr(" se ha suicidado")
+            // Sin nadie detrás: ha sido cosa suya, o de la guerra
+            let alone = matches!(f.weapon, weapon::SUICIDE | weapon::FALL | weapon::MORTAR);
+            let mid = if alone {
+                lang::tr(match f.weapon {
+                    weapon::FALL => " se ha matado al caer",
+                    weapon::MORTAR => " ha caído por un mortero",
+                    _ => " se ha suicidado",
+                })
             } else {
                 format!(" [{}{}] ", w_name, if f.head { lang::tr(" · cabeza") } else { String::new() })
             };
             let kc = if teams { team_color(f.kteam) } else { CREAM };
             let vc = if teams { team_color(f.vteam) } else { CREAM };
-            if f.weapon == weapon::SUICIDE || f.killer.is_empty() {
+            if alone || f.killer.is_empty() {
                 let x = sw - 20.0 - text_w(&f.victim, 20.0) - text_w(&mid, 20.0);
                 txt(&f.victim, x, y, 20.0, with_alpha(vc, a));
                 txt(&mid, x + text_w(&f.victim, 20.0), y, 20.0, with_alpha(DIM, a));
@@ -4330,7 +4562,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             pitch: 0.0,
             has_flag: None,
             aim,
-            variant: self.client.as_ref().map_or(0, |c| c.my_id),
+            bare: false, variant: self.client.as_ref().map_or(0, |c| c.my_id),
             melee: 0.0,
             shout: false,
             flinch: 0.0,
@@ -5535,7 +5767,7 @@ async fn main() {
             next_frame().await;
         }
         // Lo que cuesta al procesador preparar veinte soldados, y cómo se ven a varias distancias
-        let look = |k: u8| SoldierLook { nation: k % 4, gun: deia::sim::nation_gun(k % 4, GunKind::Rifle), crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: k, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, mounted: None, size: 1.0, fine: false };
+        let look = |k: u8| SoldierLook { nation: k % 4, gun: deia::sim::nation_gun(k % 4, GunKind::Rifle), crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, bare: false, variant: k, shout: false, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, mounted: None, size: 1.0, fine: false };
         let cam = Cam { eye: v3(0.0, 1.7, -60.0), fwd: V3::Z, up: V3::UP, fov: 70.0 };
         for far in [6.0f32, 14.0, 24.0, 40.0, 70.0] {
             let (mut g, mut best) = (Geo::new(), [f64::MAX; 2]);

@@ -181,6 +181,8 @@ eginbeharraren-deia-server --nombre "Mi servidor" --max 20 --modos tdm,hq,sd,ctf
 | `--aliados` | Nación aliada: `eeuu`, `britanicos` o `rusos` (el Eje siempre es Alemania) |
 | `--armas` | Qué se puede llevar: `clasicas` (una corta y una larga), `todas`, `pistolas`, `subfusiles`, `fusiles`, `francotirador`, `escopetas` o `ametralladoras` |
 | `--armas-de` | `propias` (las de tu ejército) o `cualquiera` |
+| `--artilleria` | Morteros sobre el mapa: `ninguna`, `efecto` (se ven y se oyen, no hieren) o `dano` (de serie) |
+| `--lluvia` | `no` para que nunca llueva |
 
 Con el servidor en marcha, en su ventana se puede escribir `gente` (quién hay) y `expulsar NOMBRE`.
 
@@ -258,7 +260,20 @@ cajas quedan por encontrar, y cada una da dos cargadores por arma y una granada.
 
 **Granadas:** cada nación tiene la suya (Mk 2, Mills, RG-42 y la de mango alemana), y todos llevan
 además una **granada de humo** (tecla **H**) que tapa la vista durante 24 s, también a los bots.
+**Carga explosiva** (tecla **3**): una por vida, tarda cinco segundos y pega mucho más que una granada. Para tanques
+con gente detrás, puertas tapiadas o un grupo de zombis. Las cajas de munición la reponen.
 **Culatazo** con **V** (o el botón central del ratón): mata de un golpe a quemarropa.
+
+**Artillería:** de vez en cuando caen **morteros**; se oyen silbar antes. Hieren, pero no matan a quien está sano.
+Quien crea la partida elige que hagan daño, que solo se vean o que no haya. En el mapa aparece además una **radio de
+artillería**: quien la coge mira con los **prismáticos** (tecla **5**, valen siempre), dispara y ahí caen los proyectiles.
+
+**Tiempo:** puede empezar a llover y escampar, con niebla, relámpagos y truenos. Con lluvia se ve menos, y los bots
+también. En Túnez no llueve y en Stalingrado nieva. Se puede apagar al crear la partida.
+
+**El cuerpo:** al aparecer hay **cuatro segundos de protección**, que se pierden al moverse o disparar. Caer desde alto hace
+daño. Un tiro en la cabeza hace saltar el casco, y alguna vez (una por vida) el casco lo para; contra un francotirador o
+una escopeta, nunca. Quien lleva dos minutos y medio sin tocar nada recibe un aviso, y a los tres minutos deja el sitio.
 
 Cada arma tiene su cadencia, su daño y su retroceso (vertical y lateral). Con la mira
 telescópica el pulso se mueve: agáchate o aguanta la respiración con **Shift**.
@@ -330,6 +345,8 @@ Son las de serie; se cambian en *Ajustes → Teclas*.
 | L | Equipamiento: ejército, arma corta, arma larga y ventaja |
 | V, E o botón central | Culatazo |
 | H o 4 | Granada de humo |
+| 3 o K | Carga explosiva |
+| 5 o P | Prismáticos (con la radio, disparar pide artillería) |
 | F junto a un nido | Usar / soltar la ametralladora montada |
 | R usándola | Levantarla para llevarla a otro sitio (F la fija) |
 | Shift con la mira telescópica | Aguantar la respiración |
@@ -420,6 +437,8 @@ acierta 8 de 8 disparos con compensación, frente a 2 de 8 sin ella.
 | `src/main.rs` | El juego: menús, entrada, dibujado, HUD, sonido (macroquad) |
 | `src/bin/eginbeharraren-deia-server.rs` | Servidor dedicado |
 | `src/server.rs` | Servidor: conexiones, modos, reapariciones, compensación de lag |
+| `src/server/guerra.rs` | Morteros, radio, carga, caídas, casco, protección, tiempo y ausentes |
+| `src/cielo.rs` | Lluvia, antiaéreos y cascos que saltan |
 | `src/amigos.rs` | Amigos: quién está, mensajes e invitaciones, cifrado y sin servidor |
 | `src/panel_amigos.rs` | La pantalla de amigos y sus avisos |
 | `src/mando.rs` | Mando de consola (Ubuntu y Windows) |

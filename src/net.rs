@@ -4,7 +4,7 @@ use crate::math::*;
 use crate::sim::{Ammo, Cmd, PState};
 use crate::world::Turret;
 
-pub const PROTOCOL: u16 = 29;
+pub const PROTOCOL: u16 = 30;
 pub const DEFAULT_PORT: u16 = 28960;
 pub const MAGIC: [u8; 2] = *b"ED";
 /// Una instantánea cada 2 ticks = 30 por segundo.
@@ -301,6 +301,11 @@ pub mod weapon {
     pub const MELEE: u8 = 203;
     /// Culatazo o cuchillada
     pub const BASH: u8 = 204;
+    /// Mortero perdido, artillería pedida por radio, carga explosiva y caída
+    pub const MORTAR: u8 = 205;
+    pub const ARTILLERY: u8 = 206;
+    pub const CHARGE: u8 = 207;
+    pub const FALL: u8 = 208;
 }
 
 /// Estado del Cuartel General.
@@ -337,6 +342,14 @@ pub enum Ev {
     Pickup { who: u8, pos: V3, gun: u8, weapon: bool },
     /// Un tablón que se clava en un hueco (`up`) o que se rompe
     Plank { pos: V3, up: bool },
+    /// Proyectil de mortero o artillería: se oye venir y, luego, cae
+    Shell { pos: V3, landed: bool },
+    /// Relámpago; el trueno llega `far` décimas de segundo después
+    Bolt { far: u8 },
+    /// El casco ha parado un tiro
+    Helmet { who: u8, from: V3 },
+    /// Lleva mucho sin moverse (solo le llega a quien es)
+    Idle { who: u8 },
 }
 
 pub mod tone {
@@ -432,6 +445,24 @@ impl Ev {
                 w.near(*pos);
                 w.bool(*up);
             }
+            Ev::Shell { pos, landed } => {
+                w.u8(18);
+                w.near(*pos);
+                w.bool(*landed);
+            }
+            Ev::Bolt { far } => {
+                w.u8(19);
+                w.u8(*far);
+            }
+            Ev::Helmet { who, from } => {
+                w.u8(20);
+                w.u8(*who);
+                w.near(*from);
+            }
+            Ev::Idle { who } => {
+                w.u8(21);
+                w.u8(*who);
+            }
             Ev::Pickup { who, pos, gun, weapon } => {
                 w.u8(16);
                 w.u8(*who);
@@ -466,6 +497,10 @@ impl Ev {
             14 => Ev::Melee { who: r.u8()?, pos: r.near()?, hit: r.bool()? },
             15 => Ev::Smoke { pos: r.near()? },
             17 => Ev::Plank { pos: r.near()?, up: r.bool()? },
+            18 => Ev::Shell { pos: r.near()?, landed: r.bool()? },
+            19 => Ev::Bolt { far: r.u8()? },
+            20 => Ev::Helmet { who: r.u8()?, from: r.near()? },
+            21 => Ev::Idle { who: r.u8()? },
             16 => Ev::Pickup { who: r.u8()?, pos: r.near()?, gun: r.u8()?, weapon: r.bool()? },
             _ => return None,
         })
@@ -577,7 +612,7 @@ pub fn write_pstate(w: &mut W, p: &PState) {
     w.f32(p.yaw);
     w.f32(p.pitch);
     w.u8(p.side);
-    let flags = p.grounded as u8 | (p.crouching as u8) << 1 | (p.sprinting as u8) << 2 | (p.busy as u8) << 3 | (p.prone as u8) << 4;
+    let flags = p.grounded as u8 | (p.crouching as u8) << 1 | (p.sprinting as u8) << 2 | (p.busy as u8) << 3 | (p.prone as u8) << 4 | (p.glass as u8) << 5;
     w.u8(flags);
     w.f32(p.crouch);
     w.f32(p.stamina);
@@ -591,6 +626,8 @@ pub fn write_pstate(w: &mut W, p: &PState) {
     w.u8(p.nation);
     w.u8(p.perk);
     w.u8(p.smokes);
+    w.u8(p.charges);
+    w.u8(p.strikes);
     w.f32(p.melee_t);
     w.u8(p.mounted);
     w.u8(p.carrying);
@@ -627,6 +664,8 @@ pub fn read_pstate(r: &mut R) -> Option<PState> {
     let nation = r.u8()?;
     let perk = r.u8()?;
     let smokes = r.u8()?;
+    let charges = r.u8()?;
+    let strikes = r.u8()?;
     let melee_t = r.f32()?;
     let mounted = r.u8()?;
     let carrying = r.u8()?;
@@ -637,6 +676,9 @@ pub fn read_pstate(r: &mut R) -> Option<PState> {
         nation,
         perk,
         smokes,
+        charges,
+        strikes,
+        glass: flags & 32 != 0,
         melee_t,
         mounted,
         carrying,
@@ -692,6 +734,10 @@ pub struct PlayerInfo {
     pub mounted: u8,
     /// Dando un culatazo
     pub melee: bool,
+    /// Recién aparecido: aún no se le puede herir
+    pub shield: bool,
+    /// Ha perdido el casco
+    pub bare: bool,
     pub pos: V3,
     pub yaw: f32,
     pub pitch: f32,
@@ -708,7 +754,7 @@ impl PlayerInfo {
         w.str(&self.name);
         w.u8(self.team);
         w.u8(self.side);
-        let f = self.alive as u8 | (self.ads as u8) << 1 | (self.sprint as u8) << 2 | (self.has_flag as u8) << 3 | (self.bot as u8) << 4;
+        let f = self.alive as u8 | (self.ads as u8) << 1 | (self.sprint as u8) << 2 | (self.has_flag as u8) << 3 | (self.bot as u8) << 4 | (self.shield as u8) << 5 | (self.bare as u8) << 6;
         w.u8(f);
         w.u8((self.crouch.clamp(0.0, 2.0) * 100.0).round() as u8);
         w.u8(self.slot);
@@ -742,6 +788,8 @@ impl PlayerInfo {
             sprint: f & 4 != 0,
             has_flag: f & 8 != 0,
             bot: f & 16 != 0,
+            shield: f & 32 != 0,
+            bare: f & 64 != 0,
             crouch: (r.u8()? as f32 / 100.0).min(2.0),
             slot: r.u8()?,
             gun: r.u8()?,
@@ -789,6 +837,7 @@ pub struct GrenadeInfo {
     pub nation: u8,
     pub smoke: bool,
     pub rocket: bool,
+    pub charge: bool,
 }
 
 /// Instantánea del servidor tal y como la recibe un cliente concreto.
@@ -822,6 +871,8 @@ pub struct Snapshot {
     pub vote_kick: bool,
     /// Mapa en juego (ver `world::MAPS`; 255: un escenario propio)
     pub map: u8,
+    /// Cuánto llueve (0 a 255)
+    pub rain: u8,
     /// Modo Zombis: oleada actual y zombis que quedan
     pub wave: u16,
     pub zombies_left: u16,
@@ -972,6 +1023,7 @@ impl Snapshot {
         w.u8(self.arms);
         w.bool(self.vote_kick);
         w.u8(self.map);
+        w.u8(self.rain);
         w.u16(self.wave);
         w.u16(self.zombies_left);
         w.f32(self.progress);
@@ -1017,6 +1069,7 @@ impl Snapshot {
             w.u8(g.nation);
             w.bool(g.smoke);
             w.bool(g.rocket);
+            w.bool(g.charge);
         }
         w.u8(self.smokes.len().min(16) as u8);
         for (p, t) in self.smokes.iter().take(16) {
@@ -1060,6 +1113,7 @@ impl Snapshot {
         let arms = r.u8()?;
         let vote_kick = r.bool()?;
         let map = r.u8()?;
+        let rain = r.u8()?;
         let wave = r.u16()?;
         let zombies_left = r.u16()?;
         let progress = r.f32()?;
@@ -1093,7 +1147,7 @@ impl Snapshot {
         let ng = r.u8()? as usize;
         let mut grenades = Vec::with_capacity(ng);
         for _ in 0..ng {
-            grenades.push(GrenadeInfo { id: r.u16()?, pos: r.v3()?, side: r.u8()?, nation: r.u8()?, smoke: r.bool()?, rocket: r.bool()? });
+            grenades.push(GrenadeInfo { id: r.u16()?, pos: r.v3()?, side: r.u8()?, nation: r.u8()?, smoke: r.bool()?, rocket: r.bool()?, charge: r.bool()? });
         }
         let ns = r.u8()? as usize;
         let mut smokes = Vec::with_capacity(ns);
@@ -1128,6 +1182,7 @@ impl Snapshot {
             vote_kick,
             ballot,
             map,
+            rain,
             wave,
             zombies_left,
             progress,

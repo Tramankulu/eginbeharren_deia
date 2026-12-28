@@ -135,7 +135,7 @@ impl App {
     fn intro_soldier(&self, dg: &mut Geo, pg: &mut Geo, (pos, yaw): (V3, f32), who: u8, idx: u8, kick: f32, cam: &Cam) {
         let k = (-14.0 * kick).exp();
         let f = V3::from_yaw(yaw);
-        let look = SoldierLook { nation: who, gun: idx, crouch: 0.0, pitch: 0.07 * k, has_flag: None, aim: 1.0, variant: 1, shout: kick < 0.35, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, mounted: None, size: 1.0, fine: true };
+        let look = SoldierLook { nation: who, gun: idx, crouch: 0.0, pitch: 0.07 * k, has_flag: None, aim: 1.0, bare: false, variant: 1, shout: kick < 0.35, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, mounted: None, size: 1.0, fine: true };
         figura::soldier(dg, pos - f * (0.05 * k), yaw, None, 0.0, 0.0, &look);
         pg.blob_shadow(pos, 0.55, 0.35);
         if kick < 0.07 {
@@ -198,7 +198,7 @@ impl App {
             1 => {
                 // Al compás de los cerrojos, carga el fusil
                 let (p, yaw) = place(1);
-                let look = SoldierLook { nation: nation::DE, gun: rifle(1), crouch: 0.0, pitch: 0.0, has_flag: None, aim: 0.0, variant: 1, shout: false, melee: 0.0, flinch: 0.0, reload: Some(0.04 + 0.92 * u), spare: [None; 2], salute: 0.0, mounted: None, size: 1.0, fine: true };
+                let look = SoldierLook { nation: nation::DE, gun: rifle(1), crouch: 0.0, pitch: 0.0, has_flag: None, aim: 0.0, bare: false, variant: 1, shout: false, melee: 0.0, flinch: 0.0, reload: Some(0.04 + 0.92 * u), spare: [None; 2], salute: 0.0, mounted: None, size: 1.0, fine: true };
                 figura::soldier(&mut dg, p, yaw, None, 0.0, 0.0, &look);
                 pg.blob_shadow(p, 0.55, 0.35);
             }
@@ -211,7 +211,7 @@ impl App {
                 let idx = mounted_gun(nation::US);
                 let sweep = if bar == 4 { (it.t * 1.6).sin() * 0.16 } else { 0.0 };
                 let yaw = nest.yaw + sweep;
-                let look = SoldierLook { nation: nation::US, gun: idx, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, variant: 1, shout: it.age('M') < 0.2, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, mounted: Some(nest.pos), size: 1.0, fine: true };
+                let look = SoldierLook { nation: nation::US, gun: idx, crouch: 0.0, pitch: 0.0, has_flag: None, aim: 1.0, bare: false, variant: 1, shout: it.age('M') < 0.2, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, mounted: Some(nest.pos), size: 1.0, fine: true };
                 figura::soldier(&mut dg, self.world.gunner_spot(&nest, yaw), yaw, None, 0.0, 0.0, &look);
                 let jolt = V3::from_yaw(yaw) * (-0.025 * (-30.0 * it.age('M')).exp());
                 figura::turret(&mut dg, nest.pos + jolt, yaw, 0.0, idx, 0.14, self.belts.get(&0).map_or(0.0, |b| b.0));
@@ -225,7 +225,7 @@ impl App {
                     let z = -47.0 - 6.6 * u + k as f32 * 0.9 + if k % 2 == 0 { 0.6 } else { 0.0 };
                     let p = v3([0.9, -0.7, 1.9, -1.9][k], 0.0, z);
                     let who = [nation::US, nation::UK, nation::US, nation::RU][k];
-                    let look = SoldierLook { nation: who, gun: deia::sim::nation_gun(who, GunKind::Rifle), crouch: 0.0, pitch: 0.0, has_flag: None, aim: 0.0, variant: k as u8 % 3, shout: k % 2 == 0, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, mounted: None, size: 1.0, fine: true };
+                    let look = SoldierLook { nation: who, gun: deia::sim::nation_gun(who, GunKind::Rifle), crouch: 0.0, pitch: 0.0, has_flag: None, aim: 0.0, bare: false, variant: k as u8 % 3, shout: k % 2 == 0, melee: 0.0, flinch: 0.0, reload: None, spare: [None; 2], salute: 0.0, mounted: None, size: 1.0, fine: true };
                     figura::soldier(&mut dg, p, -FRAC_PI_2, None, it.t * 9.0 + k as f32 * 1.3, 1.0, &look);
                     pg.blob_shadow(p, 0.55, 0.35);
                 }
