@@ -2663,11 +2663,17 @@ impl Server {
     }
 
     /// La casa que defienden los bots en Zombis: en la que esté la gente y, si no hay nadie en ninguna,
-    /// la última o la más cercana a alguien.
+    /// la última o la más cercana a alguien. Con la oleada en marcha solo se encierran para acompañar
+    /// a alguien, y salen a por los últimos: si uno se atasca lejos, no acabaría nunca.
     fn pick_den(&self) -> Option<[f32; 4]> {
+        let left = self.zombies_to_spawn as usize + self.slots.iter().flatten().filter(|s| s.zombie && s.alive).count();
         let people: Vec<V3> = self.slots.iter().flatten().filter(|s| !s.is_bot() && s.alive).map(|s| s.ps.pos).collect();
         let near = |h: &[f32; 4]| people.first().map_or(0.0, |p| p.dist_flat(v3((h[0] + h[1]) * 0.5, 0.0, (h[2] + h[3]) * 0.5)));
-        people.iter().find_map(|p| self.world.house_of(*p)).or(self.den).or_else(|| self.world.gaps.iter().map(|g| g.house).min_by(|a, b| near(a).total_cmp(&near(b))))
+        let company = people.iter().find_map(|p| self.world.house_of(*p));
+        if left > 0 {
+            return company.filter(|_| left > 2);
+        }
+        company.or(self.den).or_else(|| self.world.gaps.iter().map(|g| g.house).min_by(|a, b| near(a).total_cmp(&near(b))))
     }
 
     /// Un bot avisa a su equipo, si le sirve a alguien: a una persona que ande cerca, y sin atosigar.

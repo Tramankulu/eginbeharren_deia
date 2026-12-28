@@ -169,6 +169,34 @@ fn los_bots_tapian_y_defienden() {
         let kills: u32 = s.slots.iter().flatten().filter(|p| p.is_bot() && !p.zombie).map(|p| p.kills as u32).sum();
         println!("  {kills} zombis abatidos por los bots, oleada {}", s.wave);
         assert!(kills >= 3, "mapa {map}: los bots no defienden");
+        // El último, atascado lejos: salen a por él, que si no la oleada no acaba
+        let far = w.allied_spawns.iter().chain(&w.axis_spawns).copied().max_by(|a, b| a.dist(mid).total_cmp(&b.dist(mid))).unwrap();
+        for _ in 0..90 * TICK_HZ {
+            if s.slots.iter().flatten().any(|z| z.zombie && z.alive) {
+                break;
+            }
+            me(&mut s).pos = mid;
+            turn(&mut s, &mut c, &mut w, &FrameInput::default());
+        }
+        s.zombies_to_spawn = 0;
+        let last = s.slots.iter().position(|z| z.as_ref().is_some_and(|z| z.zombie && z.alive)).unwrap();
+        for z in s.slots.iter_mut().enumerate().filter(|(k, z)| *k != last && z.as_ref().is_some_and(|z| z.zombie)).map(|z| z.1) {
+            *z = None;
+        }
+        let wave = s.wave;
+        let mut out = 0;
+        for _ in 0..90 * TICK_HZ {
+            me(&mut s).pos = mid;
+            for z in s.slots.iter_mut().flatten().filter(|z| z.zombie && z.alive) {
+                z.ps.pos = far;
+            }
+            turn(&mut s, &mut c, &mut w, &FrameInput::default());
+            out = out.max(bots(&s).iter().filter(|p| p.dist_flat(mid) > 20.0).count());
+            if out > 0 || s.wave != wave {
+                break;
+            }
+        }
+        assert!(out > 0, "mapa {map}: nadie sale a por el último");
         // Con ella fuera, una puerta se queda libre
         for &k in &mine {
             s.world.planks[k] = 0;
