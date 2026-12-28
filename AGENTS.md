@@ -91,6 +91,7 @@ DEIA_MUNECO="Thompson,Kar98k,0" DEIA_CAPTURA=fotos …   # el soldado del equipa
 tools/revisa/capturas.sh fotos 3                      # el juego de verdad, desde el arma 3
 DEIA_RECARGA=1 tools/revisa/capturas.sh fotos 3 200   # la recarga paso a paso
 python3 tools/revisa/juega.py fotos …                 # con ratón y teclado simulados
+DEIA_PAISAJES=1 DEIA_CAPTURA=fotos …                  # todos los mapas a 1920 × 1080, sin soldados: para compararlos con las ilustraciones
 DEIA_LOCAL=1 …                                        # amigos entre dos juegos de este equipo (cada uno con su XDG_CONFIG_HOME)
 DEIA_GUERRA=1 …                                       # al servidor: diluvia, y morteros, radio y cascazos enseguida y al lado; al juego: cae un avión en cada vuelo
 DEIA_MANDO=tubería …                                  # un mando de mentira: avisos de 8 octetos como los de /dev/input/js0

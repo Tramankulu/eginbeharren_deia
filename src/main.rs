@@ -106,13 +106,14 @@ fn window_conf() -> Conf {
     if std::env::var_os("DEIA_CAPTURA").is_none() {
         only_one();
     }
+    let big = std::env::var_os("DEIA_PAISAJES").is_some();
     Conf {
         window_title: TITLE.to_owned(),
         icon: window_icon(),
         // El mismo nombre que el .desktop: así el dock de Ubuntu le pone su icono
         platform: macroquad::miniquad::conf::Platform { linux_wm_class: "eginbeharraren-deia", ..Default::default() },
-        window_width: 1280,
-        window_height: 720,
+        window_width: if big { 1920 } else { 1280 },
+        window_height: if big { 1080 } else { 720 },
         window_resizable: true,
         sample_count: 4,
         fullscreen: std::env::var_os("DEIA_CAPTURA").is_none() && Settings::load().fullscreen,
@@ -1842,9 +1843,9 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         Cam { eye, fwd: (v3(0.6 + 1.5 * (t * 0.6).sin(), 7.5, 30.0) - eye).norm(), up: V3::UP, fov: 62.0 }
     }
 
-    fn menu_background(&mut self) {
-        let cam = self.menu_camera();
-        self.r.begin(&cam, self.clock);
+    /// El mapa sin nadie dentro, visto desde `cam`.
+    fn scenery(&mut self, cam: &Cam) {
+        self.r.begin(cam, self.clock);
         let mut dg = std::mem::take(&mut self.dg);
         dg.clear();
         for s in self.world.bomb_sites.iter() {
@@ -1858,13 +1859,18 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         self.dg = dg;
         let mut pg = std::mem::take(&mut self.pg);
         pg.clear();
-        cielo::wrecks(&mut pg, &cam, self.clock, self.world.half);
-        fires(&mut pg, &self.world, &cam, self.clock);
-        snowfall(&mut pg, self.world.map_id, &self.roofs, &cam, self.clock);
+        cielo::wrecks(&mut pg, cam, self.clock, self.world.half);
+        fires(&mut pg, &self.world, cam, self.clock);
+        snowfall(&mut pg, self.world.map_id, &self.roofs, cam, self.clock);
         self.r.transparent(&pg, cam.eye);
         self.pg = pg;
         self.r.end();
         self.r.finish();
+    }
+
+    fn menu_background(&mut self) {
+        let cam = self.menu_camera();
+        self.scenery(&cam);
         // Velo suave arriba para que el título se lea sobre el cielo
         let (sw, sh) = (screen_width(), screen_height());
         for k in 0..24 {
@@ -5687,6 +5693,26 @@ impl App {
             get_screen_data().export_png(&path);
             println!("captura: {path}");
         };
+        // Con DEIA_PAISAJES, fotos grandes de todos los mapas, sin soldados ni marcador
+        if std::env::var_os("DEIA_PAISAJES").is_some() {
+            const VIEWS: [usize; 6] = [2, 3, 6, 7, 9, 10];
+            let (map, view) = (demo.step / VIEWS.len(), demo.step % VIEWS.len());
+            if map >= deia::world::MAPS.len() {
+                return false;
+            }
+            if self.world.map_id != map as u32 {
+                self.change_map(map as u32);
+            }
+            // A mitad del paso de los aviones no: que salga el cielo limpio
+            self.clock = 30.0;
+            if let Some(cam) = self.demo_camera(VIEWS[view]) {
+                self.scenery(&cam);
+                unsafe { get_internal_gl() }.flush();
+                shot(&format!("{:02}_{}", map + 1, view + 1), &demo.dir);
+            }
+            demo.step += 1;
+            return true;
+        }
         // Con DEIA_PANTALLAS solo se revisan los menús, en todos los idiomas
         if std::env::var_os("DEIA_PANTALLAS").is_some() {
             let k = demo.step;
