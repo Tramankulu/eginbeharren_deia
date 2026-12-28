@@ -644,6 +644,11 @@ impl NetClient {
         self.snap = Some(s);
     }
 
+    /// Segundos de ida y vuelta: órdenes mandadas que el servidor aún no ha confirmado.
+    pub fn lag(&self) -> f32 {
+        self.pending.len() as f32 * DT
+    }
+
     /// Avanza un fotograma: recibe, genera comandos a 60 Hz, predice y envía.
     pub fn update(&mut self, inp: &FrameInput, dt: f32, world: &World) {
         self.events.clear();

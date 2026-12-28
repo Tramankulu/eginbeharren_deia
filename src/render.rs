@@ -325,3 +325,13 @@ impl Town {
         ctx.end_render_pass();
     }
 }
+
+/// Nombre de la tarjeta gráfica, para el registro.
+pub fn graphics_card() -> String {
+    use macroquad::miniquad::raw_gl::*;
+    // 0x1F01 es GL_RENDERER. SAFETY: devuelve un texto acabado en cero que es del controlador, o nada
+    unsafe {
+        let p = glGetString(0x1F01);
+        if p.is_null() { "gráfica desconocida".into() } else { std::ffi::CStr::from_ptr(p.cast()).to_string_lossy().into_owned() }
+    }
+}

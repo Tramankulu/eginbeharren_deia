@@ -63,6 +63,13 @@ pub struct Settings {
     pub lang: String,
     /// Teclas cambiadas: acción y tecla (ver `teclas.rs`)
     pub keys: Vec<(String, String)>,
+    /// Usar el mando, si hay uno
+    pub pad: bool,
+    pub pad_sensitivity: f32,
+    /// Que los amigos vean cuándo se juega y puedan escribir (ver `amigos.rs`)
+    pub friends: bool,
+    /// Llevar un registro para averiguar fallos
+    pub log: bool,
 }
 
 impl Default for Settings {
@@ -105,6 +112,10 @@ impl Default for Settings {
             army: 255,
             lang: crate::lang::DEFAULT.into(),
             keys: Vec::new(),
+            pad: true,
+            pad_sensitivity: 1.0,
+            friends: true,
+            log: false,
         }
     }
 }
@@ -173,6 +184,10 @@ impl Settings {
                 "servidor_mapa_propio" => s.host_scene = v.to_string(),
                 "servidor_aliados" => s.host_nation = crate::sim::parse_nation(v).unwrap_or(0),
                 "servidor_armas" => s.host_arms = v.parse().ok().filter(|a| a % crate::sim::arms::ANY_ARMY < crate::sim::arms::COUNT && *a < 2 * crate::sim::arms::ANY_ARMY).unwrap_or(0),
+                "mando" => s.pad = v != "no",
+                "sensibilidad_mando" => s.pad_sensitivity = v.parse::<f32>().unwrap_or(1.0).clamp(0.3, 2.5),
+                "amigos" => s.friends = v != "no",
+                "registro" => s.log = v == "si",
                 "musica" => s.music = v.parse::<f32>().unwrap_or(0.5).clamp(0.0, 1.0),
                 "voz" => s.voice = v.parse::<u8>().unwrap_or(1).min(2),
                 "volumen_voz" => s.voice_volume = v.parse::<f32>().unwrap_or(1.0).clamp(0.0, 2.0),
@@ -228,7 +243,7 @@ impl Settings {
         ));
         let yes = |b: bool| if b { "si" } else { "no" };
         t.push_str(&format!(
-            "calidad={}\npantalla_completa={}\nsensibilidad_apuntar={:.2}\napuntar_pulsando={}\nagacharse_pulsando={}\ncorrer_pulsando={}\ndaltonicos={}\nletra_grande={}\nmira_color={}\nmira_tamano={:.1}\nultima_partida={}\n",
+            "calidad={}\npantalla_completa={}\nsensibilidad_apuntar={:.2}\napuntar_pulsando={}\nagacharse_pulsando={}\ncorrer_pulsando={}\ndaltonicos={}\nletra_grande={}\nmira_color={}\nmira_tamano={:.1}\nultima_partida={}\nmando={}\nsensibilidad_mando={:.2}\namigos={}\nregistro={}\n",
             self.quality,
             yes(self.fullscreen),
             self.aim_sensitivity,
@@ -239,7 +254,11 @@ impl Settings {
             yes(self.big_letters),
             self.sight,
             self.sight_size,
-            self.last_play
+            self.last_play,
+            yes(self.pad),
+            self.pad_sensitivity,
+            yes(self.friends),
+            yes(self.log)
         ));
         for (a, k) in &self.keys {
             t.push_str(&format!("tecla_{a}={k}\n"));

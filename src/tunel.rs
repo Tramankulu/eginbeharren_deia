@@ -64,7 +64,7 @@ pub fn new_code() -> String {
 /// Clave del código. Calcularla cuesta a propósito tiempo y memoria (unas
 /// décimas y 32 MB): a un amigo le da igual, pero probar códigos al azar hasta
 /// dar con una partida ajena llevaría años.
-fn key_of(code: &str) -> SecretKey {
+pub(crate) fn key_of(code: &str) -> SecretKey {
     let cost = argon2::Params::new(32 * 1024, 4, 1, Some(32)).expect("parámetros válidos");
     let mut key = [0u8; 32];
     argon2::Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, cost)
@@ -356,7 +356,7 @@ mod tests {
             }
             c.status.clone()
         };
-        let out = Status::Failed("Quien aloja la partida te ha expulsado".into());
+        let out = Status::Failed("Te han expulsado del servidor".into());
         assert_eq!(until(&mut c), out);
         c.status = Status::Connecting;
         c.map_ready(world.map_id);

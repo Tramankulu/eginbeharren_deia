@@ -70,6 +70,7 @@ impl App {
             let dt = (now - it.t).max(0.0);
             it.t = now;
             self.clock += dt;
+            mando::frame(self.settings.pad, Place::Menu(KeyCode::Enter), dt.min(0.1));
             self.intro_step(&mut it, dt.min(0.1));
             self.intro_draw(&it);
             if let Some(p) = pipe.as_mut() {

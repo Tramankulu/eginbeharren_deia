@@ -33,6 +33,9 @@ Usa siempre `--release`: sin optimizar, las pruebas con bots no llegan a tiempo.
   sombra en dos tonos, contorno de tinta. El modelo es el dibujo a mano de las películas de Studio Ghibli,
   en **forma y color** (volúmenes blandos, pintura de gouache, tonos naturales), sin copiar sus personajes ni escenas.
 - La **voz** va cifrada y el servidor solo la manda a quien puede oírla (`Server::hears`): por equipos y jugando, a los suyos. No se graba en los vídeos.
+- **Amigos** (`src/amigos.rs`): sin cuentas ni servidor, cifrado de extremo a extremo. A quien no está en la lista no se le lee nada, y nada de lo que manda un amigo se hace sin que el jugador lo pulse.
+- El **mando** es una posibilidad: el teclado y el ratón tienen que funcionar igual con él y sin él. En los menús se pregunta con `mando::hover` y las funciones de `mando.rs`, no con las de macroquad.
+- El **registro** está apagado de serie y nunca lleva nombres, mensajes, direcciones ni códigos.
 - Las partidas por internet van cifradas (`src/tunel.rs`). No añadas nada que abra puertos o mande datos sin cifrar.
 
 ## Reglas del código
@@ -88,6 +91,8 @@ DEIA_MUNECO="Thompson,Kar98k,0" DEIA_CAPTURA=fotos …   # el soldado del equipa
 tools/revisa/capturas.sh fotos 3                      # el juego de verdad, desde el arma 3
 DEIA_RECARGA=1 tools/revisa/capturas.sh fotos 3 200   # la recarga paso a paso
 python3 tools/revisa/juega.py fotos …                 # con ratón y teclado simulados
+DEIA_LOCAL=1 …                                        # amigos entre dos juegos de este equipo (cada uno con su XDG_CONFIG_HOME)
+DEIA_MANDO=tubería …                                  # un mando de mentira: avisos de 8 octetos como los de /dev/input/js0
 ```
 
 Revisa cada arma en la cadera, apuntando (la mira tiene que quedar libre) y recargando, y compárala

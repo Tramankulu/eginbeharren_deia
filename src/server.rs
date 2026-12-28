@@ -759,7 +759,7 @@ impl Server {
             return;
         }
         if self.banned.contains(&addr.ip()) {
-            reject(self, KICKED);
+            reject(self, if self.cfg.wait_humans { KICKED } else { VOTED_OUT });
             return;
         }
         if self.human_count() >= self.cfg.max_players {
@@ -3414,6 +3414,8 @@ mod tests {
             }
             c.u8(1);
             c.u8(1);
+            c.u8(rng.index(256) as u8);
+            c.u8(rng.index(256) as u8);
             c.u16(0);
             write_cmds(&mut c, &[cmd]);
             s.handle(&c.0, addr);

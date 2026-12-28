@@ -166,6 +166,8 @@ eginbeharraren-deia-server --nombre "Mi servidor" --max 20 --modos tdm,hq,sd,ctf
 | `--armas` | Qué se puede llevar: `clasicas` (una corta y una larga), `todas`, `pistolas`, `subfusiles`, `fusiles`, `francotirador`, `escopetas` o `ametralladoras` |
 | `--armas-de` | `propias` (las de tu ejército) o `cualquiera` |
 
+Con el servidor en marcha, en su ventana se puede escribir `gente` (quién hay) y `expulsar NOMBRE`.
+
 En Windows hay un acceso «Servidor dedicado de Eginbeharraren deia» en el menú Inicio (edita
 `servidor-dedicado.bat` para cambiar opciones). En Ubuntu, `eginbeharraren-deia-server` en una terminal.
 
@@ -183,10 +185,11 @@ En Windows hay un acceso «Servidor dedicado de Eginbeharraren deia» en el men�
 Con bots, la partida espera a que quien la crea elija sus armas.
 Empieza cuando hay al menos dos jugadores (uno por equipo en los modos por equipos),
 o en cuanto entras si hay bots; mientras tanto se juega en calentamiento. Al acabar se ve la
-**mejor jugada** con los ojos de quien la hizo, sale el marcador final y se salta al azar a otro de los mapas y modos marcados al crearla (en el servidor dedicado,
-al siguiente de la rotación). Quien la aloja, y nadie más, puede cambiar de mapa y modo en plena partida:
+**mejor jugada** con los ojos de quien la hizo, sale el marcador final y **se vota entre todos** la siguiente partida, de tres propuestas.
+Si nadie vota, se salta al azar a otro de los mapas y modos marcados al crearla (en el servidor dedicado, al siguiente de la rotación). Quien la aloja, y nadie más, puede cambiar de mapa y modo en plena partida:
 **Esc › Mapa y modo**. A quien moleste lo echa con **Esc › Expulsar**,
-y no puede volver a entrar. Jugando solo, los menús paran la partida. Caben hasta 20 jugadores.
+y no puede volver a entrar. En un servidor dedicado, ese mismo botón es un voto: sale quien junte los de más de la mitad de los demás
+(y al menos dos). Jugando solo, los menús paran la partida. Caben hasta 20 jugadores.
 
 ### Bots
 
@@ -256,6 +259,16 @@ cuerpo y enseguida ves **la repetición**: tus últimos segundos con los ojos de
 Espacio. Con **F9** se vuelve a ver desde el principio y se guarda en **vídeo**. Los disparos y explosiones suenan a izquierda o
 derecha según de dónde vengan.
 
+### Amigos
+
+En *Amigos*, en el menú principal o en la pausa, se ve quién tiene el juego abierto, si está jugando y a qué. Cuando uno se pone a jugar sale un
+aviso, y desde ahí se le escribe o **se le invita a la partida**: entra con un clic. Solo llega mientras los dos tienen el juego abierto.
+
+Para hacerse amigos, uno crea un código y el otro lo escribe; vale para una persona y diez minutos. No hay cuentas ni un servidor del juego: los dos
+ordenadores hablan entre sí, **cifrado de extremo a extremo**, por el mismo camino que las partidas con código. Cada jugador se identifica con una
+clave que no sale de su equipo (`amigos.clave`, en la carpeta de ajustes), y a quien no está en la lista no se le contesta. Como en cualquier conexión
+directa, un amigo puede llegar a saber tu dirección IP. Se deja de ver a alguien con *Quitar*, y a todos desmarcando «Que mis amigos vean cuándo juego».
+
 ### Hablar
 
 Mantén **B** para hablar con quien juega contigo; en *Ajustes › Sonido* se puede dejar el micrófono siempre abierto
@@ -276,6 +289,13 @@ sonido) en tu carpeta de vídeos, dentro de «Eginbeharraren deia». Se abre en 
 *Entrenamiento*, en el menú principal, abre una partida a solas contra bots novatos en el modo que
 elijas. No puedes morir, la munición no se acaba y puedes llevar cualquier arma de cualquier
 ejército: con **N** se pasa a la siguiente y con **L** se eligen de la lista.
+
+### Mando
+
+Si hay un mando enchufado se puede jugar con él; **el teclado y el ratón siguen valiendo igual**, y se pasa de uno a otro sin tocar nada. En los menús, la
+palanca mueve una flecha, la cruceta salta de botón en botón, A elige y B vuelve. Qué hace cada botón, la sensibilidad y cómo quitarlo está en
+*Ajustes › Mando*. En Ubuntu valen los que reconoce el sistema; en Windows, los de Xbox y compatibles y los de PlayStation. Para escribir (chat, códigos) hace falta
+el teclado.
 
 ### Controles
 
@@ -306,12 +326,15 @@ Son las de serie; se cambian en *Ajustes → Teclas*.
 | M | Cambiar de equipo |
 | Esc | Menú (sensibilidad, desconectar) |
 
-Los *Ajustes* van en cuatro pestañas y se abren también en plena partida, con *Esc*:
+Los *Ajustes* van en seis pestañas y se abren también en plena partida, con *Esc*:
 - **Juego:** idioma, sensibilidad (y otra al apuntar), nombre, y si apuntar, agacharse y correr van manteniendo la tecla o con una pulsación.
 - **Imagen:** pantalla completa (F11), calidad (automática, alta, media o baja), campo de visión, contorno, colores para
   daltónicos, letra grande, y color y tamaño de la mira.
 - **Sonido:** efectos, música, y cómo se habla y a qué volumen.
 - **Teclas:** si se elige una que ya se usaba, se intercambian y el juego avisa.
+- **Mando:** usarlo o no, su sensibilidad y para qué sirve cada botón.
+- **Registro:** apagado de serie. Encendido, apunta cada diez segundos en `registro.txt` cómo va el juego (fluidez, gráfica, conexión, voz, mando) para averiguar
+  un fallo. No lleva nombres, mensajes, direcciones ni códigos. Los errores graves se apuntan siempre.
 
 *Jugar ya*, en el menú principal, repite lo último que se jugó.
 
@@ -381,6 +404,10 @@ acierta 8 de 8 disparos con compensación, frente a 2 de 8 sin ella.
 | `src/main.rs` | El juego: menús, entrada, dibujado, HUD, sonido (macroquad) |
 | `src/bin/eginbeharraren-deia-server.rs` | Servidor dedicado |
 | `src/server.rs` | Servidor: conexiones, modos, reapariciones, compensación de lag |
+| `src/amigos.rs` | Amigos: quién está, mensajes e invitaciones, cifrado y sin servidor |
+| `src/panel_amigos.rs` | La pantalla de amigos y sus avisos |
+| `src/mando.rs` | Mando de consola (Ubuntu y Windows) |
+| `src/registro.rs` | Registro para averiguar fallos |
 | `src/voz.rs` | Hablar: micrófono, compresión, cifrado y mezcla |
 | `src/video.rs` | Guardar repeticiones en MP4 |
 | `src/client.rs` | Cliente: conexión, predicción, interpolación, búsqueda en red local |

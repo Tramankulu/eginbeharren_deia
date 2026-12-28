@@ -104,9 +104,9 @@ impl Keys {
         self.0[a as usize]
     }
 
-    /// Texto de la tecla de una acción, para los avisos en pantalla.
+    /// Texto de la tecla de una acción (o del botón, si se juega con el mando), para los avisos en pantalla.
     pub fn label(&self, a: Action) -> &'static str {
-        name(self.get(a))
+        crate::mando::label(a).unwrap_or(name(self.get(a)))
     }
 
     /// Cambia una tecla. Si ya la usaba otra acción, se las intercambian: así
@@ -129,13 +129,13 @@ impl Keys {
         self.any(a, |i| match i {
             Key(k) => is_key_down(k),
             Mouse(b) => is_mouse_button_down(b),
-        })
+        }) || crate::mando::down(a)
     }
     pub fn pressed(&self, a: Action) -> bool {
         self.any(a, |i| match i {
             Key(k) => is_key_pressed(k),
             Mouse(b) => is_mouse_button_pressed(b),
-        })
+        }) || crate::mando::pressed(a)
     }
 }
 

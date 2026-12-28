@@ -21,7 +21,7 @@ pub fn letter() -> f32 {
     LETTER.load(Ordering::Relaxed) as f32 / 100.0
 }
 
-const TABS: [&str; 4] = ["Juego", "Imagen", "Sonido", "Teclas"];
+const TABS: [&str; 6] = ["Juego", "Imagen", "Sonido", "Teclas", "Mando", "Registro"];
 /// Color de la mira: el último no la dibuja
 pub const SIGHTS: [(&str, [f32; 3]); 5] =
     [("Blanca", [1.0, 1.0, 1.0]), ("Verde", [0.35, 1.0, 0.35]), ("Amarilla", [1.0, 0.92, 0.2]), ("Azul claro", [0.3, 0.95, 1.0]), ("Sin mira", [0.0; 3])];
@@ -44,7 +44,7 @@ fn slider(p: Vec2, w: f32, label: &'static str, shown: &str, v: &mut f32, (lo, h
     txt(label, p.x, p.y + 24.0, fit(FontKind::Ui, label, 22.0, w - 350.0), DIM);
     let bar = Rect::new(p.x + w - 330.0, p.y + 13.0, 250.0, 8.0);
     let mouse: Vec2 = mouse_position().into();
-    let hover = Rect::new(bar.x - 12.0, p.y, bar.w + 24.0, 34.0).contains(mouse);
+    let hover = mando::hover(Rect::new(bar.x - 12.0, p.y, bar.w + 24.0, 34.0));
     if hover && is_mouse_button_pressed(MouseButton::Left) {
         DRAG.set(label);
     }
@@ -66,7 +66,7 @@ fn slider(p: Vec2, w: f32, label: &'static str, shown: &str, v: &mut f32, (lo, h
 
 /// Casilla con su marca. Devuelve `true` al pulsarla.
 pub fn tick(r: Rect, on: bool) -> bool {
-    let hover = r.contains(mouse_position().into());
+    let hover = mando::hover(r);
     round_rect(r, 6.0, if hover { GOLD } else { CREAM });
     round_rect(Rect::new(r.x + 3.0, r.y + 3.0, r.w - 6.0, r.h - 6.0), 4.0, if on { Color::new(0.24, 0.42, 0.24, 1.0) } else { Color::new(0.10, 0.15, 0.14, 1.0) });
     if on {
@@ -110,9 +110,9 @@ impl App {
         let waiting = self.binding;
         let click = is_mouse_button_pressed(MouseButton::Left) && waiting.is_none();
         for (k, name) in TABS.iter().enumerate() {
-            let r = Rect::new(x + k as f32 * 237.0, 146.0, 229.0, 40.0);
+            let r = Rect::new(x + k as f32 * 158.0, 146.0, 150.0, 40.0);
             let on = self.options_tab == k as u8;
-            let hover = r.contains(mouse_position().into());
+            let hover = mando::hover(r);
             round_rect(r, 8.0, if on { Color::new(0.62, 0.5, 0.28, 0.95) } else { Color::new(0.06, 0.10, 0.10, if hover { 1.0 } else { 0.75 }) });
             txt_c(name, r.x + r.w / 2.0, r.y + 27.0, 21.0, CREAM);
             if hover && click {
@@ -186,7 +186,41 @@ impl App {
                     txt(line, row(6).x, row(6).y + 18.0 + k as f32 * 24.0, fit(FontKind::Ui, line, 17.0, w), DIM);
                 }
             }
-            _ => self.key_rows(x),
+            3 => self.key_rows(x),
+            4 => {
+                let s = &mut self.settings;
+                tick_row(row(0), w, "Usar el mando si hay uno enchufado", &mut s.pad);
+                let there = if !s.pad { "" } else if mando::connected() { "Mando conectado" } else { "No se ve ningún mando. El teclado y el ratón valen siempre." };
+                txt(there, row(1).x, row(1).y + 16.0, fit(FontKind::Ui, there, 18.0, w), if mando::connected() { GOLD } else { DIM });
+                let shown = format!("{:.0} %", s.pad_sensitivity * 100.0);
+                slider(row(2), w, "Sensibilidad del mando", &shown, &mut s.pad_sensitivity, (0.3, 2.5, 0.05));
+                // Para qué sirve cada botón, en dos columnas
+                let mut rows = vec![(lang::tr("Andar"), lang::tr("Palanca izquierda")), (lang::tr("Mirar"), lang::tr("Palanca derecha")), (lang::tr("Pausa"), mando::name(mando::START).to_string())];
+                rows.extend(mando::LAYOUT.iter().map(|&(a, b, long)| {
+                    let b = mando::name(b);
+                    (lang::tr(ACTIONS[a as usize].2), if long { format!("{b} ({})", lang::tr("mantener")) } else { b.to_string() })
+                }));
+                let col = rows.len().div_ceil(2);
+                for (k, (what, which)) in rows.iter().enumerate() {
+                    let p = vec2(x + (k / col) as f32 * 490.0, 372.0 + (k % col) as f32 * 24.5);
+                    txt(what, p.x, p.y, fit(FontKind::Ui, what, 18.0, 290.0), DIM);
+                    txt_r(which, p.x + 450.0, p.y, fit(FontKind::Ui, which, 18.0, 150.0), CREAM);
+                }
+            }
+            _ => {
+                tick_row(row(0), w, "Llevar un registro", &mut self.settings.log);
+                let help = [
+                    "Apunta en un archivo cómo va el juego: fluidez, conexión, voz, mando y errores.",
+                    "Sirve para averiguar un fallo. Enciéndelo, juega un rato y manda el archivo registro.txt.",
+                    "No lleva nombres, mensajes, direcciones ni códigos. Apagado, no gasta nada.",
+                ];
+                for (k, l) in help.iter().enumerate() {
+                    txt(l, row(1).x, row(1).y + 24.0 + k as f32 * 28.0, fit(FontKind::Ui, l, 18.0, w), DIM);
+                }
+                if button(Rect::new(cx - 160.0, row(4).y, 320.0, 48.0), "Abrir la carpeta") {
+                    registro::open_folder();
+                }
+            }
         }
         self.apply_settings();
         // La pulsación que asigna una tecla no cuenta además para cerrar
@@ -210,7 +244,7 @@ impl App {
                 self.binding = None;
             } else if let Some(i) = teclas::just_pressed() {
                 self.key_note = match self.keys.set(a, i) {
-                    Some(b) => format!("Esa tecla ya se usaba. {} pasa a {}", lang::tr(ACTIONS[b as usize].2), lang::tr(self.keys.label(b))),
+                    Some(b) => format!("Esa tecla ya se usaba. {} pasa a {}", lang::tr(ACTIONS[b as usize].2), lang::tr(teclas::name(self.keys.get(b)))),
                     None => String::new(),
                 };
                 self.binding = None;
@@ -221,7 +255,7 @@ impl App {
             let col = ACTIONS.len().div_ceil(2);
             let (px, py) = (x + (k / col) as f32 * 490.0, 218.0 + (k % col) as f32 * (424.0 / col as f32));
             txt(a.2, px, py + 22.0, fit(FontKind::Ui, a.2, 20.0, 260.0), DIM);
-            let label = if self.binding == Some(a.0) { "Pulsa una tecla…" } else { self.keys.label(a.0) };
+            let label = if self.binding == Some(a.0) { "Pulsa una tecla…" } else { teclas::name(self.keys.get(a.0)) };
             if small_button(Rect::new(px + 270.0, py, 180.0, 29.0), label) && waiting.is_none() {
                 self.binding = Some(a.0);
             }

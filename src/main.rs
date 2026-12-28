@@ -8,6 +8,9 @@ mod arte;
 mod render;
 mod ajustes;
 mod intro;
+mod mando;
+mod panel_amigos;
+mod registro;
 mod teclas;
 
 use deia::video::{Film, Note, Source};
@@ -24,6 +27,7 @@ use deia::server::{spawn_listen_server, Choice, Live, ServerConfig, SITE_RADIUS}
 use deia::sfx;
 use deia::shader;
 use deia::tunel::{State as TunnelState, Tunnel};
+use mando::{is_key_pressed, is_mouse_button_down, is_mouse_button_pressed, mouse_position, Place};
 use teclas::{Action, Keys, ACTIONS};
 use deia::model::OwnMap;
 use deia::sim::{arms, choices, gun, slot_of, zkind, TRAINING_GUNS, mounted_gun, MOUNT_RANGE, NO_TURRET, nation, nation_name, perk, perk_info, team_name, GunKind, Loadout, GUNS, MAX_HEALTH, stance, STAND_EYE};
@@ -679,7 +683,7 @@ impl Renderer {
             self.quality += 1;
             self.pace = 0.012;
             self.scene = None;
-            log_line(&format!("Calidad de imagen: escalón {}", self.quality));
+            registro::note(|| format!("Calidad de imagen: escalón {}", self.quality));
         }
         let (samples, scale) = render::QUALITY[self.quality];
         let dpi = screen_dpi_scale() * scale;
@@ -1084,7 +1088,7 @@ fn fit(k: FontKind, s: &str, size: f32, max: f32) -> f32 {
 }
 
 fn button(r: Rect, label: &str) -> bool {
-    let hover = r.contains(mouse_position().into());
+    let hover = mando::hover(r);
     round_rect(Rect::new(r.x + 2.0, r.y + 4.0, r.w, r.h), 12.0, Color::new(0.0, 0.05, 0.1, 0.25));
     let bg = if hover { Color::new(0.96, 0.78, 0.42, 0.97) } else { Color::new(0.98, 0.95, 0.87, 0.93) };
     round_rect(r, 12.0, bg);
@@ -1100,7 +1104,7 @@ fn button(r: Rect, label: &str) -> bool {
 }
 
 fn small_button(r: Rect, label: &str) -> bool {
-    let hover = r.contains(mouse_position().into());
+    let hover = mando::hover(r);
     let bg = if hover { Color::new(0.96, 0.78, 0.42, 0.97) } else { Color::new(0.94, 0.90, 0.80, 0.9) };
     round_rect(r, 8.0, bg);
     let ink = Color::new(0.24, 0.18, 0.12, 1.0);
@@ -1116,7 +1120,7 @@ fn small_button(r: Rect, label: &str) -> bool {
 
 /// Campo de texto. `focus` guarda qué campo tiene el foco.
 fn text_field(r: Rect, label: &str, value: &mut String, id: u32, focus: &mut u32, max: usize, allowed: fn(char) -> bool) {
-    let hover = r.contains(mouse_position().into());
+    let hover = mando::hover(r);
     if is_mouse_button_pressed(MouseButton::Left) {
         if hover {
             *focus = id;
@@ -1183,6 +1187,7 @@ enum Screen {
     Host,
     Options,
     Training,
+    Friends,
     /// Buscando por internet la partida de un código
     Calling,
     Connecting,
@@ -1312,6 +1317,11 @@ struct App {
     muted: Vec<String>,
     /// Lista de voces, en el menú de pausa
     voices: bool,
+    friends: deia::amigos::Friends,
+    friends_ui: panel_amigos::FriendsUi,
+    /// Lo último que se apuntó en el registro, y los tiempos para el resumen
+    logged: String,
+    meter: registro::Meter,
     /// Repetición que se está grabando y segundos que lleva
     film: Option<(Film, f32)>,
     /// Vídeos que se están escribiendo
@@ -1434,6 +1444,10 @@ impl App {
             speaking: HashMap::new(),
             muted: Vec::new(),
             voices: false,
+            friends: deia::amigos::Friends::load(deia::config::config_dir(), deia::amigos::Net::from_env()),
+            friends_ui: Default::default(),
+            logged: String::new(),
+            meter: Default::default(),
             film: None,
             filmed: Vec::new(),
             loadout_menu: false,
@@ -1560,6 +1574,7 @@ impl App {
             self.close_host();
         }
         self.client = None;
+        self.friends_ui.open = false;
         self.end_film();
         // Cierra el micrófono
         self.audio = Default::default();
@@ -1760,7 +1775,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let size = (screen_width() / 14.0).min(78.0);
         title_c("Eginbeharraren deia", cx, 112.0, size, Color::new(1.0, 0.98, 0.92, 1.0));
         // El panel de ajustes llega hasta aquí arriba
-        if !matches!(self.screen, Screen::Options) {
+        if !matches!(self.screen, Screen::Options | Screen::Friends) {
             txt_c("Multijugador · 1944", cx, 150.0, 24.0, Color::new(1.0, 0.97, 0.9, 0.95));
         }
     }
@@ -1787,11 +1802,25 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             y += 60.0;
             button(r, label)
         };
+        let friends = self.friends_label();
         let join = b("Unirse a una partida");
         let host = b(if self.host.is_some() { "Tu partida abierta" } else { "Crear partida" });
         let training = b("Entrenamiento");
-        let opts = b("Ajustes");
-        let quit = b("Salir");
+        let quit = {
+            let half = |k: f32, label: &str| button(Rect::new(cx - w / 2.0 + k * (w / 2.0 + 4.0), y, w / 2.0 - 4.0, 50.0), label);
+            if half(0.0, &friends) {
+                self.focus = 0;
+                self.screen = Screen::Friends;
+            }
+            if half(1.0, "Ajustes") {
+                self.focus = 0;
+                self.screen = Screen::Options;
+            }
+            y += 60.0;
+            let quit = button(Rect::new(cx - w / 2.0, y, w, 50.0), "Salir");
+            y += 60.0;
+            quit
+        };
         txt_c(&format!("Jugador: {}", self.settings.name), cx, y + 20.0, 20.0, DIM);
         txt_r(&format!("v{}", deia::update::VERSION), screen_width() - 14.0, screen_height() - 14.0, 16.0, DIM);
         self.update_notice(cx, y + 50.0);
@@ -1806,10 +1835,6 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
         if training {
             self.screen = Screen::Training;
-        }
-        if opts {
-            self.focus = 0;
-            self.screen = Screen::Options;
         }
         if quit {
             std::process::exit(0);
@@ -1975,7 +2000,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
         for (k, (addr, info)) in found.iter().take(3).enumerate() {
             let r = Rect::new(x, 426.0 + k as f32 * 44.0, w, 38.0);
-            let hover = r.contains(mouse_position().into());
+            let hover = mando::hover(r);
             draw_rectangle(r.x, r.y, r.w, r.h, if hover { Color::new(0.5, 0.42, 0.25, 0.8) } else { Color::new(0.1, 0.1, 0.08, 0.8) });
             txt(&info.name, r.x + 10.0, r.y + 26.0, 22.0, CREAM);
             txt_r(&format!("{} · {}/{} · {}", lang::tr(info.mode.name()), info.players, info.max, addr), r.x + r.w - 10.0, r.y + 26.0, 20.0, DIM);
@@ -2056,7 +2081,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         for (k, m) in Mode::ALL.iter().enumerate() {
             let on = self.settings.host_modes.iter().position(|s| s == m.short());
             let r = Rect::new(x + (k % 3) as f32 * (mode_w + 12.0), 510.0 + (k / 3) as f32 * 36.0, mode_w, 30.0);
-            let over = r.contains(mouse_position().into());
+            let over = mando::hover(r);
             round_rect(r, 6.0, Color::new(0.03, 0.07, 0.07, if over { 0.9 } else { 0.55 }));
             ajustes::tick(Rect::new(r.x + 3.0, r.y + 3.0, 24.0, 24.0), on.is_some());
             txt(m.name(), r.x + 36.0, r.y + 21.0, fit(FontKind::Ui, m.name(), 19.0, r.w - 64.0), CREAM);
@@ -2112,7 +2137,6 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let base = deia::world::MAPS.len() + all as usize;
         let mine: &[OwnMap] = if own { &self.own_maps.1 } else { &[] };
         let n = base + mine.len() + own as usize;
-        let mouse: Vec2 = mouse_position().into();
         let (mut picked, mut over) = (None, None);
         let photo = |r: Rect, k: usize| {
             if k < base {
@@ -2127,7 +2151,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let w = (strip.w + 6.0) / n as f32 - 6.0;
         for k in 0..n {
             let r = Rect::new(strip.x + k as f32 * (w + 6.0), strip.y, w, strip.h);
-            let hover = r.contains(mouse);
+            let hover = mando::hover(r);
             draw_rectangle(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0, if on.contains(&k) { GOLD } else { with_alpha(CREAM, if hover { 0.7 } else { 0.0 }) });
             photo(r, k);
             if hover {
@@ -2304,13 +2328,17 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             .unwrap_or(1.0);
         let alive = snap.is_some_and(|s| s.my_alive);
         let s = self.settings.sensitivity * 0.001 * lerp(1.0, fov_k * self.settings.aim_sensitivity, ads);
-        i.look_yaw = md.x * s;
-        i.look_pitch = -md.y * s * if self.settings.invert { -1.0 } else { 1.0 };
+        let flip = if self.settings.invert { -1.0 } else { 1.0 };
+        // El mando gira a tanto por segundo; también más despacio cuanto más aumenta la mira
+        let (stick, step) = (mando::look(), 3.6 * self.settings.pad_sensitivity * lerp(1.0, fov_k * 0.75, ads) * get_frame_time().min(0.1));
+        i.look_yaw = md.x * s + stick.x * step;
+        i.look_pitch = (stick.y * step * 0.65 - md.y * s) * flip;
         use Action::*;
         let k = &self.keys;
-        i.fwd = k.down(Forward) as i32 as f32 - k.down(Back) as i32 as f32;
-        i.strafe = k.down(Right) as i32 as f32 - k.down(Left) as i32 as f32;
-        if self.settings.crouch_press {
+        let walk = mando::walk();
+        i.fwd = (k.down(Forward) as i32 as f32 - k.down(Back) as i32 as f32 + walk.y).clamp(-1.0, 1.0);
+        i.strafe = (k.down(Right) as i32 as f32 - k.down(Left) as i32 as f32 + walk.x).clamp(-1.0, 1.0);
+        if self.settings.crouch_press || mando::active() {
             if k.pressed(Crouch) {
                 self.stance = (self.stance != 1) as u8;
             }
@@ -2336,7 +2364,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         i.fire_pressed = k.pressed(Fire);
         // Correr baja el arma; quieto, esa tecla aguanta el pulso
         self.aim_on = alive && !(i.sprint && i.fwd > 0.5) && (self.aim_on != k.pressed(Aim));
-        i.ads = if self.settings.aim_press { self.aim_on } else { k.down(Aim) };
+        i.ads = if self.settings.aim_press && !mando::active() { self.aim_on } else { k.down(Aim) };
         i.reload = k.pressed(Reload);
         i.grenade = k.pressed(Grenade);
         i.smoke = k.pressed(Smoke);
@@ -2402,7 +2430,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 self.voices = false;
                 self.grab(false);
             }
-        } else if !self.options && is_key_pressed(KeyCode::Escape) {
+        } else if !self.options && !self.friends_ui.open && is_key_pressed(KeyCode::Escape) {
             self.pause = false;
             self.team_menu = false;
             if self.loadout_menu {
@@ -2509,7 +2537,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
 
         // Espectador: clic para cambiar de jugador
         let c = self.client.as_ref().unwrap();
-        if !c.alive() && !self.pause && !self.team_menu && !self.loadout_menu && is_mouse_button_pressed(MouseButton::Left) {
+        if !c.alive() && !self.pause && !self.team_menu && !self.loadout_menu && (is_mouse_button_pressed(MouseButton::Left) || mando::pressed(Action::Fire)) {
             self.spectate += 1;
         }
 
@@ -2535,6 +2563,8 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
         if self.options {
             self.options = !self.options_panel();
+        } else if self.friends_ui.open {
+            self.friends_panel();
         } else if self.pause {
             self.draw_pause();
         }
@@ -4211,12 +4241,11 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let (x, y) = (screen_width() / 2.0 - w / 2.0, screen_height() - NEXT_H);
         panel(Rect::new(x - 16.0, y, w + 32.0, NEXT_H - 8.0), 0.95);
         txt("Vota la siguiente partida:", x, y + 26.0, 20.0, CREAM);
-        let mouse: Vec2 = mouse_position().into();
         let cw = (w + 12.0) / ballot.len() as f32 - 12.0;
         let mut pick = None;
         for (k, (mode, map, votes)) in ballot.into_iter().enumerate() {
             let r = Rect::new(x + k as f32 * (cw + 12.0), y + 40.0, cw, 140.0);
-            let hover = r.contains(mouse);
+            let hover = mando::hover(r);
             draw_rectangle(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0, if k == mine { GOLD } else { with_alpha(CREAM, if hover { 0.7 } else { 0.15 }) });
             match deia::world::MAPS.get(map as usize) {
                 Some(_) => self.map_photo(r, map as usize),
@@ -4391,7 +4420,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
 
         let item = |r: Rect, sel: bool, title: &str, sub: &str, side: f32| -> bool {
-            let hover = r.contains(mouse);
+            let hover = mando::hover(r);
             let bg = if sel {
                 Color::new(0.62, 0.5, 0.28, 0.95)
             } else if hover {
@@ -4502,7 +4531,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
 
         // Pie: atrás, seguir o aceptar. Hasta la última pantalla no se sale a combatir
         let by = y + h - 78.0;
-        let hint = "Ratón, o teclado: 1-9 elegir · Q/E ventaja · Intro seguir · Retroceso volver";
+        let hint = if mando::active() { "A: elegir · Start: seguir" } else { "Ratón, o teclado: 1-9 elegir · Q/E ventaja · Intro seguir · Retroceso volver" };
         let hint = lang::tr(hint);
         txt_c(&hint, px + pw / 2.0, by + 68.0, fit(FontKind::Ui, &hint, 14.0, pw), DIM);
         if step > 0 && step < 3 && (button(Rect::new(px, by + 6.0, 150.0, 40.0), "Atrás") || is_key_pressed(KeyCode::Backspace)) {
@@ -4612,8 +4641,11 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             self.pause = false;
         }
         let label = if hosting { "Cerrar la partida" } else { "Desconectar" };
-        if button(Rect::new(cx - 180.0, sh * 0.25 + 220.0, 360.0, 48.0), "Voces") {
+        if button(Rect::new(cx - 180.0, sh * 0.25 + 220.0, 175.0, 48.0), "Voces") {
             self.voices = true;
+        }
+        if button(Rect::new(cx + 5.0, sh * 0.25 + 220.0, 175.0, 48.0), &self.friends_label()) {
+            (self.friends_ui.open, self.focus) = (true, 0);
         }
         // Echar a alguien, si hay a quién
         let by_vote = self.client.as_ref().and_then(|c| c.snap.as_ref()).is_some_and(|s| s.vote_kick && s.players.iter().filter(|p| !p.bot).count() > 2);
@@ -4639,7 +4671,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
     /// Manda lo que se dice y reproduce lo que llega.
     fn voices(&mut self, c: &mut NetClient, dt: f32) {
         let mode = self.settings.voice;
-        let typing = self.chat.is_some() || self.options;
+        let typing = self.chat.is_some() || self.options || self.friends_ui.open;
         let talking = c.status == Status::Connected && (mode == 2 || mode == 1 && !typing && self.keys.down(Action::Talk));
         self.audio.talk(talking, mode == 2);
         self.speaking.retain(|_, t| {
@@ -4684,6 +4716,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
                 false
             }
             Some(Err(e)) => {
+                registro::note(|| format!("Vídeo sin guardar: {e}"));
                 announces.push((format!("No se ha podido guardar el vídeo: {e}"), tone::ALERT, 6.0));
                 false
             }
@@ -4813,6 +4846,55 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         (!button(Rect::new(cx - 100.0, y + 26.0 + rows * 44.0, 200.0, 44.0), "Volver")).then_some(sure)
     }
 
+    /// Un cuadro entero: el mando, los amigos y el registro, alrededor de lo de cada pantalla.
+    fn turn(&mut self) {
+        let dt = get_frame_time();
+        let playing = self.screen == Screen::Game && !(self.pause || self.team_menu || self.loadout_menu || self.next.is_some());
+        let start = if self.screen == Screen::Game && !self.loadout_menu { KeyCode::Escape } else { KeyCode::Enter };
+        mando::frame(self.settings.pad, if playing { Place::Playing } else { Place::Menu(start) }, dt.min(0.1));
+        self.friends_step(dt);
+        self.log_step(dt);
+        self.frame();
+        self.draw_toasts();
+        mando::draw();
+    }
+
+    /// Apunta en el registro lo que cambia y, cada diez segundos, cómo va. Nada que diga quién juega ni dónde.
+    fn log_step(&mut self, dt: f32) {
+        if registro::set(self.settings.log) {
+            let s = &self.settings;
+            let cores = std::thread::available_parallelism().map_or(0, |n| n.get());
+            registro::note(|| format!("Registro encendido · {} · {} · {cores} núcleos · {:.0}×{:.0} · calidad {} · tinta {} · voz {}", std::env::consts::OS, render::graphics_card(), screen_width(), screen_height(), s.quality, s.paint, s.voice));
+            self.logged.clear();
+        }
+        if !registro::on() {
+            return;
+        }
+        let tunnel = self.tunnel.as_ref().map_or("no", |t| match t.state() {
+            TunnelState::Waiting => "esperando",
+            TunnelState::Ready(_) => "lista",
+            TunnelState::Failed => "falla",
+        });
+        let pad = if mando::active() { "en uso" } else if mando::connected() { "conectado" } else { "no" };
+        let friends = self.friends.list();
+        let mut now = format!("Pantalla {:?} · internet {tunnel} · mando {pad} · micrófono roto {} · amigos {} de {}", self.screen, self.audio.broken.load(Ordering::Relaxed), friends.iter().filter(|f| f.1.is_some()).count(), friends.len());
+        let game = self.client.as_ref().and_then(|c| Some((c, c.snap.as_ref()?)));
+        if let Some((_, s)) = game {
+            let people = s.players.iter().filter(|p| !p.bot).count();
+            now += &format!(" · {:?} en el mapa {} · {:?} · {people} personas · propia {}", s.mode, s.map, s.phase, self.in_own_game());
+        }
+        if now != self.logged {
+            registro::note(|| now.clone());
+            self.logged = now;
+        }
+        if let Some(line) = self.meter.frame(dt) {
+            registro::note(|| match game {
+                Some((c, s)) => format!("{line} · escalón {} · {} jugadores · retraso {:.0} ms · recibidos {} kB, enviados {} kB", self.r.quality, s.players.len(), c.lag() * 1000.0, c.bytes_in / 1000, c.bytes_out / 1000),
+                None => format!("{line} · escalón {}", self.r.quality),
+            });
+        }
+    }
+
     fn frame(&mut self) {
         let dt = get_frame_time().min(0.1);
         self.clock += dt;
@@ -4846,6 +4928,13 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             Screen::Host => self.screen_host(),
             Screen::Options => self.screen_options(),
             Screen::Training => self.screen_training(),
+            Screen::Friends => {
+                self.menu_background();
+                self.title();
+                if self.friends_panel() {
+                    self.screen = Screen::Main;
+                }
+            }
             Screen::Calling => {
                 let (code, state) = self.tunnel.as_ref().map(|t| (t.code.clone(), t.state())).unwrap_or((String::new(), TunnelState::Failed));
                 match state {
@@ -5374,20 +5463,6 @@ impl App {
     }
 }
 
-/// Anota en `registro.txt` (en la carpeta de ajustes) lo que pueda servir
-/// para averiguar un fallo: errores, cuadros que tardan mucho…
-fn log_line(text: &str) {
-    eprintln!("{text}");
-    if let Some(d) = deia::config::config_dir() {
-        let _ = std::fs::create_dir_all(&d);
-        use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(d.join("registro.txt")) {
-            let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-            let _ = writeln!(f, "[{t}] v{} {text}", env!("CARGO_PKG_VERSION"));
-        }
-    }
-}
-
 fn loading_screen() {
     let (cx, cy) = (screen_width() / 2.0, screen_height() / 2.0);
     clear_background(Color::new(0.80, 0.89, 0.95, 1.0));
@@ -5400,7 +5475,7 @@ async fn main() {
     // Cualquier error grave (también del servidor en su hilo) queda en el registro
     std::panic::set_hook(Box::new(|info| {
         let thread = std::thread::current().name().unwrap_or("principal").to_string();
-        log_line(&format!("ERROR en el hilo «{thread}»: {info}"));
+        registro::error(&format!("ERROR en el hilo «{thread}»: {info}"));
     }));
     load_fonts();
     // Pantalla de carga mientras se prepara el escenario
@@ -5503,10 +5578,10 @@ async fn main() {
             app.demo_step = d.step;
         }
         let ft0 = get_time();
-        app.frame();
+        app.turn();
         let ft = get_time() - ft0;
-        if ft > 1.0 && demo.is_none() {
-            log_line(&format!("Cuadro lento: {:.0} ms en {:?}", ft * 1000.0, app.screen));
+        if ft > 1.0 {
+            registro::note(|| format!("Cuadro lento: {:.0} ms en {:?}", ft * 1000.0, app.screen));
         }
         if let Some(mut d) = demo.take() {
             let dt = get_frame_time().min(0.1);
