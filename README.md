@@ -271,6 +271,9 @@ artillería**: quien la coge mira con los **prismáticos** (tecla **5**, valen s
 **Tiempo:** puede empezar a llover y escampar, con niebla, relámpagos y truenos. Con lluvia se ve menos, y los bots
 también. En Túnez no llueve y en Stalingrado nieva. Se puede apagar al crear la partida.
 
+**Aviones:** pasan en formación cada poco y la antiaérea les tira. A veces derriba a uno, que cae ardiendo y se estrella
+fuera del mapa; la columna de humo se queda un rato. Es solo decorado: no hiere a nadie.
+
 **El cuerpo:** al aparecer hay **cuatro segundos de protección**, que se pierden al moverse o disparar. Caer desde alto hace
 daño. Un tiro en la cabeza hace saltar el casco, y alguna vez (una por vida) el casco lo para; contra un francotirador o
 una escopeta, nunca. Quien lleva dos minutos y medio sin tocar nada recibe un aviso, y a los tres minutos deja el sitio.
@@ -438,7 +441,7 @@ acierta 8 de 8 disparos con compensación, frente a 2 de 8 sin ella.
 | `src/bin/eginbeharraren-deia-server.rs` | Servidor dedicado |
 | `src/server.rs` | Servidor: conexiones, modos, reapariciones, compensación de lag |
 | `src/server/guerra.rs` | Morteros, radio, carga, caídas, casco, protección, tiempo y ausentes |
-| `src/cielo.rs` | Lluvia, antiaéreos y cascos que saltan |
+| `src/cielo.rs` | Lluvia, antiaéreos, aviones derribados y cascos que saltan |
 | `src/amigos.rs` | Amigos: quién está, mensajes e invitaciones, cifrado y sin servidor |
 | `src/panel_amigos.rs` | La pantalla de amigos y sus avisos |
 | `src/mando.rs` | Mando de consola (Ubuntu y Windows) |

@@ -188,6 +188,7 @@ struct Sounds {
     far_smg: Vec<Spatial>,
     explosion: Spatial,
     incoming: Spatial,
+    dive: Spatial,
     thunder: Option<Snd>,
     /// Bucle de lluvia, y a qué volumen va
     rain: Option<Snd>,
@@ -258,6 +259,7 @@ impl Sounds {
             far_smg: spatials(&grabado::LEJOS_SUBFUSIL).await,
             explosion: spatial(sfx::explosion()).await,
             incoming: spatial(sfx::incoming()).await,
+            dive: spatial(sfx::dive()).await,
             thunder: snd(sfx::thunder()).await,
             rain: snd(sfx::rain()).await,
             rain_volume: 0.0,
@@ -850,36 +852,41 @@ fn fires(g: &mut Geo, world: &World, cam: &Cam, t: f32) {
     let mut order: Vec<&(V3, f32)> = world.fires.iter().collect();
     order.sort_by(|a, b| b.0.dist(cam.eye).total_cmp(&a.0.dist(cam.eye)));
     for (k, &&(p, s)) in order.iter().enumerate() {
-        let seed = p.x * 0.37 + p.z * 0.11;
-        let h = |i: usize, q: f32| deia::math::hash3(v3(i as f32, q, seed));
-        const N: usize = 34;
-        let mut puffs: Vec<(f32, usize)> = (0..N).map(|i| (((t * 0.045 + i as f32 / N as f32 + h(i, 0.0) * 0.02).fract()), i)).collect();
-        // Lo más alto está más lejos en la columna inclinada
-        puffs.sort_by(|a, b| b.0.total_cmp(&a.0));
-        for (u, i) in puffs {
-            let y = u * 34.0 * s;
-            let wide = (0.6 + 5.5 * u) * s;
-            let c = p + v3(u * u * 16.0 * s, y, u * u * 5.0 * s) + (right * (h(i, 1.0) - 0.5) + V3::UP * (h(i, 2.0) - 0.5)) * wide * 0.9;
-            let glow = (1.0 - u * 9.0).clamp(0.0, 1.0);
-            let k = 0.23 + 0.16 * u + 0.05 * h(i, 3.0);
-            let col = [k + glow * 0.45, k * 0.97 + glow * 0.16, k * 1.02, (1.0 - u).powf(0.6).min(1.0) * (u * 14.0).min(1.0) * 0.96];
-            g.set(geo::m::SMOKE);
-            g.billboard(c, right, up, wide * (0.8 + 0.4 * h(i, 4.0)), col, h(i, 5.0));
+        blaze(g, right, up, cam.eye, p, s, k, t, 1.0, 1.0);
+    }
+}
+
+/// Un incendio con su columna de humo. `tall`: hasta dónde ha subido ya (1, entera); `alpha`: lo que queda de él.
+fn blaze(g: &mut Geo, right: V3, up: V3, eye: V3, p: V3, s: f32, k: usize, t: f32, tall: f32, alpha: f32) {
+    let seed = p.x * 0.37 + p.z * 0.11;
+    let h = |i: usize, q: f32| deia::math::hash3(v3(i as f32, q, seed));
+    const N: usize = 34;
+    let mut puffs: Vec<(f32, usize)> = (0..N).map(|i| (((t * 0.045 + i as f32 / N as f32 + h(i, 0.0) * 0.02).fract()), i)).collect();
+    // Lo más alto está más lejos en la columna inclinada
+    puffs.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (u, i) in puffs.into_iter().filter(|p| p.0 < tall) {
+        let y = u * 34.0 * s;
+        let wide = (0.6 + 5.5 * u) * s;
+        let c = p + v3(u * u * 16.0 * s, y, u * u * 5.0 * s) + (right * (h(i, 1.0) - 0.5) + V3::UP * (h(i, 2.0) - 0.5)) * wide * 0.9;
+        let glow = (1.0 - u * 9.0).clamp(0.0, 1.0);
+        let k = 0.23 + 0.16 * u + 0.05 * h(i, 3.0);
+        let col = [k + glow * 0.45, k * 0.97 + glow * 0.16, k * 1.02, (1.0 - u).powf(0.6).min(1.0) * (u * 14.0).min(1.0) * 0.96 * alpha];
+        g.set(geo::m::SMOKE);
+        g.billboard(c, right, up, wide * (0.8 + 0.4 * h(i, 4.0)), col, h(i, 5.0));
+    }
+    if p.dist(eye) < 110.0 * s.max(1.0) && alpha >= 1.0 {
+        g.set(geo::m::FLAME);
+        for i in 0..9 {
+            let size = s * (0.7 + 0.9 * h(i, 6.0));
+            let q = p + right * ((h(i, 7.0) - 0.5) * 2.4 * s) + V3::UP * (size * 0.75 - 0.5);
+            g.billboard(q, right, V3::UP, size, [1.0, 1.0, 1.0, 1.0], h(i + k, 8.0));
         }
-        if p.dist(cam.eye) < 110.0 {
-            g.set(geo::m::FLAME);
-            for i in 0..9 {
-                let size = s * (0.7 + 0.9 * h(i, 6.0));
-                let q = p + right * ((h(i, 7.0) - 0.5) * 2.4 * s) + V3::UP * (size * 0.75 - 0.5);
-                g.billboard(q, right, V3::UP, size, [1.0, 1.0, 1.0, 1.0], h(i + k, 8.0));
-            }
-            // Pavesas
-            g.set(geo::m::GLOW);
-            for i in 0..14 {
-                let u = (t * (0.25 + 0.2 * h(i, 9.0)) + h(i, 10.0)).fract();
-                let q = p + v3((h(i, 11.0) - 0.5) * 2.0 + u * 2.5 + (t * 2.0 + i as f32).sin() * 0.3, u * 9.0, (h(i, 12.0) - 0.5) * 2.0) * s;
-                g.billboard(q, right, up, 0.035 + 0.02 * h(i, 13.0), [1.0, 0.62, 0.2, 1.0 - u], 0.0);
-            }
+        // Pavesas
+        g.set(geo::m::GLOW);
+        for i in 0..14 {
+            let u = (t * (0.25 + 0.2 * h(i, 9.0)) + h(i, 10.0)).fract();
+            let q = p + v3((h(i, 11.0) - 0.5) * 2.0 + u * 2.5 + (t * 2.0 + i as f32).sin() * 0.3, u * 9.0, (h(i, 12.0) - 0.5) * 2.0) * s;
+            g.billboard(q, right, up, 0.035 + 0.02 * h(i, 13.0), [1.0, 0.62, 0.2, 1.0 - u], 0.0);
         }
     }
 }
@@ -949,15 +956,29 @@ fn draw_fx(fx: &[Fx], pg: &mut Geo, right: V3, up: V3) {
 }
 
 /// Cazas aliados que cruzan el cielo en formación cada poco tiempo.
-fn planes(g: &mut Geo, t: f32) {
+fn planes(g: &mut Geo, t: f32, half: f32) {
     let Some((lead, dir)) = cielo::planes_at(t) else { return };
-    let side = dir.cross(V3::UP).norm();
     let col = [0.34, 0.37, 0.38, 1.0];
+    let hit = cielo::Downed::now(t, half);
     g.set(geo::m::METAL);
-    for (a, b) in [(0.0f32, 0.0f32), (-13.0, 12.0), (-15.0, -13.0)] {
-        let c = lead + dir * a + side * b + V3::UP * ((t * 0.9 + a).sin() * 0.8);
-        let bank = 0.12 * (t * 0.5 + b).sin();
-        let r = (side * bank.cos() + V3::UP * bank.sin()).norm();
+    for (k, (a, b)) in cielo::WING.into_iter().enumerate() {
+        let side = dir.cross(V3::UP).norm();
+        let mut c = lead + dir * a + side * b + V3::UP * ((t * 0.9 + a).sin() * 0.8);
+        let mut bank = 0.12 * (t * 0.5 + b).sin();
+        let mut dir = dir;
+        if let Some(d) = hit.as_ref().filter(|d| d.plane == k) {
+            if d.fallen(t) {
+                continue;
+            }
+            // Cae de morro y dando vueltas, cada vez más deprisa
+            let age = d.age(t);
+            c = d.pos(age);
+            dir = (d.pos(age + 0.05) - c).norm();
+            bank += 0.22 * age * age;
+        }
+        let side = dir.cross(V3::UP).norm();
+        let level = side.cross(dir);
+        let r = (side * bank.cos() + level * bank.sin()).norm();
         let up = r.cross(dir).norm();
         g.auto = false;
         g.cylinder(c - dir * 4.6, c + dir * 1.5, 0.28, 0.75, 8, col, false);
@@ -1807,11 +1828,12 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         for t in 0..2u8 {
             geo::flag(&mut dg, self.world.flag_bases[t as usize], t, self.clock, true);
         }
-        planes(&mut dg, self.clock);
+        planes(&mut dg, self.clock, self.world.half);
         self.r.opaque(&dg);
         self.dg = dg;
         let mut pg = std::mem::take(&mut self.pg);
         pg.clear();
+        cielo::wrecks(&mut pg, &cam, self.clock, self.world.half);
         fires(&mut pg, &self.world, &cam, self.clock);
         snowfall(&mut pg, self.world.map_id, &self.roofs, &cam, self.clock);
         self.r.transparent(&pg, cam.eye);
@@ -2703,6 +2725,10 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             let v = self.rng.range(0.03, 0.07);
             self.sounds.play(&self.sounds.explosion.0[self.rng.index(5)], v);
         }
+        if let Some((at, crash)) = cielo::shot_down(self.clock, dt, self.ear, self.world.half) {
+            let sound = if crash { &self.sounds.explosion } else { &self.sounds.dive };
+            self.sounds.play_at(sound, if crash { 0.5 } else { 0.3 }, at, self.ear, c.view_yaw);
+        }
         if self.world.map_id == deia::world::STATION {
             // Cada cual respira a su compás, y más deprisa si corre
             let puff = |id: u8, every: f32| ((self.clock + id as f32 * 0.73) / every).floor() != ((self.clock - dt + id as f32 * 0.73) / every).floor();
@@ -3271,6 +3297,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         let mut pg = std::mem::take(&mut self.pg);
         dg.clear();
         pg.clear();
+        cielo::wrecks(&mut pg, cam, self.clock, self.world.half);
         fires(&mut pg, &self.world, cam, self.clock);
         snowfall(&mut pg, self.world.map_id, &self.roofs, cam, self.clock);
         cielo::rainfall(&mut pg, &self.roofs, cam, self.clock, self.rain);
@@ -3504,7 +3531,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             self.kit_soldier(&mut dg);
             pg.blob_shadow(KIT_STAGE, 0.42, 0.5);
         }
-        planes(&mut dg, self.clock);
+        planes(&mut dg, self.clock, self.world.half);
         self.hats.iter().for_each(|h| h.draw(&mut dg));
         for c in self.casings.iter().filter(|c| c.t > 0.0) {
             armas::cartridge(&mut dg, c.pos, c.dir, c.size, false);

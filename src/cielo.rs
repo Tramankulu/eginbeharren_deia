@@ -13,6 +13,111 @@ pub fn planes_at(t: f32) -> Option<(V3, V3)> {
     (u <= SEEN).then(|| (v3(-20.0, 78.0, 90.0) + dir * lerp(-330.0, 330.0, u / SEEN), dir))
 }
 
+/// Puesto de cada uno en la formación: adelante y al lado
+pub const WING: [(f32, f32); 3] = [(0.0, 0.0), (-13.0, 12.0), (-15.0, -13.0)];
+/// Lo que tarda en caer un avión tocado, y lo que dura después su humo
+const FALL: f32 = 7.0;
+const PYRE: f32 = 40.0;
+
+/// Un avión tocado: cuál de la formación, dónde y en qué momento.
+pub struct Downed {
+    pub plane: usize,
+    hit: f32,
+    at: V3,
+}
+
+impl Downed {
+    /// El del vuelo número `n`, si es que le dan a alguno. Cae siempre fuera del mapa, que mide `half`
+    /// del centro al borde: en los muy grandes que trae un anfitrión no se derriba ninguno.
+    fn of(n: f32, half: f32) -> Option<Downed> {
+        if n < 0.0 || half > 90.0 || hash(n, 20.0) > 0.4 && std::env::var_os("DEIA_GUERRA").is_none() {
+            return None;
+        }
+        let plane = (hash(n, 21.0) * 2.99) as usize;
+        let hit = n * PASS + 8.6 + 3.0 * hash(n, 22.0);
+        planes_at(hit).map(|(lead, dir)| Downed { plane, hit, at: lead + dir * WING[plane].0 + dir.cross(V3::UP).norm() * WING[plane].1 })
+    }
+
+    /// El de ahora, desde que le dan hasta que choca.
+    pub fn now(t: f32, half: f32) -> Option<Downed> {
+        Downed::of((t / PASS).floor(), half).filter(|d| t >= d.hit)
+    }
+
+    pub fn age(&self, t: f32) -> f32 {
+        t - self.hit
+    }
+
+    pub fn fallen(&self, t: f32) -> bool {
+        self.age(t) >= FALL
+    }
+
+    /// Dónde está a los `a` segundos de que le den: pierde altura cada vez más deprisa y se aparta del mapa.
+    pub fn pos(&self, a: f32) -> V3 {
+        let dir = v3(0.9, 0.0, 0.43).norm();
+        let out = v3(-dir.z, 0.0, dir.x);
+        let p = self.at + dir * (29.0 * (a - 0.04 * a * a)) + out * (0.8 * a * a);
+        v3(p.x, self.at.y * (1.0 - (a / FALL).powi(2)), p.z)
+    }
+}
+
+/// Humo del avión que cae, el estallido al chocar y la columna que queda.
+pub fn wrecks(g: &mut Geo, cam: &Cam, t: f32, half: f32) {
+    let right = cam.fwd.cross(cam.up).norm();
+    let up = right.cross(cam.fwd).norm();
+    let n = (t / PASS).floor();
+    for d in [n - 1.0, n].into_iter().filter_map(|n| Downed::of(n, half)) {
+        let a = d.age(t);
+        if !(0.0..FALL + PYRE).contains(&a) {
+            continue;
+        }
+        let since = a - FALL;
+        if since > 0.0 {
+            let u = since / PYRE;
+            blaze(g, right, up, cam.eye, d.pos(FALL), 3.6, 0, t, since * 0.07, (1.0 - u).min(0.35) / 0.35);
+        }
+        // La estela: bolas de humo que se quedan donde salieron
+        for k in 0..70 {
+            let born = k as f32 * 0.1;
+            let age = a - born;
+            if !(0.0..6.0).contains(&age) {
+                continue;
+            }
+            let h = |q: f32| hash(k as f32, q) - 0.5;
+            let p = d.pos(born) + v3(h(31.0), h(32.0), h(33.0)) * (0.8 + 0.8 * age) + V3::UP * (0.5 * age);
+            let hot = (1.0 - age * 2.2).max(0.0);
+            g.set(geo::m::SMOKE);
+            g.billboard(p, right, up, 1.2 + 1.0 * age, [0.13 + 0.5 * hot, 0.13 + 0.18 * hot, 0.14, 0.9 * (1.0 - age / 6.0)], h(34.0) + 0.5);
+        }
+        // Fogonazo al darle y bola de fuego al chocar
+        for (age, size, long) in [(a, 5.0, 0.35), (since, 30.0, 1.5)] {
+            if !(0.0..long).contains(&age) {
+                continue;
+            }
+            let (at, u) = (d.pos(a.min(FALL)), age / long);
+            let balls: Vec<Fx> = (0..7)
+                .map(|k| {
+                    let h = |q: f32| hash(d.hit + k as f32, q);
+                    let o = right * ((h(1.0) - 0.5) * size) + up * (size * h(2.0) * (0.3 + 0.5 * u));
+                    Fx { pos: at + o, vel: V3::ZERO, ttl: 1.0 - u, max: 1.0, size: size * (0.35 + 0.3 * h(3.0)) * (0.4 + 0.6 * u.sqrt()), grow: 0.0, gravity: 0.0, color: [1.0, 0.42 + 0.2 * h(4.0), 0.14], alpha: 1.0 }
+                })
+                .collect();
+            draw_fx(&balls, g, right, up);
+        }
+    }
+}
+
+/// ¿Le acaban de dar a uno, o de chocar? Dónde, y si es el choque, que se oye cuando llega el sonido.
+pub fn shot_down(t: f32, dt: f32, ear: V3, half: f32) -> Option<(V3, bool)> {
+    let d = Downed::of((t / PASS).floor(), half)?;
+    let crash = d.pos(FALL);
+    let just = |at: f32| (t - dt..t).contains(&at);
+    if just(d.hit) {
+        Some((d.at, false))
+    } else {
+        just(d.hit + FALL + crash.dist(ear) / 340.0).then_some((crash, true))
+    }
+}
+
 /// Dónde están los antiaéreos: fuera del mapa, a su alrededor
 const GUNS_AT: [V3; 4] = [v3(-150.0, 0.0, 130.0), v3(140.0, 0.0, 165.0), v3(30.0, 0.0, -195.0), v3(-175.0, 0.0, -90.0)];
 /// Entre estallido y estallido alrededor de los aviones
@@ -53,8 +158,8 @@ pub fn anti_air(g: &mut Geo, cam: &Cam, t: f32) {
         let age = t - n * FLAK;
         let p = lead + v3(hash(n, 1.0) - 0.5, (hash(n, 2.0) - 0.5) * 0.5, hash(n, 3.0) - 0.5) * 70.0 + V3::X * (age * 1.5);
         if age < 0.09 {
-            g.set(geo::m::GLOW);
-            g.billboard(p, right, up, 3.4, [1.0, 0.80, 0.42, 1.0], 0.0);
+            let flash = Fx { pos: p, vel: V3::ZERO, ttl: 1.0, max: 1.0, size: 3.4, grow: 0.0, gravity: 0.0, color: [1.0, 0.72, 0.36], alpha: 1.0 };
+            draw_fx(&[flash], g, right, up);
         }
         g.set(geo::m::SMOKE);
         for i in 0..3 {
@@ -179,6 +284,22 @@ mod tests {
                 h.step(1.0 / 60.0);
             }
             assert!(h.vel.len() < 0.05 && (h.pos.y - h.floor).abs() < 0.05 && h.pos.dist(head) < 9.0, "{:?} {:?}", h.pos, h.vel);
+        }
+    }
+
+    #[test]
+    fn los_aviones_derribados_caen_fuera_del_mapa() {
+        let all: Vec<Downed> = (0..200).filter_map(|n| Downed::of(n as f32, 64.0)).collect();
+        assert!((50..110).contains(&all.len()), "{} de 200", all.len());
+        assert!((0..200).all(|n| Downed::of(n as f32, 200.0).is_none()), "en un mapa enorme caería dentro");
+        for d in &all {
+            let p = d.pos(FALL);
+            assert!(p.x.abs().max(p.z.abs()) > 90.0 && p.len() < 260.0 && p.y.abs() < 0.1, "{p:?}");
+            // Al darle no da un salto, y choca antes de que se vayan los demás
+            assert!(d.pos(0.0).dist(d.at) < 0.01 && planes_at(d.hit + FALL).is_some());
+            // El derribo y el choque se oyen una vez cada uno
+            let heard: Vec<bool> = (0..(PASS * 64.0) as usize).filter_map(|k| shot_down((d.hit / PASS).floor() * PASS + k as f32 / 64.0, 1.0 / 64.0, V3::ZERO, 64.0)).map(|h| h.1).collect();
+            assert_eq!(heard, [false, true]);
         }
     }
 

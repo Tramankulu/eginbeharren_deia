@@ -585,6 +585,24 @@ pub fn thunder() -> Vec<f32> {
     )
 }
 
+/// Avión que cae: el motor se atraganta y aúlla cada vez más agudo mientras se aleja.
+pub fn dive() -> Vec<f32> {
+    let mut r = Rng::new(163);
+    let (mut lp, mut wind) = (Lp::new(1100.0), Lp::new(700.0));
+    let mut phase = 0.0;
+    normalize(
+        gen(7.0, |t| {
+            let u = t / 7.0;
+            phase += (95.0 + 190.0 * u * u) / RATE as f32;
+            let cough = if (t * 9.0).sin() + (t * 23.0).sin() > 0.9 - u { 1.0 } else { 0.55 };
+            let motor = lp.run((phase % 1.0) * 2.0 - 1.0 + ((phase * 2.01) % 1.0 - 0.5) * 0.6) * cough;
+            let howl = (phase * 3.0 * TAU).sin() * 0.35 * u;
+            (motor + howl + wind.run(r.f() * 2.0 - 1.0) * 1.5 * u) * (t / 0.2).min(1.0) * (0.45 + 0.55 * u) * ((7.0 - t) / 0.1).min(1.0)
+        }),
+        0.6,
+    )
+}
+
 /// Proyectil de mortero que baja: un silbido que cae y crece.
 pub fn incoming() -> Vec<f32> {
     let mut r = Rng::new(162);
