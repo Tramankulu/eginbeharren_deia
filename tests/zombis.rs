@@ -9,7 +9,11 @@ use deia::world::*;
 use std::net::SocketAddr;
 
 fn alone(map: u32) -> (Server, NetClient, World) {
-    let cfg = ServerConfig { port: 0, modes: vec![Mode::Zombies], maps: vec![map], min_players: 1, wait_humans: true, ..Default::default() };
+    with_bots(map, 0)
+}
+
+fn with_bots(map: u32, bots: usize) -> (Server, NetClient, World) {
+    let cfg = ServerConfig { port: 0, modes: vec![Mode::Zombies], maps: vec![map], min_players: 1, wait_humans: true, bots, ..Default::default() };
     let mut s = Server::bind(cfg).unwrap();
     let addr: SocketAddr = format!("127.0.0.1:{}", s.local_port()).parse().unwrap();
     let mut c = NetClient::connect(addr, "Sola").unwrap();
@@ -133,5 +137,51 @@ fn la_municion_esta_escondida() {
         println!("{}: {} cajas, {} en casas", MAPS[map as usize], boxes.len(), boxes.iter().filter(|b| s.world.house_of(**b).is_some()).count());
         assert!(boxes.len() >= 3, "{}: {} cajas", MAPS[map as usize], boxes.len());
         assert!(boxes.iter().all(|b| b.dist(me) > 10.0), "a la vista");
+    }
+}
+
+/// Los bots tapian la casa donde está la gente, la defienden y no encierran fuera a nadie.
+#[test]
+fn los_bots_tapian_y_defienden() {
+    for map in [0, MERE, PAMPLONA] {
+        let (mut s, mut c, mut w) = with_bots(map, 5);
+        let house = w.gaps.iter().find(|g| w.gaps.iter().any(|o| o.house == g.house && !o.door && !o.sealed)).unwrap().house;
+        let mid = v3((house[0] + house[1]) * 0.5, 0.0, (house[2] + house[3]) * 0.5);
+        let mine: Vec<usize> = (0..w.gaps.len()).filter(|&k| w.gaps[k].house == house && !w.gaps[k].sealed).collect();
+        let door = *mine.iter().find(|&&k| w.gaps[k].door).unwrap();
+        // Dentro toda la preparación: la cierran entera
+        s.wave_break = 45.0;
+        for _ in 0..44 * TICK_HZ {
+            me(&mut s).pos = mid;
+            turn(&mut s, &mut c, &mut w, &FrameInput::default());
+        }
+        let bots = |s: &Server| s.slots.iter().flatten().filter(|p| p.is_bot() && !p.zombie).map(|p| p.ps.pos).collect::<Vec<_>>();
+        let inside = bots(&s).iter().filter(|p| s.world.house_of(**p) == Some(house)).count();
+        let planks: Vec<u8> = mine.iter().map(|&k| s.world.planks[k]).collect();
+        println!("mapa {map}: {inside} de {} bots dentro, tablones {planks:?}", bots(&s).len());
+        assert!(bots(&s).len() >= 3 && inside * 3 >= bots(&s).len() * 2, "mapa {map}: no van a la casa");
+        assert!(planks.iter().map(|n| *n as usize).sum::<usize>() * 4 >= mine.len() * 4 * 3, "mapa {map}: no tapian: {planks:?}");
+        // Durante la oleada, desde dentro, matan
+        for _ in 0..60 * TICK_HZ {
+            me(&mut s).pos = mid;
+            turn(&mut s, &mut c, &mut w, &FrameInput::default());
+        }
+        let kills: u32 = s.slots.iter().flatten().filter(|p| p.is_bot() && !p.zombie).map(|p| p.kills as u32).sum();
+        println!("  {kills} zombis abatidos por los bots, oleada {}", s.wave);
+        assert!(kills >= 3, "mapa {map}: los bots no defienden");
+        // Con ella fuera, una puerta se queda libre
+        for &k in &mine {
+            s.world.planks[k] = 0;
+        }
+        for z in s.slots.iter_mut().filter(|z| z.as_ref().is_some_and(|z| z.zombie)) {
+            *z = None;
+        }
+        s.zombies_to_spawn = 0;
+        s.wave_break = 45.0;
+        for _ in 0..30 * TICK_HZ {
+            me(&mut s).pos = w.gaps[door].foot(6.0);
+            turn(&mut s, &mut c, &mut w, &FrameInput::default());
+        }
+        assert!(mine.iter().any(|&k| w.gaps[k].door && s.world.planks[k] < PLANKS), "mapa {map}: la dejan fuera");
     }
 }

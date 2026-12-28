@@ -7,7 +7,7 @@ use crate::net::*;
 use crate::sim::*;
 use crate::voz;
 use crate::mapas::{self, Info};
-use crate::world::{builtin, Turret, World, PLANKS, STATION};
+use crate::world::{builtin, Turret, World, MAPS, PLANKS, STATION};
 use std::collections::VecDeque;
 use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
@@ -61,6 +61,10 @@ const ORDER_MAX: usize = 3;
 /// (da tiempo a verla otra vez desde el principio, para guardarla en vídeo)
 const REPLAY_WAIT: f32 = 9.0;
 const KICKED: &str = "Quien aloja la partida te ha expulsado";
+const VOTED_OUT: &str = "Te han expulsado del servidor";
+/// Lo que vale un voto para expulsar, y lo que se tarda en poder cambiarlo.
+const OUST_TIME: u32 = 90 * TICK_HZ;
+const OUST_AGAIN: u32 = 5 * TICK_HZ;
 
 /// Lo que puede pedir quien aloja la partida.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -82,8 +86,9 @@ pub struct Live {
     pub choice: std::sync::Mutex<Option<Choice>>,
     /// Quien la aloja está en un menú: si juega solo, se para
     pub paused: AtomicBool,
-    /// Personas dentro
+    /// Personas dentro, y quiénes son
     pub humans: std::sync::atomic::AtomicUsize,
+    pub people: std::sync::Mutex<Vec<(u8, String)>>,
 }
 
 impl Default for ServerConfig {
@@ -201,6 +206,12 @@ pub struct Slot {
     pub score: i16,
     pub ping: f32,
     pub last_chat: u16,
+    /// Lo que vota para la partida siguiente (255: nada)
+    vote: u8,
+    /// A quién quiere expulsar (255: a nadie), lo último que pidió y cuándo
+    oust: u8,
+    oust_sent: u8,
+    oust_tick: u32,
     /// Hasta cuándo no se le hace caso si vuelve a llamar a los bots
     next_order: u32,
     pub history: VecDeque<(u32, Body)>,
@@ -243,6 +254,10 @@ pub struct Server {
     nests: Vec<Turret>,
     /// A quién ha echado quien aloja la partida
     banned: Vec<IpAddr>,
+    /// Lo que se vota para la partida siguiente
+    ballot: Vec<(Mode, u32)>,
+    /// Zombis: la casa que defienden los bots
+    den: Option<[f32; 4]>,
     /// Hasta cuándo callan los bots de cada equipo
     quiet_until: [u32; 2],
     pub slots: Vec<Option<Slot>>,
@@ -282,10 +297,10 @@ pub struct Server {
     hq_idx: usize,
     // Zombis
     pub wave: u16,
-    zombies_to_spawn: u16,
+    pub zombies_to_spawn: u16,
     /// Falta que salga el gigante de esta oleada
     giant_due: bool,
-    wave_break: f32,
+    pub wave_break: f32,
     /// Disparos recientes (para que los bots «oigan»): (tirador, origen, tick)
     recent_shots: Vec<(u8, V3, u32)>,
     bot_check: f32,
@@ -354,6 +369,8 @@ impl Server {
             secret: Default::default(),
             nests: world.turrets.clone(),
             banned: Vec::new(),
+            ballot: Vec::new(),
+            den: None,
             quiet_until: [0; 2],
             world,
             slots: (0..MAX_PLAYERS).map(|_| None).collect(),
@@ -437,6 +454,9 @@ impl Server {
             }
             self.update();
             self.live.humans.store(self.human_count(), Ordering::Relaxed);
+            if self.tick % TICK_HZ == 0 {
+                *self.live.people.lock().unwrap() = self.slots.iter().enumerate().filter_map(|(k, s)| Some((k as u8, s.as_ref().filter(|s| !s.is_bot())?.name.clone()))).collect();
+            }
             next += step;
             let now = Instant::now();
             if next > now {
@@ -499,12 +519,12 @@ impl Server {
         self.slots.iter().flatten().filter(|s| !s.is_bot()).count()
     }
 
-    /// En Stalingrado, los Aliados son siempre soviéticos.
     /// Regla de armas en vigor. Entrenando se prueban las de todos los ejércitos.
     fn arms(&self) -> u8 {
         if self.cfg.training { arms::ANY_ARMY } else { self.cfg.arms }
     }
 
+    /// En Stalingrado, los Aliados son siempre soviéticos.
     fn allied_nation(&self) -> u8 {
         if self.world.map_id == STATION { nation::RU } else { self.cfg.allied_nation }
     }
@@ -812,6 +832,10 @@ impl Server {
             score: 0,
             ping: 0.0,
             last_chat: 0,
+            vote: 255,
+            oust: 255,
+            oust_sent: 255,
+            oust_tick: 0,
             next_order: 0,
             history: VecDeque::new(),
             use_held: false,
@@ -868,11 +892,35 @@ impl Server {
             self.banned.push(addr.ip());
         }
         let mut w = W::new(s2c::KICKED);
-        w.str(KICKED);
+        w.str(if self.cfg.wait_humans { KICKED } else { VOTED_OUT });
         for _ in 0..3 {
             let _ = self.sock.send_to(&w.0, addr);
         }
         self.remove(id, "ha sido expulsado de la partida");
+    }
+
+    /// Donde no hay quien aloje, se expulsa si lo pide más de la mitad de los demás, y al menos dos.
+    fn vote_out(&mut self, id: usize, who: u8) {
+        let tick = self.tick;
+        let s = self.slots[id].as_mut().unwrap();
+        if who == 255 {
+            (s.oust, s.oust_sent) = (255, 255);
+        }
+        if who == s.oust_sent || s.oust_tick > 0 && tick_age(s.oust_tick, tick) < OUST_AGAIN {
+            return;
+        }
+        (s.oust, s.oust_sent, s.oust_tick) = (who, who, tick);
+        let name = s.name.clone();
+        let Some(other) = self.slots.get(who as usize).and_then(|o| o.as_ref()).filter(|o| !o.is_bot() && who as usize != id).map(|o| o.name.clone()) else { return };
+        if self.cfg.wait_humans {
+            return;
+        }
+        let votes = self.slots.iter().flatten().filter(|s| s.oust == who && tick_age(s.oust_tick, tick) < OUST_TIME).count();
+        let need = ((self.human_count() - 1) / 2 + 1).max(2);
+        self.announce(format!("{name} vota expulsar a {other} ({votes} de {need})"), tone::NEUTRAL);
+        if votes >= need {
+            self.kick(who as usize);
+        }
     }
 
     pub fn remove(&mut self, id: usize, why: &str) {
@@ -882,12 +930,16 @@ impl Server {
         self.drop_flag(id);
         let name = self.slots[id].as_ref().unwrap().name.clone();
         self.slots[id] = None;
+        // Quien ocupe ahora su sitio no hereda los votos
+        for s in self.slots.iter_mut().flatten().filter(|s| s.oust == id as u8) {
+            s.oust = 255;
+        }
         self.announce(format!("{name} {why}"), tone::NEUTRAL);
     }
 
     fn on_cmds(&mut self, id: usize, r: &mut R) {
-        let (Some(snap_tick), Some(ev_ack), Some(team_req), Some(army), Some(class), Some(perk_id), Some(short), Some(long), Some(pistol), Some(ready), Some(watching), Some(chat_id)) =
-            (r.u32(), r.u32(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.bool(), r.bool(), r.u16())
+        let (Some(snap_tick), Some(ev_ack), Some(team_req), Some(army), Some(class), Some(perk_id), Some(short), Some(long), Some(pistol), Some(ready), Some(watching), Some(vote), Some(oust), Some(chat_id)) =
+            (r.u32(), r.u32(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.u8(), r.bool(), r.bool(), r.u8(), r.u8(), r.u16())
         else {
             return;
         };
@@ -908,7 +960,9 @@ impl Server {
             s.loadout = new;
             s.ready = s.ready || ready;
             s.watching = watching;
+            s.vote = vote;
         }
+        self.vote_out(id, oust);
         let chat = if chat_id != 0 {
             let (Some(team_only), Some(text)) = (r.bool(), r.str()) else { return };
             Some((team_only, text))
@@ -1586,6 +1640,7 @@ impl Server {
         self.zombies_to_spawn = 0;
         self.wave_break = 0.0;
         self.world.board_up(self.mode == Mode::Zombies);
+        self.den = None;
         self.smokes.clear();
         self.drops.clear();
         self.team_scores = [0, 0];
@@ -1758,6 +1813,7 @@ impl Server {
             }
         };
         self.phase = Phase::Intermission;
+        self.open_vote();
         // Primero se ve la mejor jugada; quien la aloja necesita además tiempo para elegir la siguiente
         self.phase_t = if self.cfg.wait_humans { 22.0 } else { 19.0 };
         self.grenades.clear();
@@ -1786,8 +1842,50 @@ impl Server {
         }
     }
 
+    /// Tres propuestas para la partida siguiente. Quien juega solo en su partida elige sin votar.
+    fn open_vote(&mut self) {
+        self.ballot.clear();
+        self.slots.iter_mut().flatten().for_each(|s| s.vote = 255);
+        if self.human_count() == 0 || self.cfg.wait_humans && self.human_count() == 1 {
+            return;
+        }
+        let maps: Vec<u32> = match self.cfg.maps.len() {
+            // Un mapa propio no se cambia con gente dentro
+            _ if self.world.scene.is_some() => vec![255],
+            0 | 1 if self.cfg.wait_humans => (0..MAPS.len() as u32).collect(),
+            _ => self.cfg.maps.clone(),
+        };
+        let mut all: Vec<(Mode, u32)> = self.cfg.modes.iter().flat_map(|&m| maps.iter().map(move |&k| (m, k))).collect();
+        while self.ballot.len() < 3 && !all.is_empty() {
+            // Primero los mapas y modos que aún no han salido, para que haya de dónde elegir
+            let now = [(self.mode, self.world.map_id)];
+            let old = |o: &(Mode, u32)| self.ballot.iter().chain(&now).map(|b| (b.1 == o.1) as u32 * 2 + (b.0 == o.0) as u32).sum::<u32>();
+            let best = all.iter().map(old).min().unwrap_or(0);
+            let good: Vec<usize> = (0..all.len()).filter(|&k| old(&all[k]) == best).collect();
+            let k = good[self.rng.index(good.len())];
+            self.ballot.push(all.swap_remove(k));
+        }
+        if self.ballot.len() < 2 {
+            self.ballot.clear();
+        }
+    }
+
+    fn votes(&self, k: usize) -> usize {
+        self.slots.iter().flatten().filter(|s| !s.is_bot() && s.vote as usize == k).count()
+    }
+
     fn next_mode(&mut self) {
         self.played += 1;
+        let top = (0..self.ballot.len()).map(|k| self.votes(k)).max().unwrap_or(0);
+        if top > 0 {
+            // Gana lo más votado; si hay empate, a suertes. Si nadie vota, sigue la rotación
+            let best: Vec<usize> = (0..self.ballot.len()).filter(|&k| self.votes(k) == top).collect();
+            let (mode, map) = self.ballot[best[self.rng.index(best.len())]];
+            if self.world.scene.is_none() {
+                self.set_map(map);
+            }
+            return self.start_mode(mode);
+        }
         if self.cfg.shuffle {
             let (mode, map) = deal(&self.cfg, &mut self.bag, &mut self.rng, self.world.map_id);
             if self.world.scene.is_none() {
@@ -1801,6 +1899,7 @@ impl Server {
     }
 
     fn start_mode(&mut self, mode: Mode) {
+        self.ballot.clear();
         self.mode = mode;
         self.world.turrets.clone_from(&self.nests);
         self.setup_mode();
@@ -1892,6 +1991,10 @@ impl Server {
             }
             Phase::Intermission => {
                 self.phase_t -= dt;
+                // Con todos los votos dentro no hay a qué esperar
+                if !self.ballot.is_empty() && (0..self.ballot.len()).map(|k| self.votes(k)).sum::<usize>() == self.human_count() {
+                    self.phase_t = self.phase_t.min(4.0);
+                }
                 if self.phase_t <= 0.0 {
                     self.next_mode();
                 }
@@ -2302,6 +2405,8 @@ impl Server {
                 hq_progress: self.hq_progress,
                 allied_nation: self.allied_nation(),
                 arms: self.arms(),
+                ballot: self.ballot.iter().enumerate().map(|(k, b)| (b.0, b.1 as u8, self.votes(k) as u8)).collect(),
+                vote_kick: !self.cfg.wait_humans,
                 map: if builtin(self.world.map_id) { self.world.map_id as u8 } else { 255 },
                 wave: self.wave,
                 zombies_left: self.zombies_left(),
@@ -2441,6 +2546,10 @@ impl Server {
             score: 0,
             ping: 0.0,
             last_chat: 0,
+            vote: 255,
+            oust: 255,
+            oust_sent: 255,
+            oust_tick: 0,
             next_order: 0,
             history: VecDeque::new(),
             use_held: false,
@@ -2549,7 +2658,16 @@ impl Server {
             hq_state: self.hq_state,
             hq_pos: self.hq_pos,
             smokes: self.smokes.iter().map(|s| s.0).collect(),
+            den: self.den,
         }
+    }
+
+    /// La casa que defienden los bots en Zombis: en la que esté la gente y, si no hay nadie en ninguna,
+    /// la última o la más cercana a alguien.
+    fn pick_den(&self) -> Option<[f32; 4]> {
+        let people: Vec<V3> = self.slots.iter().flatten().filter(|s| !s.is_bot() && s.alive).map(|s| s.ps.pos).collect();
+        let near = |h: &[f32; 4]| people.first().map_or(0.0, |p| p.dist_flat(v3((h[0] + h[1]) * 0.5, 0.0, (h[2] + h[3]) * 0.5)));
+        people.iter().find_map(|p| self.world.house_of(*p)).or(self.den).or_else(|| self.world.gaps.iter().map(|g| g.house).min_by(|a, b| near(a).total_cmp(&near(b))))
     }
 
     /// Un bot avisa a su equipo, si le sirve a alguien: a una persona que ande cerca, y sin atosigar.
@@ -2747,6 +2865,12 @@ impl Server {
         for i in ids {
             self.spawn(i);
         }
+        // Los bots no buscan cajas, que son para la gente: se les repone
+        for s in self.slots.iter_mut().flatten().filter(|s| !s.zombie && s.is_bot()) {
+            for k in 0..3 {
+                s.ps.ammo[k].reserve = s.ps.ammo[k].reserve.max(crate::sim::gun(s.ps.guns[k]).start_reserve);
+            }
+        }
     }
 
     fn zombie_spawn(&mut self, _id: usize) -> (V3, f32) {
@@ -2772,6 +2896,9 @@ impl Server {
 
     fn update_zombies(&mut self, dt: f32) {
         self.build_boards(dt);
+        if self.tick % TICK_HZ == 0 {
+            self.den = self.pick_den();
+        }
         // Ataques cuerpo a cuerpo
         let humans: Vec<(usize, V3)> = (0..self.slots.len())
             .filter_map(|i| self.slots[i].as_ref().filter(|s| !s.zombie && s.alive).map(|s| (i, s.ps.pos)))

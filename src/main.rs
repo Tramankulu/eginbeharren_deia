@@ -4152,7 +4152,8 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         // Lo siguiente se elige cuando acaba la mejor jugada
         let ended = snap.is_some_and(|s| s.phase == Phase::Intermission) && self.client.as_ref().is_some_and(|c| c.finale().is_none());
         let over = snap.filter(|_| ended || self.changing).map(|s| s.mode);
-        let Some(mode) = over.filter(|_| self.in_own_game()) else {
+        let voting = ended && !self.changing && snap.is_some_and(|s| !s.ballot.is_empty());
+        let Some(mode) = over.filter(|_| voting || self.in_own_game()) else {
             if self.next.take().is_some() && !self.pause && !self.team_menu && !self.loadout_menu {
                 self.last_mouse = None;
                 self.grab(true);
@@ -4165,6 +4166,9 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         }
         if self.pause || self.team_menu || self.loadout_menu {
             return;
+        }
+        if voting {
+            return self.draw_vote();
         }
         let (mut m, mut map) = self.next.unwrap_or((mode, 0));
         let w = 880.0f32.min(screen_width() - 60.0);
@@ -4195,6 +4199,45 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
         if let (Some(c), Some(h)) = (choice, &self.host) {
             *h.live.choice.lock().unwrap() = Some(c);
             self.changing = false;
+        }
+    }
+
+    /// Con más gente, lo siguiente se vota: tres propuestas, y cada cual puede cambiar de idea.
+    fn draw_vote(&mut self) {
+        let hosting = self.in_own_game();
+        let Some((c, s)) = self.client.as_ref().and_then(|c| Some((c, c.snap.as_ref()?))) else { return };
+        let (ballot, mine, zombies) = (s.ballot.clone(), c.vote as usize, s.mode == Mode::Zombies);
+        let w = 880.0f32.min(screen_width() - 60.0);
+        let (x, y) = (screen_width() / 2.0 - w / 2.0, screen_height() - NEXT_H);
+        panel(Rect::new(x - 16.0, y, w + 32.0, NEXT_H - 8.0), 0.95);
+        txt("Vota la siguiente partida:", x, y + 26.0, 20.0, CREAM);
+        let mouse: Vec2 = mouse_position().into();
+        let cw = (w + 12.0) / ballot.len() as f32 - 12.0;
+        let mut pick = None;
+        for (k, (mode, map, votes)) in ballot.into_iter().enumerate() {
+            let r = Rect::new(x + k as f32 * (cw + 12.0), y + 40.0, cw, 140.0);
+            let hover = r.contains(mouse);
+            draw_rectangle(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0, if k == mine { GOLD } else { with_alpha(CREAM, if hover { 0.7 } else { 0.15 }) });
+            match deia::world::MAPS.get(map as usize) {
+                Some(_) => self.map_photo(r, map as usize),
+                None => draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.16, 0.27, 0.25, 1.0)),
+            }
+            draw_rectangle(r.x, r.y + r.h - 50.0, r.w, 50.0, Color::new(0.04, 0.08, 0.08, 0.78));
+            let name = deia::world::MAPS.get(map as usize).copied().unwrap_or("El mismo mapa");
+            txt(name, r.x + 10.0, r.y + r.h - 28.0, fit(FontKind::Ui, name, 20.0, r.w - 70.0), CREAM);
+            txt(mode.name(), r.x + 10.0, r.y + r.h - 8.0, fit(FontKind::Ui, mode.name(), 16.0, r.w - 70.0), DIM);
+            txt_r(&votes.to_string(), r.x + r.w - 12.0, r.y + r.h - 13.0, 32.0, if k == mine { GOLD } else { CREAM });
+            if hover && is_mouse_button_pressed(MouseButton::Left) {
+                pick = Some(k as u8);
+            }
+        }
+        if let (Some(k), Some(c)) = (pick, self.client.as_mut()) {
+            c.vote = k;
+        }
+        if hosting && zombies && small_button(Rect::new(x, y + 190.0, 290.0, 34.0), "Repetir la oleada") {
+            if let Some(h) = &self.host {
+                *h.live.choice.lock().unwrap() = Some(Choice::Wave);
+            }
         }
     }
 
@@ -4573,7 +4616,8 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             self.voices = true;
         }
         // Echar a alguien, si hay a quién
-        let company = hosting && !self.alone();
+        let by_vote = self.client.as_ref().and_then(|c| c.snap.as_ref()).is_some_and(|s| s.vote_kick && s.players.iter().filter(|p| !p.bot).count() > 2);
+        let company = hosting && !self.alone() || by_vote;
         let quit = button(Rect::new(cx - 180.0, sh * 0.25 + 300.0, if company { 175.0 } else { 360.0 }, 48.0), label);
         if company && button(Rect::new(cx + 5.0, sh * 0.25 + 300.0, 175.0, 48.0), "Expulsar") {
             self.kick_list = Some(String::new());
@@ -4736,21 +4780,29 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
 
     /// Lista de personas para echar a una. `sure` es a quién se ha elegido, por confirmar;
     /// devuelve cómo queda la lista (`None`: cerrada).
-    fn draw_kick(&self, mut sure: String) -> Option<String> {
+    /// Sin quien aloje (servidores dedicados) es un voto.
+    fn draw_kick(&mut self, mut sure: String) -> Option<String> {
         const ROWS: usize = 8;
         let c = self.client.as_ref()?;
-        let people: Vec<&PlayerInfo> = c.snap.as_ref()?.players.iter().filter(|p| !p.bot && p.id != c.my_id).collect();
+        let people: Vec<PlayerInfo> = c.snap.as_ref()?.players.iter().filter(|p| !p.bot && p.id != c.my_id).cloned().collect();
+        let vote = !self.in_own_game();
         let (cx, y) = (screen_width() / 2.0, screen_height() * 0.25);
         let cols = people.len().div_ceil(ROWS).max(1) as f32;
         let (w, rows) = (cols * 380.0, people.len().clamp(1, ROWS) as f32);
         let x = cx - w / 2.0;
         panel(Rect::new(x - 20.0, y - 50.0, w + 40.0, 140.0 + rows * 44.0), 0.95);
-        txt_c("¿A quién expulsas?", cx, y - 14.0, 28.0, CREAM);
+        txt_c(if vote { "Votar una expulsión" } else { "¿A quién expulsas?" }, cx, y - 14.0, 28.0, CREAM);
         for (k, p) in people.iter().enumerate() {
             let (px, py) = (x + (k / ROWS) as f32 * 380.0, y + 10.0 + (k % ROWS) as f32 * 44.0);
             txt(&p.name, px + 10.0, py + 25.0, 20.0, CREAM);
             let chosen = sure == p.name;
             if small_button(Rect::new(px + 230.0, py, 140.0, 36.0), if chosen { "¿Seguro?" } else { "Expulsar" }) {
+                if chosen && vote {
+                    if let Some(c) = self.client.as_mut() {
+                        c.oust = Some((p.id, p.name.clone()));
+                    }
+                    return None;
+                }
                 if let (true, Some(h)) = (chosen, &self.host) {
                     *h.live.choice.lock().unwrap() = Some(Choice::Kick(p.id));
                     return None;

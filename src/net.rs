@@ -4,7 +4,7 @@ use crate::math::*;
 use crate::sim::{Ammo, Cmd, PState};
 use crate::world::Turret;
 
-pub const PROTOCOL: u16 = 28;
+pub const PROTOCOL: u16 = 29;
 pub const DEFAULT_PORT: u16 = 28960;
 pub const MAGIC: [u8; 2] = *b"ED";
 /// Una instantánea cada 2 ticks = 30 por segundo.
@@ -816,6 +816,10 @@ pub struct Snapshot {
     pub allied_nation: u8,
     /// Qué armas se pueden llevar (ver `sim::arms`)
     pub arms: u8,
+    /// Lo que se vota para la partida siguiente: modo, mapa y votos (vacío si no se vota)
+    pub ballot: Vec<(Mode, u8, u8)>,
+    /// Aquí no hay quien aloje: se expulsa por votación
+    pub vote_kick: bool,
     /// Mapa en juego (ver `world::MAPS`; 255: un escenario propio)
     pub map: u8,
     /// Modo Zombis: oleada actual y zombis que quedan
@@ -966,6 +970,7 @@ impl Snapshot {
         w.f32(self.hq_progress);
         w.u8(self.allied_nation);
         w.u8(self.arms);
+        w.bool(self.vote_kick);
         w.u8(self.map);
         w.u16(self.wave);
         w.u16(self.zombies_left);
@@ -974,6 +979,12 @@ impl Snapshot {
         w.bool(self.my_alive);
         w.f32(self.respawn_in);
         w.f32(self.health);
+        w.u8(self.ballot.len() as u8);
+        for (mode, map, votes) in &self.ballot {
+            w.u8(mode.id());
+            w.u8(*map);
+            w.u8(*votes);
+        }
         // Dos huecos por byte
         w.u8(self.planks.len() as u8);
         for p in self.planks.chunks(2) {
@@ -1047,6 +1058,7 @@ impl Snapshot {
         let hq_progress = r.f32()?;
         let allied_nation = r.u8()?;
         let arms = r.u8()?;
+        let vote_kick = r.bool()?;
         let map = r.u8()?;
         let wave = r.u16()?;
         let zombies_left = r.u16()?;
@@ -1055,6 +1067,11 @@ impl Snapshot {
         let my_alive = r.bool()?;
         let respawn_in = r.f32()?;
         let health = r.f32()?;
+        let nb = r.u8()? as usize;
+        let mut ballot = Vec::with_capacity(nb);
+        for _ in 0..nb {
+            ballot.push((Mode::from_id(r.u8()?), r.u8()?, r.u8()?));
+        }
         let np = r.u8()? as usize;
         let mut planks = Vec::with_capacity(np + 1);
         for _ in 0..np.div_ceil(2) {
@@ -1108,6 +1125,8 @@ impl Snapshot {
             hq_progress,
             allied_nation,
             arms,
+            vote_kick,
+            ballot,
             map,
             wave,
             zombies_left,

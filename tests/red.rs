@@ -107,6 +107,8 @@ fn serializacion_ida_y_vuelta() {
         hq_progress: 0.25,
         allied_nation: nation::RU,
         arms: arms::PISTOLS | arms::ANY_ARMY,
+        ballot: vec![(Mode::Ctf, 3, 2), (Mode::Dm, 255, 0)],
+        vote_kick: true,
         map: 1,
         wave: 3,
         zombies_left: 11,
@@ -591,4 +593,80 @@ fn la_voz_llega_solo_a_quien_debe() {
         }
         assert!(all.iter().all(|c| c.heard.len() < 60));
     }
+}
+
+fn crowd(s: &Server, n: usize) -> Vec<NetClient> {
+    (0..n).map(|k| NetClient::connect(addr(s), &format!("Votante {k}")).unwrap()).collect()
+}
+
+fn step(s: &mut Server, all: &mut [NetClient], world: &World, secs: f32) {
+    for _ in 0..(secs * TICK_HZ as f32) as u32 {
+        all.iter_mut().for_each(|c| c.update(&FrameInput::default(), DT, world));
+        s.update();
+    }
+}
+
+/// Al acabar se vota entre tres propuestas distintas, gana la más votada y, con todos los votos, no se espera.
+#[test]
+fn se_vota_la_siguiente_partida() {
+    let world = World::village();
+    let cfg = ServerConfig { port: 0, modes: vec![Mode::Tdm, Mode::Dm], maps: vec![0, 1, 2, 3], time_limit_min: Some(1.0), ..Default::default() };
+    let mut s = Server::bind(cfg).unwrap();
+    let mut all = crowd(&s, 3);
+    for _ in 0..120 {
+        step(&mut s, &mut all, &world, 1.0);
+        if s.phase == Phase::Intermission {
+            break;
+        }
+    }
+    step(&mut s, &mut all, &world, 1.0);
+    let ballot = all[0].snap.as_ref().unwrap().ballot.clone();
+    assert_eq!(ballot.len(), 3, "{:?}", s.phase);
+    assert!(ballot.iter().all(|b| b.1 != 0) && ballot[0].1 != ballot[1].1, "propone lo que se acaba de jugar: {ballot:?}");
+    (all[0].vote, all[1].vote) = (2, 2);
+    step(&mut s, &mut all, &world, 0.5);
+    assert_eq!(all[2].snap.as_ref().unwrap().ballot.iter().map(|b| b.2).collect::<Vec<_>>(), [0, 0, 2]);
+    // Se puede cambiar de idea, y un voto sin sentido no cuenta
+    all[1].vote = 1;
+    all[2].vote = 77;
+    step(&mut s, &mut all, &world, 0.5);
+    assert_eq!(all[0].snap.as_ref().unwrap().ballot.iter().map(|b| b.2).collect::<Vec<_>>(), [0, 1, 1]);
+    (all[1].vote, all[2].vote) = (2, 0);
+    step(&mut s, &mut all, &world, 5.0);
+    assert_eq!((s.mode, s.world.map_id), (ballot[2].0, ballot[2].1 as u32), "no gana lo más votado");
+    assert_ne!(s.phase, Phase::Intermission);
+}
+
+/// En un servidor sin anfitrión expulsa la mayoría; uno solo no puede, y los votos no pasan a quien entre después.
+#[test]
+fn en_un_servidor_se_expulsa_por_votacion() {
+    let world = World::village();
+    let mut s = server(vec![Mode::Dm], None);
+    let mut all = crowd(&s, 4);
+    step(&mut s, &mut all, &world, 1.0);
+    assert!(all[0].snap.as_ref().unwrap().vote_kick);
+    let bad = (all[3].my_id, "Votante 3".to_string());
+    all[0].oust = Some(bad.clone());
+    step(&mut s, &mut all, &world, 1.0);
+    assert_eq!((s.human_count(), &all[3].status), (4, &Status::Connected), "basta con uno");
+    // Se va y entra otra persona en su sitio: empieza de cero
+    all[3].disconnect();
+    step(&mut s, &mut all[..3], &world, 1.0);
+    all[3] = NetClient::connect(addr(&s), "Nueva").unwrap();
+    step(&mut s, &mut all, &world, 1.0);
+    assert_eq!(all[3].my_id, bad.0);
+    all[1].oust = Some((bad.0, "Nueva".into()));
+    step(&mut s, &mut all, &world, 6.0);
+    assert_eq!(s.human_count(), 4, "hereda los votos de otra");
+    all[0].oust = Some((bad.0, "Nueva".into()));
+    step(&mut s, &mut all, &world, 1.0);
+    assert_eq!(all[3].status, Status::Failed("Te han expulsado del servidor".into()));
+    assert_eq!(s.human_count(), 3);
+    // Con anfitrión decide él: los votos no hacen nada
+    s.cfg.wait_humans = true;
+    let id = all[2].my_id;
+    step(&mut s, &mut all[..3], &world, 6.0);
+    (all[0].oust, all[1].oust) = (Some((id, "Votante 2".into())), Some((id, "Votante 2".into())));
+    step(&mut s, &mut all[..3], &world, 1.0);
+    assert_eq!(s.human_count(), 3);
 }

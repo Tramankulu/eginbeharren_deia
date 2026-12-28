@@ -129,6 +129,23 @@ fn main() {
     };
     let tunnel = deia::tunel::Tunnel::host(server.local_port(), code);
     println!("Código para entrar por internet: {}", tunnel.code);
-    println!("Pulsa Ctrl+C para cerrar el servidor.");
+    println!("Escribe «gente» para ver quién hay, «expulsar NOMBRE» para echar a alguien, y Ctrl+C para cerrar.");
+    let live = server.live.clone();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines().map_while(Result::ok) {
+            let people = live.people.lock().unwrap().clone();
+            let (order, who) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
+            match order.to_lowercase().as_str() {
+                "" => {}
+                "gente" if people.is_empty() => println!("No hay nadie."),
+                "gente" => people.iter().for_each(|p| println!("  {}", p.1)),
+                "expulsar" => match people.iter().find(|p| p.1.to_lowercase() == who.trim().to_lowercase()) {
+                    Some(p) => *live.choice.lock().unwrap() = Some(deia::server::Choice::Kick(p.0)),
+                    None => println!("No hay nadie que se llame «{}».", who.trim()),
+                },
+                _ => println!("Órdenes: gente, expulsar NOMBRE"),
+            }
+        }
+    });
     server.run(Arc::new(AtomicBool::new(false)));
 }

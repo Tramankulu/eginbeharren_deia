@@ -171,6 +171,10 @@ pub struct NetClient {
     pub training: bool,
     /// Ya se han elegido las armas: el servidor puede hacerle aparecer
     pub ready: bool,
+    /// Lo votado para la partida siguiente (su puesto en `Snapshot::ballot`; 255: nada)
+    pub vote: u8,
+    /// A quién se vota expulsar, con su nombre: el número pasa a otro si se va
+    pub oust: Option<(u8, String)>,
     /// Claves de la voz: la oferta hasta que contesta el servidor, y luego lo acordado
     offer: Option<voz::Offer>,
     lock: Option<voz::Lock>,
@@ -243,6 +247,8 @@ impl NetClient {
             team_req: 0,
             army: 255,
             loadout: Loadout::default(),
+            vote: 255,
+            oust: None,
             // El juego lo pone a false hasta que se eligen las armas
             ready: true,
             offer: voz::Offer::new(),
@@ -834,6 +840,14 @@ impl NetClient {
         }
         w.bool(self.ready);
         w.bool(self.replay.is_some());
+        if let Some(s) = &self.snap {
+            if s.phase != Phase::Intermission {
+                self.vote = 255;
+            }
+            self.oust.take_if(|o| !s.players.iter().any(|p| p.id == o.0 && p.name == o.1));
+        }
+        w.u8(self.vote);
+        w.u8(self.oust.as_ref().map_or(255, |o| o.0));
         match self.chat_pending.as_mut() {
             Some((team_only, text, left)) => {
                 w.u16(self.chat_id);

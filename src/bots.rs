@@ -49,6 +49,8 @@ pub struct BotView {
     pub hq_pos: V3,
     /// Nubes de humo activas (centro)
     pub smokes: Vec<V3>,
+    /// Zombis: la casa que se defiende (ver `Server::pick_den`)
+    pub den: Option<[f32; 4]>,
 }
 
 impl BotView {
@@ -129,6 +131,8 @@ pub struct Brain {
     had_flag: bool,
     /// Ya está delante del hueco por el que va a pasar
     lined: bool,
+    /// Hueco al que va a clavar tablones
+    nail: Option<usize>,
     /// A quién está empezando a ver y cuánto (llega a 0,35 para reaccionar)
     noticing: Option<(u8, f32)>,
     /// Rodeo hacia el objetivo (por un flanco) y si ya se ha pasado por él
@@ -207,6 +211,7 @@ impl Brain {
             hurt_t: 99.0,
             had_flag: false,
             lined: false,
+            nail: None,
             via: None,
             via_done: false,
             noticing: None,
@@ -392,7 +397,9 @@ impl Brain {
                 self.shout("¡Granada! ¡A cubierto!");
             }
             let reloading = ps.reload_t > 0.0;
-            let in_combat = target.is_some() || self.last_known.map(|l| l.1 < 3.0).unwrap_or(false);
+            // Defendiendo una casa no se sale de ella
+            let guard = v.den.is_some() && self.follow.is_none();
+            let in_combat = !guard && target.is_some() || !guard && self.last_known.map(|l| l.1 < 3.0).unwrap_or(false);
             match self.plan {
                 Plan::Evade { until, .. } if self.t < until => {}
                 Plan::Cover { until, .. } if self.t < until && (health < 85.0 || reloading) => {}
@@ -400,7 +407,7 @@ impl Brain {
                 Plan::Gun { until, k } if self.t < until && health > 55.0 && target.as_ref().map_or(true, |t| t.pos.dist(ps.pos) > 12.0) && gun_free(v, world, me, k) => {}
                 _ => {
                     self.plan = Plan::Advance;
-                    if target.is_none() && !runner && self.follow.is_none() && self.t > self.gun_after {
+                    if target.is_none() && !runner && !guard && self.follow.is_none() && self.t > self.gun_after {
                         self.gun_after = self.t + 6.0;
                         if let Some(k) = self.pick_gun(me, my_team, v, world, ps) {
                             self.plan = Plan::Gun { k, until: self.t + 15.0 };
@@ -432,7 +439,7 @@ impl Brain {
                                     return cmd;
                                 }
                             }
-                            if !runner && age > 2.0 && age < 8.0 && self.follow.is_none() && self.rng.chance(0.25) {
+                            if !runner && !guard && age > 2.0 && age < 8.0 && self.follow.is_none() && self.rng.chance(0.25) {
                                 let side = if self.rng.chance(0.5) { 1.0 } else { -1.0 };
                                 let to = (lk - ps.pos).flat().norm();
                                 let perp = to.cross(V3::UP).norm() * side;
@@ -491,7 +498,7 @@ impl Brain {
             self.next = world.nav_target(ps.pos, self.goal);
         }
         let to_next = (self.next - ps.pos).flat();
-        let arrived = self.goal.dist_flat(ps.pos) < 1.2;
+        let arrived = self.goal.dist_flat(ps.pos) < if self.nail.is_some() { 0.3 } else { 1.2 };
         if !arrived && to_next.len() > 0.3 {
             move_dir = to_next.norm();
         }
@@ -543,7 +550,13 @@ impl Brain {
         // Atascado: saltar y probar otro camino
         self.stuck_t += dt;
         if self.stuck_t > 1.5 {
-            if move_dir.len() > 0.2 && ps.pos.dist_flat(self.stuck_from) < 0.5 {
+            let boards = world.gap_near(ps.pos).filter(|&k| world.planks[k] > 0 && self.nail != Some(k));
+            if let Some(k) = boards.filter(|_| move_dir.len() > 0.2 && ps.pos.dist_flat(self.stuck_from) < 0.5) {
+                // Le corta el paso lo tapiado: a culatazos
+                self.yaw = (world.gaps[k].foot(0.0) - ps.pos).flat().yaw();
+                self.pitch = 0.0;
+                cmd.buttons |= btn::MELEE;
+            } else if move_dir.len() > 0.2 && ps.pos.dist_flat(self.stuck_from) < 0.5 {
                 self.unstick = 1.0;
                 self.wander = Some(self.random_waypoint(world));
                 self.repath = 0.0;
@@ -589,6 +602,19 @@ impl Brain {
             cmd.buttons |= btn::USE;
             cmd.fwd = 0;
             cmd.strafe = 0;
+        }
+
+        // Clavar tablones, si no hay un zombi ya encima y sin pisar el marco, que estorba
+        if let Some(g) = self.nail.map(|k| world.gaps[k]) {
+            let calm = target.as_ref().is_none_or(|t| t.pos.dist(ps.pos) > 9.0);
+            if calm && self.follow.is_none() && g.foot(0.0).dist_flat(ps.pos) < 1.5 && ps.pos.y < 1.0 && (ps.pos - g.foot(0.0)).dot(g.out) < -0.58 {
+                cmd.buttons |= btn::USE;
+                cmd.fwd = 0;
+                cmd.strafe = 0;
+                self.stuck_t = 0.0;
+                self.turn_to(g.out.yaw(), 0.0, 6.0);
+                wants_fire = false;
+            }
         }
 
         // ---- Culatazo si está encima ----
@@ -922,6 +948,10 @@ impl Brain {
         if boss.is_none() {
             self.follow = None;
         }
+        self.nail = None;
+        if let Some(den) = v.den.filter(|_| boss.is_none()) {
+            return self.hold(den, me, v, world, ps);
+        }
         let carrying = v.players.iter().any(|p| p.id == me && p.carrying);
         if let Some(b) = boss.filter(|_| !carrying) {
             return beside(b, me, 2.8, world, ps);
@@ -942,6 +972,39 @@ impl Brain {
                     self.wait_after = self.t + 20.0;
                 }
                 if late && self.t < self.wait_until && self.last_known.is_none() { ps.pos } else { own }
+            }
+        }
+    }
+
+    /// Zombis: defender la casa. Cada bot tiene su hueco: lo tapia, y luego lo vigila desde dentro.
+    fn hold(&mut self, den: [f32; 4], me: u8, v: &BotView, world: &World, ps: &PState) -> V3 {
+        let inside = |p: V3| p.x > den[0] && p.x < den[1] && p.z > den[2] && p.z < den[3];
+        let gaps: Vec<usize> = (0..world.gaps.len()).filter(|&k| world.gaps[k].house == den && !world.gaps[k].sealed).collect();
+        if gaps.is_empty() {
+            return ps.pos;
+        }
+        // Con alguien del grupo fuera se deja una puerta libre: la que tenga más cerca
+        let out = v.players.iter().find(|p| p.alive && !p.zombie && !inside(p.pos)).map(|p| p.pos);
+        let door = out.and_then(|o| gaps.iter().copied().filter(|&k| world.gaps[k].door).min_by(|&a, &b| world.gaps[a].foot(0.0).dist(o).total_cmp(&world.gaps[b].foot(0.0).dist(o))));
+        let rank = v.players.iter().filter(|p| p.bot && !p.zombie && p.id < me).count();
+        let mine = gaps[rank % gaps.len()];
+        let hurt = |k: &usize| world.planks[*k] < crate::world::PLANKS && Some(*k) != door && !v.players.iter().any(|p| p.zombie && p.alive && p.pos.dist_flat(world.gaps[*k].foot(0.0)) < 3.5);
+        // En cada hueco, uno solo: dos se empujan y el que queda en el marco no deja clavar
+        let taken = |k: &usize| {
+            let far = |p: V3| world.gaps[*k].foot(0.0).dist_flat(p);
+            v.players.iter().any(|p| p.bot && p.alive && !p.zombie && p.id != me && far(p.pos) < 2.0 && (far(p.pos), p.id) < (far(ps.pos), me))
+        };
+        let hurt = |k: &usize| hurt(k) && !taken(k);
+        // Primero el suyo; luego, cualquiera que falte
+        self.nail = Some(mine).filter(hurt).or_else(|| gaps.iter().copied().filter(hurt).min_by(|&a, &b| world.gaps[a].foot(0.0).dist(ps.pos).total_cmp(&world.gaps[b].foot(0.0).dist(ps.pos))));
+        match self.nail {
+            Some(k) => world.gaps[k].foot(-0.9),
+            None => {
+                let post = world.gaps[mine].foot(-2.4) + world.gaps[mine].out.cross(V3::UP) * (rank / gaps.len()) as f32;
+                if self.target.is_none() && post.dist_flat(ps.pos) < 1.5 {
+                    self.turn_to(world.gaps[mine].out.yaw() + (self.t * 0.7).sin() * 0.5, 0.0, 3.0);
+                }
+                self.free_point(world, post, ps.pos)
             }
         }
     }
