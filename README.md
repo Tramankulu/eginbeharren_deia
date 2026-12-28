@@ -15,6 +15,22 @@ los clásicos de 2005. Aliados contra Eje en Normandía, Túnez y Stalingrado.
 **¿Quieres ayudar, o usas una IA para programar?** Empieza por [AGENTS.md](AGENTS.md) y
 [CONTRIBUTING.md](CONTRIBUTING.md); lo que falta está en [docs/pendiente.md](docs/pendiente.md).
 
+## Requisitos
+
+| | Mínimo | Recomendado |
+|---|---|---|
+| **Sistema** | Windows 10 u 11 de 64 bits, o Ubuntu 22.04 o posterior de 64 bits | Lo mismo |
+| **Procesador** | Dos núcleos, Intel o AMD | Cuatro núcleos, sobre todo para crear partidas con muchos bots |
+| **Memoria** | 4 GB | 8 GB |
+| **Gráfica** | Cualquiera con OpenGL 3.3, también la integrada en el procesador | Una dedicada, con 2 GB |
+| **Pantalla** | 1280 × 720 | 1920 × 1080 |
+| **Disco** | 200 MB, más los vídeos que se guarden | Lo mismo |
+| **Para jugar por internet** | Una conexión normal; quien crea la partida, 2 Mb/s de subida | Por cable |
+
+Teclado y ratón; el mando, el micrófono y los auriculares son opcionales. No hace falta instalar nada más.
+Son orientativos: están calculados con lo que ocupa y gasta el juego, y falta medirlos en más equipos. Si el tuyo va justo, el juego baja solo la calidad de imagen,
+y en *Ajustes › Imagen* se puede bajar a mano.
+
 ## Aspecto
 
 ![Tejados de Carentan](docs/capturas/tejados.jpg)

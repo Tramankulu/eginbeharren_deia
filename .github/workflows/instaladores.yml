@@ -103,5 +103,12 @@ jobs:
             - **Windows:** `EginbeharrarenDeia-…-Windows-Instalador.exe` (o el `.zip` portable, sin instalar)
             - **Ubuntu:** `eginbeharraren-deia_…_amd64.deb` (doble clic para instalar)
 
+            **Requisitos mínimos** (orientativos)
+            - Windows 10 u 11, o Ubuntu 22.04 o posterior, de 64 bits
+            - Procesador de dos núcleos y 4 GB de memoria (mejor cuatro núcleos y 8 GB)
+            - Gráfica con OpenGL 3.3, vale la integrada
+            - Pantalla de 1280 × 720 y 200 MB de disco
+            - Teclado y ratón; mando y micrófono, opcionales
+
             **¿Ya lo tienes instalado?** El juego avisa en el menú principal y se actualiza con el botón *Eguneratu*.
             En Ubuntu, a mano: `sudo apt install ./eginbeharraren-deia_…_amd64.deb` desde la carpeta de descargas.
