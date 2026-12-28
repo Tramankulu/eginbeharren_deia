@@ -16,7 +16,7 @@ const PIT: f32 = -0.7;
 const LINING: f32 = 0.35;
 pub const LANES: [[f32; 4]; 4] = [[0.0, 24.0, 0.0, 62.0], [-52.0, -62.0, -54.0, 62.0], [54.0, -62.0, 52.0, 62.0], [-52.0, 26.0, 52.0, 24.0]];
 
-type Rect = [f32; 4];
+pub(crate) type Rect = [f32; 4];
 
 /// Punto del borde de un rectángulo, a `inn` metros hacia dentro.
 fn rim([x0, x1, z0, z1]: Rect, side: Side, q: f32, y: f32, inn: f32) -> V3 {
@@ -36,7 +36,7 @@ impl World {
     /// Zanjas al aire, entabladas por dentro y abiertas donde se juntan dos.
     /// Cada una: planta (en metros enteros, por el suelo) y fondo. En `exits`,
     /// (zanja, lado, centro): por ahí se sale con escalones.
-    fn trenches(&mut self, cuts: &[(Rect, f32)], exits: &[(usize, Side, f32)]) {
+    pub(crate) fn trenches(&mut self, cuts: &[(Rect, f32)], exits: &[(usize, Side, f32)]) {
         for (i, &(r, y)) in cuts.iter().enumerate() {
             self.pits.push(Aabb::new(v3(r[0], y, r[2]), v3(r[1], 0.0, r[3])));
             for side in SIDES {

@@ -806,7 +806,7 @@ const ROOFS: usize = 128;
 
 /// Altura del techo más alto en cada metro cuadrado, si nieva o puede llover: debajo no cae.
 fn roofs(w: &World) -> Vec<f32> {
-    if w.map_id == deia::world::TUNIS {
+    if deia::world::arid(w.map_id) {
         return Vec::new();
     }
     let mut top = vec![0.0f32; ROOFS * ROOFS];
@@ -823,7 +823,7 @@ fn roofs(w: &World) -> Vec<f32> {
 
 /// Copos alrededor de la cámara: la misma nube se repite por todo el mapa.
 fn snowfall(g: &mut Geo, map: u32, roofs: &[f32], cam: &Cam, t: f32) {
-    if map != deia::world::STATION || roofs.is_empty() {
+    if !deia::world::snowy(map) || roofs.is_empty() {
         return;
     }
     let right = cam.fwd.cross(cam.up).norm();
@@ -1777,6 +1777,31 @@ impl App {
             let eye = v3(-3.5 + 0.8 * t.sin(), 3.0 + 0.25 * (t * 0.7).cos(), -36.0 + 1.5 * (t * 0.5).sin());
             return Cam { eye, fwd: (v3(0.5 + 1.5 * (t * 0.6).sin(), 4.6, 4.0) - eye).norm(), up: V3::UP, fov: 62.0 };
         }
+        if self.world.map_id == deia::world::ROSTOV {
+            // En el muelle, con el carguero preso en el hielo
+            let eye = v3(-27.0 + 0.6 * t.sin(), 2.2 + 0.15 * (t * 0.7).cos(), -13.2 + 0.6 * (t * 0.5).sin());
+            return Cam { eye, fwd: (v3(4.0 + 1.2 * (t * 0.6).sin(), 3.2, 2.0) - eye).norm(), up: V3::UP, fov: 66.0 };
+        }
+        if self.world.map_id == deia::world::ALAMEIN {
+            // Desde una duna, con el apeadero
+            let eye = v3(-21.0 + 0.6 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -11.0 + 0.6 * (t * 0.5).sin());
+            return Cam { eye, fwd: (v3(2.0 + 1.2 * (t * 0.6).sin(), 2.6, 7.0) - eye).norm(), up: V3::UP, fov: 64.0 };
+        }
+        if self.world.map_id == deia::world::LENINGRAD {
+            // En la avenida, entre tranvías
+            let eye = v3(-31.0 + 0.6 * t.sin(), 2.0 + 0.15 * (t * 0.7).cos(), 1.6 + 0.6 * (t * 0.5).sin());
+            return Cam { eye, fwd: (v3(8.0 + 1.2 * (t * 0.6).sin(), 4.4, -4.0) - eye).norm(), up: V3::UP, fov: 66.0 };
+        }
+        if self.world.map_id == deia::world::VILLERS {
+            // Al pie de la columna de tanques
+            let eye = v3(-4.4 + 0.6 * t.sin(), 2.0 + 0.15 * (t * 0.7).cos(), -52.0 + 0.6 * (t * 0.5).sin());
+            return Cam { eye, fwd: (v3(2.0 + 1.2 * (t * 0.6).sin(), 3.4, 0.0) - eye).norm(), up: V3::UP, fov: 62.0 };
+        }
+        if self.world.map_id == deia::world::RHINE {
+            // En la plaza del mercado
+            let eye = v3(8.5 + 0.6 * t.sin(), 2.0 + 0.15 * (t * 0.7).cos(), -11.4 + 0.6 * (t * 0.5).sin());
+            return Cam { eye, fwd: (v3(-16.0 + 1.2 * (t * 0.6).sin(), 4.8, 9.0) - eye).norm(), up: V3::UP, fov: 66.0 };
+        }
         if self.world.map_id == deia::world::PAMPLONA {
             // En la plaza Consistorial, delante del Ayuntamiento
             let eye = v3(-3.2 + 0.6 * t.sin(), 1.9 + 0.15 * (t * 0.7).cos(), 15.2 + 0.4 * (t * 0.5).sin());
@@ -2207,7 +2232,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
     /// Foto del mapa `k` (el siguiente al último, todos), recortada a `r`.
     fn map_photo(&self, r: Rect, k: usize) {
         let (tw, th) = (self.map_photos.width(), self.map_photos.height());
-        let cell = if k < deia::world::MAPS.len() { Rect::new((k % 3) as f32 * tw / 3.0, (k / 3) as f32 * th / 3.0, tw / 3.0, th / 3.0) } else { Rect::new(0.0, 0.0, tw, th) };
+        let cell = if k < deia::world::MAPS.len() { Rect::new((k % 3) as f32 * 480.0, (k / 3) as f32 * 270.0, 480.0, 270.0) } else { Rect::new(0.0, 0.0, tw, th) };
         let h = (cell.w * r.h / r.w).min(cell.h);
         let source = Some(Rect::new(cell.x, cell.y + (cell.h - h) / 2.0, cell.w, h));
         draw_texture_ex(&self.map_photos, r.x, r.y, WHITE, DrawTextureParams { dest_size: Some(vec2(r.w, r.h)), source, ..Default::default() });
@@ -2729,7 +2754,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
             let sound = if crash { &self.sounds.explosion } else { &self.sounds.dive };
             self.sounds.play_at(sound, if crash { 0.5 } else { 0.3 }, at, self.ear, c.view_yaw);
         }
-        if self.world.map_id == deia::world::STATION {
+        if deia::world::snowy(self.world.map_id) {
             // Cada cual respira a su compás, y más deprisa si corre
             let puff = |id: u8, every: f32| ((self.clock + id as f32 * 0.73) / every).floor() != ((self.clock - dt + id as f32 * 0.73) / every).floor();
             let mut mouths: Vec<(V3, V3)> = c.remotes().iter().filter(|p| p.alive && p.nation != nation::ZOMBIE && p.pos.dist(self.ear) < 25.0 && puff(p.id, if p.sprint { 1.1 } else { 2.6 })).map(|p| {
@@ -4545,7 +4570,7 @@ let eye = v3(38.0 + 0.8 * t.sin(), 2.1 + 0.15 * (t * 0.7).cos(), -23.0 + 0.6 * (
 
     /// Ejércitos entre los que se puede elegir en esta partida.
     fn armies(&self) -> Vec<u8> {
-        if self.world.map_id == deia::world::STATION { vec![nation::RU, nation::DE] } else { vec![nation::US, nation::UK, nation::RU, nation::DE] }
+        if deia::world::soviet(self.world.map_id) { vec![nation::RU, nation::DE] } else { vec![nation::US, nation::UK, nation::RU, nation::DE] }
     }
 
     /// Armas (corta y larga) que se llevarán con el ejército a la vista.
@@ -5546,6 +5571,61 @@ impl App {
                     ([3.6, 2.65, -2.2], [-6.0, 2.2, -2.0], 80.0),
                     ([-20.5, 2.6, -6.2], [2.0, 2.6, -1.0], 72.0),
                 ]
+            } else if self.world.map_id == deia::world::ROSTOV {
+                [
+                    ([-29.0, 2.0, -13.0], [2.0, 3.0, 2.0], 74.0),
+                    ([-10.0, 3.0, -3.0], [12.0, 2.6, 1.0], 76.0),
+                    ([-46.0, 24.0, -46.0], [6.0, 0.0, 4.0], 74.0),
+                    ([-40.2, 1.75, -34.0], [-36.0, 2.4, -20.0], 78.0),
+                    ([-26.0, 0.35, -9.0], [6.0, 0.6, 1.0], 74.0),
+                    ([24.0, 1.75, -19.6], [-14.0, 5.0, -14.0], 74.0),
+                    ([-12.4, 5.9, 1.0], [20.0, 0.0, 16.0], 78.0),
+                    ([-29.0, 2.0, -13.0], [2.0, 3.0, 2.0], 74.0),
+                ]
+            } else if self.world.map_id == deia::world::ALAMEIN {
+                [
+                    ([-20.0, 1.75, -10.5], [0.0, 2.4, 7.0], 72.0),
+                    ([-26.5, 0.25, -16.5], [-6.0, -0.2, -16.5], 76.0),
+                    ([-44.0, 22.0, -46.0], [4.0, 0.0, 4.0], 74.0),
+                    ([-46.0, 1.75, -53.0], [-36.0, 1.4, -42.0], 74.0),
+                    ([-39.0, 1.7, -28.8], [-34.0, 1.3, 0.0], 74.0),
+                    ([3.0, 4.0, -31.0], [-4.0, 1.0, 6.0], 70.0),
+                    ([22.0, 1.75, 3.2], [0.0, 2.4, 3.0], 72.0),
+                    ([-20.0, 1.75, -10.5], [0.0, 2.4, 7.0], 72.0),
+                ]
+            } else if self.world.map_id == deia::world::LENINGRAD {
+                [
+                    ([-31.0, 1.9, 1.4], [6.0, 3.6, -4.0], 74.0),
+                    ([-18.0, 1.75, -33.0], [-36.0, 3.0, -20.0], 76.0),
+                    ([-46.0, 30.0, -54.0], [4.0, 0.0, 2.0], 74.0),
+                    ([0.0, 1.75, -50.0], [0.0, 3.6, 0.0], 74.0),
+                    ([-23.0, -1.35, -30.0], [-42.0, -1.7, -30.0], 78.0),
+                    ([44.0, 1.75, -33.0], [22.0, 3.4, -16.0], 76.0),
+                    ([-18.6, 2.3, -3.3], [-13.0, 2.1, -2.6], 80.0),
+                    ([-31.0, 1.9, 1.4], [6.0, 3.6, -4.0], 74.0),
+                ]
+            } else if self.world.map_id == deia::world::VILLERS {
+                [
+                    ([-4.6, 1.75, -52.0], [2.0, 2.8, 0.0], 70.0),
+                    ([-3.0, 1.75, -13.0], [-24.0, 4.0, 3.0], 74.0),
+                    ([-46.0, 25.0, -52.0], [4.0, 0.0, 2.0], 74.0),
+                    ([-57.0, 1.75, -56.0], [-40.0, 1.8, -36.0], 74.0),
+                    ([21.0, 1.75, -8.0], [44.0, 1.8, -20.0], 74.0),
+                    ([-12.5, 4.95, -34.0], [2.0, 1.0, -18.0], 74.0),
+                    ([12.0, 1.75, 12.0], [-8.0, 2.6, -12.0], 74.0),
+                    ([-4.6, 1.75, -52.0], [2.0, 2.8, 0.0], 70.0),
+                ]
+            } else if self.world.map_id == deia::world::RHINE {
+                [
+                    ([8.0, 1.75, -11.0], [-16.0, 4.2, 10.0], 74.0),
+                    ([43.4, 1.75, -26.0], [52.0, 0.4, 2.0], 72.0),
+                    ([-52.0, 24.0, -46.0], [18.0, 0.0, 4.0], 74.0),
+                    ([27.7, 1.75, -50.0], [28.0, 4.2, -6.0], 74.0),
+                    ([-52.0, 1.75, -12.6], [-40.0, 5.0, 1.0], 74.0),
+                    ([57.0, 0.3, -30.0], [34.0, 3.6, -4.0], 74.0),
+                    ([-22.0, 1.75, 30.0], [-10.0, 4.4, 8.0], 74.0),
+                    ([8.0, 1.75, -11.0], [-16.0, 4.2, 10.0], 74.0),
+                ]
             } else if self.world.map_id == deia::world::MERE {
                 [
                     ([-4.6, 1.75, -28.0], [-0.6, 9.6, -5.0], 72.0),
@@ -5746,7 +5826,7 @@ async fn main() {
         let _ = std::fs::create_dir_all(&dir);
         Demo { dir, step: 0, t: 0.0, stop: Arc::new(AtomicBool::new(false)) }
     });
-    let mut settings = if demo.is_some() { Settings { host_map: demo_map() as u8, host_maps: vec![demo_map() as u8], ..Default::default() } } else { Settings::load() };
+    let mut settings = if demo.is_some() { Settings { host_map: demo_map() as u8, host_maps: vec![demo_map() as u8], host_weather: false, ..Default::default() } } else { Settings::load() };
     if std::env::var("DEIA_PINTURA").map(|v| v == "no").unwrap_or(false) {
         settings.paint = false;
     }

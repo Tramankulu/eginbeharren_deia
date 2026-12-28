@@ -1,6 +1,7 @@
 //! Los mapas (Carentan, aquí; la granja, en `granja.rs`; Túnez, en `tunez.rs`;
 //! Sainte-Mère-Église, en `sainte_mere.rs`; Stalingrado, en `estacion.rs`;
-//! Brécourt, en `brecourt.rs`; Borgoña, en `borgona.rs`; Barañáin, en `lago.rs`; Pamplona, en `pamplona.rs`), hechos de cajas alineadas a los ejes,
+//! Brécourt, en `brecourt.rs`; Borgoña, en `borgona.rs`; Barañáin, en `lago.rs`; Pamplona, en `pamplona.rs`; Rostov, El Alamein, Leningrado,
+//! Villers-Bocage y el Rin, en `rostov.rs`, `alamein.rs`, `leningrado.rs`, `villers.rs` y `rin.rs`), hechos de cajas alineadas a los ejes,
 //! con colisiones, trazado de rayos y línea de visión.
 
 use crate::math::*;
@@ -217,6 +218,14 @@ pub enum Prop {
     Mound { c: V3, r: f32, h: f32 },
     /// Bomba de agua de hierro
     Pump(V3),
+    /// Casco de barco a lo largo de X, con la proa hacia +X: medio largo, medio ancho y alto
+    Hull { c: V3, l: f32, b: f32, h: f32, col: [f32; 3] },
+    /// Tienda de campaña a lo largo de Z: medio ancho, alto y medio largo
+    Tent { c: V3, hw: f32, h: f32, l: f32, col: [f32; 3] },
+    /// Torre redonda: radio, alto del muro y del capirote
+    Spire { c: V3, r: f32, h: f32, top: f32 },
+    /// Pila suelta de un puente volado
+    Pier(Aabb),
     /// Vidriera: rectángulo de `a` a `b` en el plano del muro, mirando a `n`.
     Glass { a: V3, b: V3, n: V3 },
 }
@@ -309,7 +318,7 @@ pub struct House {
     pub kind: Kind,
     pub doors: Vec<Side>,
     pub mat: Mat,
-    /// Los 32 bits altos son el estilo: 1, casa de Pamplona; 2, con el caballete en X; 4, adosado (5, con el caballete en X)
+    /// Los 32 bits altos son el estilo: 1, casa de Pamplona; 2, con el caballete en X; 4, adosado (5, con el caballete en X); 8, entramado de madera; 16, fachada de Leningrado
     pub seed: u64,
     /// Altura de los muros cuando no tiene pisos (iglesia, granero)
     pub tall: f32,
@@ -326,11 +335,19 @@ impl House {
     }
     /// Adosado de Barañáin: tejado de teja a dos aguas y hastial a la calle.
     pub fn terraced(&self) -> bool {
-        self.seed >> 34 != 0
+        self.seed >> 34 & 1 != 0
     }
     /// Casa de Pamplona: revoco de color y tejado tendido, con el alero a la calle.
     pub fn basque(&self) -> bool {
         matches!(self.seed >> 32, 1..=3)
+    }
+    /// Casa alemana de entramado: vigas a la vista y tejado empinado.
+    pub fn timbered(&self) -> bool {
+        self.seed >> 35 & 1 != 0
+    }
+    /// Fachada pastel con molduras blancas.
+    pub fn neva(&self) -> bool {
+        self.seed >> 36 & 1 != 0
     }
     pub fn ridge_x(&self) -> bool {
         if self.basque() {
@@ -343,7 +360,7 @@ impl House {
     }
     pub fn rise(&self) -> f32 {
         let span = if self.ridge_x() { self.z1 - self.z0 } else { self.x1 - self.x0 };
-        if self.basque() { span * 0.17 } else { (span * 0.42).min(4.6) }
+        if self.timbered() { (span * 0.62).min(6.6) } else if self.neva() { span * 0.2 } else if self.basque() { span * 0.17 } else { (span * 0.42).min(4.6) }
     }
     /// Inicio y fin del muro a lo largo de la fachada y su eje.
     pub fn wall_line(&self, side: Side) -> (f32, f32, f32) {
@@ -707,7 +724,7 @@ impl World {
         let [x0, x1, z0, z1] = r;
         let hv = hash3(v3(x0, floors as f32, z0));
         // En Barañáin los bloques son de ladrillo
-        let mat = if kind == Kind::Ruin || hv < 0.3 && (self.map_id != LAKE || style == 0) { Mat::Ashlar } else { Mat::Plaster };
+        let mat = if kind == Kind::Ruin || hv < 0.3 && style & 24 == 0 && (self.map_id != LAKE || style == 0) { Mat::Ashlar } else { Mat::Plaster };
         let house = House { x0, x1, z0, z1, floors, kind, doors: doors.to_vec(), mat, seed: (hv * 1e6) as u64 | style << 32, tall: 0.0 };
         let (h, t) = (house.eaves(), WALL_T);
         match kind {
@@ -842,7 +859,7 @@ impl World {
         let n = (h / 0.3).ceil() as i32;
         for k in 0..n {
             let q = r * (1.0 - 0.8 * k as f32 / n as f32) * 0.8;
-            self.add_hidden(v3(c.x - q, h * k as f32 / n as f32, c.z - q), v3(c.x + q, h * (k + 1) as f32 / n as f32, c.z + q), Mat::Stone);
+            self.add_hidden(v3(c.x - q, c.y + h * k as f32 / n as f32, c.z - q), v3(c.x + q, c.y + h * (k + 1) as f32 / n as f32, c.z + q), Mat::Stone);
         }
         self.props.push(Prop::Rubble { c, r, h });
     }
@@ -1308,7 +1325,7 @@ impl World {
     /// Copas de los árboles (como en el dibujo: una nube de hojas a media altura).
     fn compute_foliage(&mut self) {
         // En invierno no hay hojas que tapen
-        if self.map_id == STATION {
+        if snowy(self.map_id) {
             return;
         }
         self.foliage = self
@@ -1451,7 +1468,7 @@ impl World {
 
 /// Mapas del juego; su número es el `map_id`. Los escenarios de Blender llevan
 /// como número la huella del archivo.
-pub const MAPS: [&str; 9] = ["Carentan", "La granja", "Túnez", "Sainte-Mère-Église", "Estación de Stalingrado", "Batería de Brécourt", "Borgoña", "Lago de Barañáin", "Pamplona"];
+pub const MAPS: [&str; 14] = ["Carentan", "La granja", "Túnez", "Sainte-Mère-Église", "Estación de Stalingrado", "Batería de Brécourt", "Borgoña", "Lago de Barañáin", "Pamplona", "Puerto de Rostov", "El Alamein", "Leningrado", "Villers-Bocage", "Pueblo del Rin"];
 pub const FARM: u32 = 1;
 pub const TUNIS: u32 = 2;
 pub const MERE: u32 = 3;
@@ -1460,6 +1477,26 @@ pub const BRECOURT: u32 = 5;
 pub const BURGUNDY: u32 = 6;
 pub const LAKE: u32 = 7;
 pub const PAMPLONA: u32 = 8;
+pub const ROSTOV: u32 = 9;
+pub const ALAMEIN: u32 = 10;
+pub const LENINGRAD: u32 = 11;
+pub const VILLERS: u32 = 12;
+pub const RHINE: u32 = 13;
+
+/// Mapas nevados: cae nieve, no hay hojas y se ve el aliento.
+pub fn snowy(map: u32) -> bool {
+    matches!(map, STATION | ROSTOV)
+}
+
+/// Mapas de desierto: ni lluvia ni hierba.
+pub fn arid(map: u32) -> bool {
+    matches!(map, TUNIS | ALAMEIN)
+}
+
+/// Donde los Aliados son siempre soviéticos, elija lo que elija el anfitrión.
+pub fn soviet(map: u32) -> bool {
+    matches!(map, STATION | ROSTOV | LENINGRAD)
+}
 
 pub fn builtin(map_id: u32) -> bool {
     (map_id as usize) < MAPS.len()
@@ -1477,6 +1514,11 @@ impl World {
             BURGUNDY => World::burgundy(),
             LAKE => World::lake(),
             PAMPLONA => World::pamplona(),
+            ROSTOV => World::rostov(),
+            ALAMEIN => World::alamein(),
+            LENINGRAD => World::leningrad(),
+            VILLERS => World::villers(),
+            RHINE => World::rhine(),
             _ => World::village(),
         }
     }

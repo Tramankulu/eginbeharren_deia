@@ -4,7 +4,7 @@
 use deia::geo::{m, sun_dir, Geo};
 use deia::math::*;
 use deia::shader;
-use deia::world::{Aabb, BRECOURT, BURGUNDY, LAKE, MERE, PAMPLONA, STATION, TUNIS};
+use deia::world::{arid, snowy, Aabb, ALAMEIN, BRECOURT, BURGUNDY, LAKE, LENINGRAD, MERE, PAMPLONA, RHINE, ROSTOV, STATION};
 use macroquad::miniquad::*;
 use macroquad::prelude::{get_internal_gl, Mat4, Texture2D, Vec3};
 
@@ -227,7 +227,8 @@ impl Town {
         let ctx = gl.quad_context;
         let on = |m: u32| (map_id == m) as u8 as f32;
         // En Brécourt, mañana cubierta: medio invierno sin nieve
-        self.mood = Vec3::new(on(MERE), on(STATION) + 0.72 * on(BRECOURT), on(STATION));
+        // En Rostov, amanecer helado; en Leningrado, cielo de plomo; en El Alamein, sol bajo
+        self.mood = Vec3::new(on(MERE) + 0.6 * on(ROSTOV) + 0.25 * on(ALAMEIN), on(STATION) + 0.72 * on(BRECOURT) + 0.55 * on(ROSTOV) + 0.62 * on(LENINGRAD) + 0.22 * on(RHINE), on(STATION) + on(ROSTOV));
         self.overcast = self.mood.y;
         for t in self.tiles.drain(..) {
             ctx.delete_buffer(t.bind.vertex_buffers[0]);
@@ -271,7 +272,7 @@ impl Town {
         }
         ctx.end_render_pass();
         let mut images: Vec<TextureId> = self.textures.iter().map(|t| t.raw_miniquad_id()).collect();
-        if map_id == TUNIS {
+        if arid(map_id) {
             let [lime, sand] = &self.desert;
             for (k, t) in [(1, lime), (4, sand), (5, sand)] {
                 images[k] = t.raw_miniquad_id();
@@ -292,7 +293,14 @@ impl Town {
             images[3] = self.park[0].raw_miniquad_id();
             images[8] = self.park[1].raw_miniquad_id();
         }
-        if map_id == STATION {
+        if map_id == RHINE {
+            images[6] = self.clay.raw_miniquad_id();
+        }
+        if map_id == LENINGRAD {
+            images[8] = self.autumn.raw_miniquad_id();
+            images[2] = self.brick.raw_miniquad_id();
+        }
+        if snowy(map_id) {
             images[2] = self.brick.raw_miniquad_id();
             images[5] = self.snow.raw_miniquad_id();
         }

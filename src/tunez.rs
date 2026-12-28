@@ -46,19 +46,19 @@ fn ends([x0, x1, z0, z1]: [f32; 4], side: Side) -> (f32, f32) {
     if side.along_x() { (x0, x1) } else { (z0, z1) }
 }
 
-struct Dar<'a> {
-    r: [f32; 4],
-    floors: u8,
+pub(crate) struct Dar<'a> {
+    pub(crate) r: [f32; 4],
+    pub(crate) floors: u8,
     /// Fachadas con puerta; sin ninguna, la casa es maciza
-    doors: &'a [Side],
+    pub(crate) doors: &'a [Side],
     /// Escalera de obra por fuera hasta la azotea
-    stair: Option<Side>,
+    pub(crate) stair: Option<Side>,
     /// Pasos en el pretil para las pasarelas
-    gaps: &'a [(Side, f32)],
+    pub(crate) gaps: &'a [(Side, f32)],
 }
 
 impl World {
-    fn cloth(&mut self, a: V3, b: V3, col: [f32; 3]) {
+    pub(crate) fn cloth(&mut self, a: V3, b: V3, col: [f32; 3]) {
         self.props.push(Prop::Cloth { b: Aabb::new(a, b), col });
     }
 
@@ -67,7 +67,7 @@ impl World {
         self.cloth(at(r, side, q0, y0, -0.02), at(r, side, q1, y1, out), col);
     }
 
-    fn dar(&mut self, d: Dar) {
+    pub(crate) fn dar(&mut self, d: Dar) {
         let [x0, x1, z0, z1] = d.r;
         let h = d.floors as f32 * H;
         let t = 0.45;
@@ -163,12 +163,12 @@ impl World {
         self.waypoints.push((a + b) * 0.5);
     }
 
-    fn jar(&mut self, x: f32, z: f32, y: f32) {
+    pub(crate) fn jar(&mut self, x: f32, z: f32, y: f32) {
         self.add_hidden(v3(x - 0.27, y, z - 0.27), v3(x + 0.27, y + 0.85, z + 0.27), Mat::Stone);
         self.props.push(Prop::Jar(v3(x, y, z)));
     }
 
-    fn palm(&mut self, x: f32, z: f32) {
+    pub(crate) fn palm(&mut self, x: f32, z: f32) {
         self.add_hidden(v3(x - 0.2, 0.0, z - 0.2), v3(x + 0.2, 5.0, z + 0.2), Mat::Bark);
         self.props.push(Prop::Palm { pos: v3(x, 0.0, z), h: 5.6 + 2.2 * hash3(v3(x, 1.0, z)) });
     }

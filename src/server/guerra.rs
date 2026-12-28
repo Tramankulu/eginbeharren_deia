@@ -61,9 +61,9 @@ impl War {
     }
 }
 
-/// En Túnez no llueve y en Stalingrado ya nieva.
+/// En el desierto no llueve y donde nieva, tampoco.
 pub fn can_rain(map: u32) -> bool {
-    !matches!(map, crate::world::TUNIS | crate::world::STATION)
+    !crate::world::arid(map) && !crate::world::snowy(map)
 }
 
 /// Dónde caería la artillería pedida así: ni a los pies ni fuera del mapa.

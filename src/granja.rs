@@ -42,7 +42,7 @@ impl World {
     }
 
     /// Valla de madera: dos largueros y un poste cada dos metros.
-    fn fence(&mut self, along_x: bool, a0: f32, a1: f32, c: f32) {
+    pub(crate) fn fence(&mut self, along_x: bool, a0: f32, a1: f32, c: f32) {
         let mut put = |p0: f32, p1: f32, y0: f32, y1: f32, t: f32| {
             if along_x {
                 self.add(v3(p0, y0, c - t), v3(p1, y1, c + t), Mat::Wood);
@@ -68,7 +68,7 @@ impl World {
         self.props.push(Prop::Stack { c: v3(x, 0.0, z), r, h });
     }
 
-    fn nest(&mut self, x: f32, z: f32, side: u8) {
+    pub(crate) fn nest(&mut self, x: f32, z: f32, side: u8) {
         let s = if side == 0 { 1.0 } else { -1.0 };
         let sb = 1.05;
         self.sandbags(v3(x - 1.5, 0.0, z - 0.4), v3(x + 1.5, sb, z + 0.4));

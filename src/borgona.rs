@@ -14,7 +14,7 @@ const VINE_H: f32 = 1.4;
 pub const SQUARE: [f32; 4] = [-31.0, 31.0, -33.0, 33.0];
 
 impl World {
-    fn cask(&mut self, c: V3, r: f32, along_x: bool) {
+    pub(crate) fn cask(&mut self, c: V3, r: f32, along_x: bool) {
         let l = r * 1.15;
         let e = if along_x { v3(l, 0.0, r * 0.85) } else { v3(r * 0.85, 0.0, l) };
         self.add_hidden(c - e, c + e + V3::UP * (r * 1.9), Mat::Wood);
@@ -22,7 +22,7 @@ impl World {
     }
 
     /// Hileras de cepas; se saltan las que pisan una zona de `clear` (centro, radio).
-    fn vines(&mut self, along_x: bool, lines: impl Iterator<Item = f32>, spans: &[(f32, f32)], clear: &[(f32, f32, f32)]) {
+    pub(crate) fn vines(&mut self, along_x: bool, lines: impl Iterator<Item = f32>, spans: &[(f32, f32)], clear: &[(f32, f32, f32)]) {
         for c in lines {
             for &(a, b) in spans {
                 let (lo, hi) = if along_x { (v3(a, 0.0, c - 0.3), v3(b, VINE_H, c + 0.3)) } else { (v3(c - 0.3, 0.0, a), v3(c + 0.3, VINE_H, b)) };

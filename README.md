@@ -4,10 +4,11 @@ Shooter **multijugador en línea** de la Segunda Guerra Mundial, escrito en Rust
 los clásicos de 2005. Aliados contra Eje en Normandía, Túnez y Stalingrado.
 
 - **Windows y Ubuntu**, con instaladores de doble clic.
-- **Nueve mapas**: Carentan, de calles y casas; la granja, de campos abiertos entre setos; Túnez, de
+- **Catorce mapas**: Carentan, de calles y casas; la granja, de campos abiertos entre setos; Túnez, de
   callejones y azoteas; Sainte-Mère-Église, con la plaza y su iglesia al amanecer; la estación de
   Stalingrado, nevada y llena de vagones; la batería de Brécourt, de trincheras y cañones; un
-  pueblo de Borgoña, con viñas y bodega; el lago de Barañáin y el casco viejo de Pamplona. Quien aloja puede jugar en uno suyo hecho en Blender: el juego se lo manda a los demás.
+  pueblo de Borgoña, con viñas y bodega; el lago de Barañáin; el casco viejo de Pamplona; el puerto helado de Rostov; el desierto de
+  El Alamein; los patios de Leningrado; la calle mayor de Villers-Bocage y un pueblo a orillas del Rin. Quien aloja puede jugar en uno suyo hecho en Blender: el juego se lo manda a los demás.
 - **Seis modos**: Todos contra todos, Por equipos, Buscar y destruir, Captura la bandera, Cuartel General y Zombis.
 - **Como en los viejos tiempos**: cualquiera crea partida desde el menú o lanza un servidor
   dedicado; los demás entran con un código o la ven aparecer sola en la red local.
@@ -91,12 +92,40 @@ Consistorial, Mercaderes, la curva y la Estafeta, larga y estrecha, hasta la pla
 frente están el zaguán del Ayuntamiento, la nave de San Cernin y los porches de la plaza del Castillo, con su
 quiosco. Las calles se cruzan como en la ciudad, con el norte en su sitio; las medidas están encogidas.
 
+![Puerto de Rostov](docs/capturas/rostov.jpg)
+
+En el **puerto de Rostov** la dársena está helada y tiene un carguero atrapado en medio. Se cruza por los dos
+puentes, por las pasarelas y la cubierta del barco o andando por el hielo, entre barcas presas. En los muelles hay
+grúas, vagones y naves de ladrillo; desde la azotea del puente de mando se domina todo. Los Aliados son soviéticos.
+
+![El Alamein](docs/capturas/alamein.jpg)
+
+**El Alamein** es el más abierto: un apeadero blanco con su vía, dos líneas de trincheras con ramales y salidas,
+fortines, campamentos y dunas a las que se sube. Para fusiles y miras. En Zombis no hay casas: solo se busca munición.
+
+![Leningrado](docs/capturas/leningrado.jpg)
+
+En **Leningrado** es otoño: una avenida con tranvías parados, por dentro de los que se pasa, y a los lados manzanas de
+fachadas de color con patios que se comunican por las casas, los callejones y dos refugios bajo tierra. El más cerrado.
+
+![Villers-Bocage](docs/capturas/villers.jpg)
+
+En **Villers-Bocage** una columna de tanques quemados corta la calle mayor, de punta a punta del mapa. Por ella se
+tira de lejos; por detrás se rodea, entre manzanos y setos a un lado y corrales con tapias al otro.
+
+![Pueblo del Rin](docs/capturas/rin.jpg)
+
+El **pueblo del Rin** tiene casas de entramado de madera, plaza con fuente y muralla con torres, y viñas al otro lado de
+la puerta. Por el río se vadea junto a la orilla, entre barcazas y al pie de un puente volado. El pueblo es inventado.
+
+Los planos de los cinco son nuestros: no siguen los de ningún otro juego.
+
 Los soldados salen de las láminas dibujadas de `tools/laminas/`: `tools/laminas.py` mide en ellas la
 silueta (de frente, de perfil y de espaldas), le da volumen y la viste con el propio dibujo, y
 `tools/figuras.py` añade cabeza, casco y manos y lo junta todo. Las armas y las manos en primera persona
 son volúmenes hechos con código (`tools/arsenal.py`, `tools/manos.py`; se exportan con `tools/exporta.py`). No hay modelos de terceros:
 `tools/texturas.py` pinta las texturas y el cielo
-y `src/pueblo.rs` levanta el mapa (`src/world.rs`, `src/granja.rs`, `src/tunez.rs`, `src/sainte_mere.rs`, `src/estacion.rs`, `src/brecourt.rs`, `src/borgona.rs`, `src/lago.rs`, `src/pamplona.rs`). La tinta se puede quitar en
+y `src/pueblo.rs` levanta el mapa (`src/world.rs`, `src/granja.rs`, `src/tunez.rs`, `src/sainte_mere.rs`, `src/estacion.rs`, `src/brecourt.rs`, `src/borgona.rs`, `src/lago.rs`, `src/pamplona.rs`, `src/rostov.rs`, `src/alamein.rs`, `src/leningrado.rs`, `src/villers.rs`, `src/rin.rs`, con piezas comunes en `src/piezas.rs` y su dibujo en `src/pueblo/atrezo.rs`). La tinta se puede quitar en
 *Ajustes › Imagen › Contorno de tinta*. Si el equipo va por debajo de 40 imágenes por segundo, el
 juego baja solo la calidad de la imagen.
 
@@ -172,7 +201,7 @@ eginbeharraren-deia-server --nombre "Mi servidor" --max 20 --modos tdm,hq,sd,ctf
 | `--nombre` | Nombre que ven los jugadores |
 | `--puerto` | Puerto UDP (por defecto 28960) |
 | `--max` | Jugadores máximos (2–20) |
-| `--mapas` | Rotación: `carentan`, `granja`, `tunez`, `sainte-mere`, `stalingrado`, `brecourt`, `borgona`, `baranain`, `pamplona` |
+| `--mapas` | Rotación: `carentan`, `granja`, `tunez`, `sainte-mere`, `stalingrado`, `brecourt`, `borgona`, `baranain`, `pamplona`, `rostov`, `alamein`, `leningrado`, `villers`, `rin` |
 | `--modos` | Rotación: `dm`, `tdm`, `sd`, `ctf`, `hq`, `zombis` |
 | `--limite` | Límite de puntuación (sustituye al del modo) |
 | `--tiempo` | Límite de tiempo en minutos |
@@ -256,7 +285,7 @@ cumplen también los bots y lo que se coge del suelo.
 clavar tablones (cuatro por hueco). Cortan el paso, pero entre ellos se ve y se dispara. Los zombis los arrancan de uno en
 uno, y por las ventanas abiertas saltan. Cada casa tiene hasta cuatro entradas; las demás ventanas están condenadas. Para salir de donde
 te has encerrado, a culatazos. La **munición está escondida**, sobre todo dentro de las casas: arriba pone cuántas
-cajas quedan por encontrar, y cada una da dos cargadores por arma y una granada. En Túnez, que no tiene casas así, solo se busca.
+cajas quedan por encontrar, y cada una da dos cargadores por arma y una granada. En Túnez y en El Alamein, que no tienen casas así, solo se busca.
 
 **Granadas:** cada nación tiene la suya (Mk 2, Mills, RG-42 y la de mango alemana), y todos llevan
 además una **granada de humo** (tecla **H**) que tapa la vista durante 24 s, también a los bots.
@@ -269,7 +298,7 @@ Quien crea la partida elige que hagan daño, que solo se vean o que no haya. En 
 artillería**: quien la coge mira con los **prismáticos** (tecla **5**, valen siempre), dispara y ahí caen los proyectiles.
 
 **Tiempo:** puede empezar a llover y escampar, con niebla, relámpagos y truenos. Con lluvia se ve menos, y los bots
-también. En Túnez no llueve y en Stalingrado nieva. Se puede apagar al crear la partida.
+también. En el desierto no llueve; en Stalingrado y en Rostov nieva. Se puede apagar al crear la partida.
 
 **Aviones:** pasan en formación cada poco y la antiaérea les tira. A veces derriba a uno, que cae ardiendo y se estrella
 fuera del mapa; la columna de humo se queda un rato. Es solo decorado: no hiere a nadie.

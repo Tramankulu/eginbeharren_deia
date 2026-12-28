@@ -13,6 +13,8 @@ use crate::math::*;
 use crate::world::*;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
+mod atrezo;
+
 const WHITE: Col = [1.0, 1.0, 1.0, 1.0];
 /// Piedra clara de los marcos y las esquinas
 const TRIM: Col = [1.0, 0.98, 0.95, 1.0];
@@ -79,7 +81,7 @@ pub fn build(w: &World, skip: &[&str]) -> Vec<(Aabb, Geo)> {
         .blocks
         .iter()
         // El techo de los vagones también: dentro no se posa la nieve
-        .filter(|b| !b.hidden || matches!(b.mat, Mat::Roof) || w.map_id == STATION && b.mat == Mat::Wood && b.b.min.y > 3.0)
+        .filter(|b| !b.hidden || matches!(b.mat, Mat::Roof) || snowy(w.map_id) && b.mat == Mat::Wood && b.b.min.y > 3.0)
         .map(|b| b.b)
         .chain(w.props.iter().filter_map(|p| match p {
             Prop::House(h) if h.kind == Kind::Backdrop => Some(Aabb::new(v3(h.x0, 0.0, h.z0), v3(h.x1, h.eaves(), h.z1))),
@@ -119,7 +121,7 @@ pub fn build(w: &World, skip: &[&str]) -> Vec<(Aabb, Geo)> {
             Prop::Lamp(p) => lamp(&mut g, *p),
             Prop::Tree { pos, size } => {
                 let tint = if w.map_id == LAKE { [0.48, 0.64, 0.22] } else { [1.0; 3] };
-                tree(&mut g, *pos, *size, w.map_id == STATION, tint, BARK, &mut rng)
+                tree(&mut g, *pos, *size, snowy(w.map_id), tint, BARK, &mut rng)
             },
             Prop::Leafy { pos, size, tone } => {
                 // Color de la hoja (las del atlas del lago son grises) y de la corteza
@@ -236,7 +238,7 @@ pub fn build(w: &World, skip: &[&str]) -> Vec<(Aabb, Geo)> {
             }
             Prop::Howitzer(c) => howitzer(&mut g, *c),
             Prop::Cask { c, r, along_x } => cask(&mut g, *c, *r, *along_x),
-            Prop::Vines(b) => vines(&mut g, b, w.map_id == LAKE, &mut rng),
+            Prop::Vines(b) => vines(&mut g, b, matches!(w.map_id, LAKE | RHINE), &mut rng),
             Prop::Hut(c) => {
                 g.set(m::STONE).cylinder(*c, *c + V3::UP * 3.2, 2.25, 2.1, 20, WHITE, false);
                 // Cubierta de lajas, en anillos
@@ -273,6 +275,10 @@ pub fn build(w: &World, skip: &[&str]) -> Vec<(Aabb, Geo)> {
             Prop::Vault { a, b, r } => {
                 g.set(m::PLASTER).cylinder(*a, *b, *r, *r, 20, WHITE, true);
             }
+            Prop::Hull { c, l, b, h, col } => atrezo::hull(&mut g, *c, *l, *b, *h, *col),
+            Prop::Tent { c, hw, h, l, col } => atrezo::tent(&mut g, *c, *hw, *h, *l, *col),
+            Prop::Spire { c, r, h, top } => atrezo::spire(&mut g, *c, *r, *h, *top),
+            Prop::Pier(b) => atrezo::pier(&mut g, b),
             Prop::Tank(c) => tank(&mut g, *c),
             Prop::Glass { a, b, n } => glass(&mut g, *a, *b, *n),
             Prop::Cart(c) => cart(&mut g, *c),
@@ -317,6 +323,9 @@ fn side_of(n: V3) -> V3 {
 fn ground_mix(w: &World, x: f32, z: f32) -> (f32, f32) {
     if w.map_id == FARM {
         return farm_mix(w, x, z);
+    }
+    if let Some(m) = atrezo::mix(w, x, z) {
+        return m;
     }
     if w.map_id == PAMPLONA {
         // Adoquín, gastado a trechos
@@ -510,7 +519,7 @@ fn ground(g: &mut Geo, w: &World) {
     g.set(m::GROUND);
     let id = 0.42;
     let half = 76i32;
-    if matches!(w.map_id, TUNIS | STATION | BRECOURT | BURGUNDY | LAKE) {
+    if matches!(w.map_id, TUNIS | STATION | BRECOURT | BURGUNDY | LAKE | ROSTOV | ALAMEIN | LENINGRAD | RHINE) {
         dug_ground(g, w, half);
         return;
     }
@@ -571,6 +580,7 @@ fn dug_ground(g: &mut Geo, w: &World, half: i32) {
     for p in &w.pits {
         sheet(p.min.x as i32, p.max.x as i32, p.min.z as i32, p.max.z as i32, p.min.y);
     }
+    atrezo::wet(g, w);
 }
 
 /// Agua, orillas, mirador, estanque y losas del parque.
@@ -1203,6 +1213,15 @@ fn house_tint(h: &House) -> Col {
         let t = [[1.0, 0.82, 0.50], [1.0, 0.72, 0.58], [1.04, 1.0, 0.90], [0.76, 0.88, 0.70], [0.88, 0.54, 0.42], [0.76, 0.86, 0.96], [1.02, 0.90, 0.68]][(h.seed % 7) as usize];
         return [t[0], t[1], t[2], 1.0];
     }
+    if h.neva() {
+        // Ocre imperial, rosa, pistacho, azul pálido, teja y crema
+        let t = [[1.0, 0.80, 0.46], [0.98, 0.70, 0.62], [0.72, 0.86, 0.66], [0.68, 0.82, 0.94], [0.94, 0.70, 0.56], [1.0, 0.92, 0.72]][(h.seed % 6) as usize];
+        return [t[0], t[1], t[2], 1.0];
+    }
+    if h.timbered() {
+        let t = [[1.03, 1.0, 0.93], [1.02, 0.94, 0.78], [1.0, 0.86, 0.78], [0.98, 0.90, 0.72], [0.92, 0.96, 0.90]][(h.seed % 5) as usize];
+        return [t[0], t[1], t[2], 1.0];
+    }
     // Crema, ocre, rosa viejo, gris verdoso, azulado, blanco y melocotón
     let t = [[1.0, 0.98, 0.93], [1.0, 0.88, 0.66], [0.98, 0.82, 0.74], [0.86, 0.93, 0.84], [0.86, 0.92, 0.98], [1.02, 1.02, 1.02], [1.02, 0.90, 0.78]][(h.seed % 7) as usize];
     [t[0], t[1], t[2], 1.0]
@@ -1247,7 +1266,7 @@ fn house(g: &mut Geo, w: &World, h: &House, rng: &mut Rng) {
         g.set(m::ASHLAR);
         let old_town = w.map_id == PAMPLONA && h.basque() && h.kind != Kind::Ruin;
         // En el casco viejo solo llevan sillares las casas de piedra
-        let mut y = if lake || old_town && h.mat != Mat::Ashlar { eaves } else { 0.0 };
+        let mut y = if lake || h.timbered() || old_town && h.mat != Mat::Ashlar { eaves } else { 0.0 };
         let mut long = false;
         while y < eaves - 0.3 {
             let l = if long { 0.62 } else { 0.4 };
@@ -1259,7 +1278,7 @@ fn house(g: &mut Geo, w: &World, h: &House, rng: &mut Rng) {
             y += 0.41;
             long = !long;
         }
-        if h.kind != Kind::Ruin {
+        if h.kind != Kind::Ruin && !h.timbered() {
             // Imposta entre pisos y cornisa
             for f in 1..h.floors {
                 g.obox(h.at(side, (lo + hi) * 0.5, f as f32 * FLOOR_H + 0.05, 0.03), ax, [(hi - lo) * 0.5 + 0.03, 0.09, 0.05], TRIM);
@@ -1273,6 +1292,12 @@ fn house(g: &mut Geo, w: &World, h: &House, rng: &mut Rng) {
         }
         if old_town {
             old_town_front(g, h, side, a0, rng);
+        }
+        if h.kind != Kind::Ruin && h.timbered() {
+            atrezo::timbers(g, h, side, a0);
+        }
+        if h.kind != Kind::Ruin && h.neva() {
+            atrezo::neva(g, h, side, a0);
         }
         for f in 0..h.floors {
             // El porche solo tiene huecos abajo por detrás; sus portales los pone el mapa
@@ -1333,7 +1358,7 @@ fn house(g: &mut Geo, w: &World, h: &House, rng: &mut Rng) {
                 if h.basque() && !real && f > 0 && rng.chance(0.8) {
                     iron_balcony(g, h, side, q, y, rng);
                 }
-                if h.kind == Kind::Ruin || old_town || w.map_id == STATION || rng.chance(0.12) {
+                if h.kind == Kind::Ruin || old_town || h.neva() || snowy(w.map_id) || rng.chance(0.12) {
                     continue;
                 }
                 for s in [-1.0f32, 1.0] {
@@ -1350,7 +1375,7 @@ fn house(g: &mut Geo, w: &World, h: &House, rng: &mut Rng) {
             }
         }
         // Hiedra
-        if !backdrop && w.map_id != STATION && !lake && !h.basque() && rng.chance(0.28) {
+        if !backdrop && !snowy(w.map_id) && !lake && !h.basque() && rng.chance(0.28) {
             let q0 = if rng.chance(0.5) { lo + 0.9 } else { hi - 0.9 };
             let top = rng.range(2.5, eaves * 0.8);
             g.set(m::CARD);
@@ -1737,7 +1762,7 @@ fn roof(g: &mut Geo, h: &House, rng: &mut Rng) {
             g.quad_n([e + down, e, t, t + down], dir(sg, 0.0), [0.62, 0.56, 0.5, 1.0]);
         }
         // Buhardillas
-        if nave || h.basque() || h.terraced() {
+        if nave || h.basque() || h.terraced() || h.neva() {
             continue;
         }
         let k = (((l1 - l0) / 3.6) as usize).max(1);
@@ -2083,10 +2108,10 @@ fn litter(g: &mut Geo, w: &World, rng: &mut Rng) {
 
 /// Matas al pie de los muros y entre las piedras.
 fn weeds(g: &mut Geo, w: &World, rng: &mut Rng) {
-    if matches!(w.map_id, TUNIS | STATION) {
+    if arid(w.map_id) || snowy(w.map_id) {
         return;
     }
-    let grassy = matches!(w.map_id, FARM | MERE | BRECOURT | BURGUNDY | LAKE);
+    let grassy = matches!(w.map_id, FARM | MERE | BRECOURT | BURGUNDY | LAKE | VILLERS | RHINE);
     let mut n = 0;
     for _ in 0..9000 {
         let p = v3(rng.range(-62.0, 62.0), 0.0, rng.range(-62.0, 62.0));
@@ -2120,7 +2145,7 @@ fn weeds(g: &mut Geo, w: &World, rng: &mut Rng) {
 }
 
 /// Arena, lomas peladas y palmerales hasta el horizonte.
-fn desert(g: &mut Geo, rng: &mut Rng) {
+fn desert(g: &mut Geo, rng: &mut Rng, oasis: bool) {
     g.set(m::GROUND);
     g.id = 0.42;
     let far = 1500.0;
@@ -2134,11 +2159,20 @@ fn desert(g: &mut Geo, rng: &mut Rng) {
         let c = v3(a.cos() * d, -6.0, a.sin() * d);
         g.set(m::PLAIN).sphere_hi(c, v3(r, rng.range(24.0, 62.0), r * rng.range(0.6, 1.2)), shade([0.80, 0.62, 0.44, 1.0], rng.range(0.88, 1.08)));
     }
-    for _ in 0..70 {
+    for _ in 0..if oasis { 70 } else { 9 } {
         let a = rng.range(0.0, TAU);
         let d = rng.range(108.0, 210.0);
         let h = rng.range(6.0, 9.0);
         palm(g, v3(a.cos() * d, 0.0, a.sin() * d), h, rng);
+    }
+    if !oasis {
+        // Dunas bajas alrededor: sin ellas el campo de batalla parece una mesa
+        for _ in 0..80 {
+            let (a, d) = (rng.range(0.0, TAU), rng.range(104.0, 230.0));
+            let r = rng.range(9.0, 24.0);
+            g.set(m::PLAIN).sphere_hi(v3(a.cos() * d, -1.0, a.sin() * d), v3(r, rng.range(2.4, 5.0), r * rng.range(0.5, 0.9)), shade([0.86, 0.70, 0.50, 1.0], rng.range(0.94, 1.06)));
+        }
+        return;
     }
     for _ in 0..60 {
         let a = rng.range(0.0, TAU);
@@ -2153,17 +2187,20 @@ fn desert(g: &mut Geo, rng: &mut Rng) {
 
 /// Tejados y arboledas a lo lejos: el resto de la ciudad.
 fn distance(g: &mut Geo, w: &World, rng: &mut Rng) {
-    if w.map_id == TUNIS {
-        desert(g, rng);
+    if arid(w.map_id) {
+        desert(g, rng, w.map_id == TUNIS);
         return;
     }
-    let farm = matches!(w.map_id, FARM | MERE | BRECOURT | BURGUNDY);
+    if atrezo::beyond(g, w, rng) {
+        return;
+    }
+    let farm = matches!(w.map_id, FARM | MERE | BRECOURT | BURGUNDY | VILLERS);
     g.set(m::GROUND);
     g.id = 0.42;
     // En la granja se ve el horizonte desde el pajar
-    let far = if farm || matches!(w.map_id, STATION | LAKE | PAMPLONA) { 1500.0 } else { 400.0 };
+    let far = if farm || matches!(w.map_id, STATION | LAKE | PAMPLONA | ROSTOV) { 1500.0 } else { 400.0 };
     for (x0, x1, z0, z1) in [(-far, far, 76.0, far), (-far, far, -far, -76.0), (76.0, far, -76.0, 76.0), (-far, -76.0, -76.0, 76.0)] {
-        g.quad_grid(v3(x0, -0.05, z0), V3::X * (x1 - x0), V3::Z * (z1 - z0), V3::UP, if farm || w.map_id == STATION { [0.0, 1.0, 1.0, 0.42] } else { [0.2, 0.6, 1.0, 0.42] }, 8, 8);
+        g.quad_grid(v3(x0, -0.05, z0), V3::X * (x1 - x0), V3::Z * (z1 - z0), V3::UP, if farm || snowy(w.map_id) { [0.0, 1.0, 1.0, 0.42] } else { [0.2, 0.6, 1.0, 0.42] }, 8, 8);
     }
     if farm {
         // Campos con sus lindes, y el pueblo al norte
@@ -2226,7 +2263,7 @@ fn distance(g: &mut Geo, w: &World, rng: &mut Rng) {
         let a = rng.range(0.0, TAU);
         let d = rng.range(if farm { 72.0 } else { 84.0 }, 230.0);
         let s = rng.range(1.2, 2.0);
-        tree(g, v3(a.cos() * d, -0.2, a.sin() * d), s, w.map_id == STATION, if w.map_id == LAKE { [0.46, 0.62, 0.24] } else { [1.0; 3] }, BARK, rng);
+        tree(g, v3(a.cos() * d, -0.2, a.sin() * d), s, snowy(w.map_id), if w.map_id == LAKE { [0.46, 0.62, 0.24] } else { [1.0; 3] }, BARK, rng);
     }
 }
 

@@ -151,6 +151,16 @@ fn zombis_por_oleadas() {
     waves(deia::world::PAMPLONA);
 }
 
+/// Aparte, para que vayan a la vez que los de antes.
+#[test]
+fn zombis_por_oleadas_en_los_mapas_nuevos() {
+    waves(deia::world::ROSTOV);
+    waves(deia::world::ALAMEIN);
+    waves(deia::world::LENINGRAD);
+    waves(deia::world::VILLERS);
+    waves(deia::world::RHINE);
+}
+
 fn waves(map: u32) {
     let mut s = server(vec![Mode::Zombies], 4, None);
     s.reconfigure(ServerConfig { maps: vec![map], ..s.cfg.clone() });

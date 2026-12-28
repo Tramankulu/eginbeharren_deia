@@ -18,7 +18,7 @@ pub const TRACKS: [f32; 4] = [-12.0, -2.2, 2.2, 12.0];
 pub const HALL: [f32; 4] = [-22.0, 22.0, -42.0, -27.0];
 
 impl World {
-    fn wagon(&mut self, x: f32, z: f32, kind: Car) {
+    pub(crate) fn wagon(&mut self, x: f32, z: f32, kind: Car) {
         let (l, h) = (kind.len() * 0.5, HALF);
         let mut hide = |x0: f32, x1: f32, y0: f32, y1: f32, z0: f32, z1: f32, mat: Mat| self.add_hidden(v3(x + x0, y0, z + z0), v3(x + x1, y1, z + z1), mat);
         match kind {

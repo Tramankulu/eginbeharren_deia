@@ -55,7 +55,7 @@ fn en_cada_casa_se_puede_uno_encerrar() {
             assert!((1..=4).contains(&open.len()), "{}: {} huecos en {h:?}", MAPS[map as usize], open.len());
         }
         println!("{}: {} casas, {} huecos abiertos", MAPS[map as usize], houses.len(), w.gaps.iter().filter(|g| !g.sealed).count());
-        assert!(houses.len() > 1 || map == TUNIS, "{} sin casas", MAPS[map as usize]);
+        assert!(houses.len() > 1 || arid(map), "{} sin casas", MAPS[map as usize]);
         // Fuera de los zombis, nada está tapiado
         assert!(w.planks.is_empty());
     }

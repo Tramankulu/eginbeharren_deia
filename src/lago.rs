@@ -149,12 +149,12 @@ impl World {
         }
     }
 
-    fn rod(&mut self, a: V3, b: V3, r: f32, col: [f32; 3]) {
+    pub(crate) fn rod(&mut self, a: V3, b: V3, r: f32, col: [f32; 3]) {
         self.props.push(Prop::Rod { a, b, r: [r, r], col });
     }
 
     /// Montículo: por debajo, escalones de treinta centímetros en tiras de medio metro.
-    fn mound(&mut self, c: V3, r: f32, h: f32) {
+    pub(crate) fn mound(&mut self, c: V3, r: f32, h: f32) {
         self.props.push(Prop::Mound { c, r, h });
         for k in 0..(h / 0.3).round() as i32 {
             let top = 0.3 * (k + 1) as f32;

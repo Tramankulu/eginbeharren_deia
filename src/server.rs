@@ -7,7 +7,7 @@ use crate::net::*;
 use crate::sim::*;
 use crate::voz;
 use crate::mapas::{self, Info};
-use crate::world::{builtin, Turret, World, MAPS, PLANKS, STATION};
+use crate::world::{builtin, soviet, Turret, World, MAPS, PLANKS};
 mod guerra;
 pub use guerra::{can_rain, IDLE_OUT, SHIELD_TIME, strike_spot};
 use std::collections::VecDeque;
@@ -545,9 +545,9 @@ impl Server {
         if self.cfg.training { arms::ANY_ARMY } else { self.cfg.arms }
     }
 
-    /// En Stalingrado, los Aliados son siempre soviéticos.
+    /// En los mapas rusos, los Aliados son siempre soviéticos.
     fn allied_nation(&self) -> u8 {
-        if self.world.map_id == STATION { nation::RU } else { self.cfg.allied_nation }
+        if soviet(self.world.map_id) { nation::RU } else { self.cfg.allied_nation }
     }
 
     /// Nación de un bando en esta partida.
@@ -569,7 +569,7 @@ impl Server {
             // Contra los zombis van todos juntos
             return army;
         }
-        if side == ALLIES && army < nation::DE && self.world.map_id != STATION { army } else { self.nation_of(side) }
+        if side == ALLIES && army < nation::DE && !soviet(self.world.map_id) { army } else { self.nation_of(side) }
     }
 
     fn team_count(&self, t: u8) -> usize {

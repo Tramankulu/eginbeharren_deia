@@ -61,6 +61,11 @@ Batería de Brécourt | Brécourteko bateria | Brécourt battery | Batterie de B
 Borgoña | Borgoina | Burgundy | Bourgogne | Burgund | Бургундия | Borgonya | Borgoña | Borgonya | Bourgogn
 Lago de Barañáin | Barañaingo lakua | Barañáin Lake | Lac de Barañáin | See von Barañáin | Озеро Бараньяйн | Llac de Barañáin | Lago de Barañáin | Llac de Barañáin | Lenn Barañáin
 Pamplona | Iruña | Pamplona | Pampelune | Pamplona | Памплона | Pamplona | Pamplona | Pamplona | Pamplona
+Puerto de Rostov | Rostoveko portua | Port of Rostov | Port de Rostov | Hafen von Rostow | Порт Ростова | Port de Rostov | Porto de Rostov | | Porzh Rostov
+El Alamein | El Alamein | El Alamein | El-Alamein | El Alamein | Эль-Аламейн | El Alamein | El Alamein | | El Alamein
+Leningrado | Leningrad | Leningrad | Léningrad | Leningrad | Ленинград | Leningrad | Leningrado | | Leningrad
+Villers-Bocage | Villers-Bocage | Villers-Bocage | Villers-Bocage | Villers-Bocage | Виллер-Бокаж | Villers-Bocage | Villers-Bocage | | Villers-Bocage
+Pueblo del Rin | Rhin ibaiko herria | Rhine Village | Village du Rhin | Dorf am Rhein | Деревня на Рейне | Poble del Rin | Vila do Rin | | Kêr ar Roen
 Túnez | Tunisia | Tunisia | Tunisie | Tunesien | Тунис | Tunísia | Tunisia | Tunísia | Tunizia
 Eje | Ardatza | Axis | Axe | Achse | Ось | Eix | Eixo | | Ahel
 Estados Unidos | Estatu Batuak | United States | États-Unis | Vereinigte Staaten | США | Estats Units | Estados Unidos | | Stadoù-Unanet

@@ -26,7 +26,7 @@ fn walk(w: &World, a: V3, b: V3, secs: f32) -> V3 {
 
 #[test]
 fn se_sube_al_primer_piso_sin_saltar() {
-    for (w, floors) in [(World::village(), 6), (World::farm(), 4), (World::tunis(), 20), (World::sainte_mere(), 8), (World::station(), 14), (World::brecourt(), 6), (World::burgundy(), 8), (World::lake(), 8), (World::pamplona(), 8)] {
+    for (w, floors) in [(World::village(), 6), (World::farm(), 4), (World::tunis(), 20), (World::sainte_mere(), 8), (World::station(), 14), (World::brecourt(), 6), (World::burgundy(), 8), (World::lake(), 8), (World::pamplona(), 8), (World::rostov(), 8), (World::alamein(), 1), (World::leningrad(), 10), (World::villers(), 8), (World::rhine(), 10)] {
         let up: Vec<V3> = w.waypoints.iter().copied().filter(|p| p.y > 2.5).collect();
         assert!(up.len() >= floors, "faltan puntos en los primeros pisos: {}", up.len());
         let start = w.allied_spawns[6];
@@ -52,7 +52,7 @@ fn se_sale_del_canal_andando() {
 
 #[test]
 fn todas_las_salidas_llegan_a_los_objetivos() {
-    for w in [World::village(), World::farm(), World::tunis(), World::sainte_mere(), World::station(), World::brecourt(), World::burgundy(), World::lake(), World::pamplona()] {
+    for w in (0..MAPS.len() as u32).map(World::load_map) {
         for s in w.allied_spawns.iter().chain(&w.axis_spawns) {
             assert!(w.body_free(*s, 0.4, 1.8), "salida tapada: {s:?}");
             for goal in w.bomb_sites.into_iter().chain(w.flag_bases) {
@@ -234,6 +234,34 @@ fn se_corre_el_encierro() {
             let end = walk(&w, a, b, 60.0);
             assert!(end.dist(b) < 1.0, "de {a:?} a {b:?} se queda en {end:?}");
         }
+    }
+}
+
+/// Los mapas nuevos se cruzan por donde se dice: hielo y carguero, trincheras, tranvía y refugio, río.
+#[test]
+fn se_cruza_por_los_sitios_de_cada_mapa() {
+    use deia::{rin, rostov};
+    let p = v3;
+    let (ice, deck, den, trench) = (rostov::ICE, rostov::DECK, deia::tunez::DEN_Y, deia::brecourt::TRENCH);
+    let cases = [
+        (World::rostov(), vec![p(0.0, 0.0, -19.0), p(-6.0, deck, 3.0), p(-13.4, deck, 0.0), p(-12.2, deck + 2.85, 1.0), p(9.5, deck, -1.0), p(-23.0, ice, 6.2), p(-55.0, ice, 0.0), p(55.0, ice, 0.0), p(35.5, 0.0, 0.0), p(5.0, 1.0, -rostov::TRACK), p(0.0, 0.0, 19.0)]),
+        (World::alamein(), vec![p(0.0, 0.0, -57.5), p(-10.5, trench, -30.0), p(-48.0, trench, -22.5), p(44.0, trench, -16.5), p(5.5, 0.0, -10.4), p(18.5, 1.0, 0.0), p(34.0, 2.1, 32.0 - 64.0), p(-39.0, 0.0, -28.6), p(-1.0, 0.0, 7.0), p(44.0, trench, 22.5), p(0.0, 0.0, 57.5)]),
+        (World::leningrad(), vec![p(0.0, 0.0, -40.0), p(-31.0, den, -30.0), p(-30.0, 0.0, -26.0), p(-17.0, 0.7, -3.0), p(39.0, 0.7, -3.0), p(31.0, den, 30.0), p(0.0, 0.0, 40.0)]),
+        (World::villers(), vec![p(0.0, 0.0, -57.5), p(-27.0, 0.0, 0.0), p(0.0, 0.0, 28.0), p(57.0, 0.0, 30.0), p(-57.0, 0.0, -30.0), p(0.0, 0.0, 57.5)]),
+        (World::rhine(), vec![p(20.0, 0.0, -57.5), p(58.0, rin::BED, -48.0), p(57.6, rin::BED + 1.5, 0.0), p(53.0, 0.32, 0.0), p(rin::RAMPART, 0.0, 0.0), p(-60.0, 0.0, 30.0), p(60.0, rin::BED, 33.6), p(20.0, 0.0, 57.5)]),
+    ];
+    for (w, stops) in cases {
+        for q in stops.windows(2) {
+            for (a, b) in [(q[0], q[1]), (q[1], q[0])] {
+                assert!(w.body_free(a + V3::UP * 0.02, 0.35, 1.8), "mapa {}: tapado {a:?}", w.map_id);
+                let end = walk(&w, a, b, 90.0);
+                assert!(end.dist(b) < 1.0, "mapa {}: de {a:?} a {b:?} se queda en {end:?}", w.map_id);
+            }
+        }
+    }
+    for map in [ROSTOV, LENINGRAD] {
+        let s = Server::bind(ServerConfig { port: 0, maps: vec![map], allied_nation: nation::US, ..Default::default() }).unwrap();
+        assert_eq!(s.nation_of(ALLIES), nation::RU);
     }
 }
 
