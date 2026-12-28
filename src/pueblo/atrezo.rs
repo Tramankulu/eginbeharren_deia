@@ -308,6 +308,8 @@ pub(super) fn wet(g: &mut Geo, w: &World) {
         g.auto = true;
     }
     if w.map_id == RHINE {
+        // La contrahuella de arriba: sin ella, desde el agua se veía por debajo del suelo
+        g.set(m::STONE).aabb_sub(&Aabb::new(v3(rin::BANK - 0.3, -0.3, -64.0), v3(rin::BANK + 0.01, -0.01, 64.0)), WHITE, 6.0, &Default::default(), &[]);
         g.set(m::WATER).quad_grid(v3(rin::BANK, rin::WATER, -420.0), V3::X * 200.0, V3::Z * 840.0, V3::UP, [0.14, 0.34, 0.42, 1.0], 50, 210);
     }
 }

@@ -852,7 +852,11 @@ fn fires(g: &mut Geo, world: &World, cam: &Cam, t: f32) {
     let up = right.cross(cam.fwd).norm();
     let mut order: Vec<&(V3, f32)> = world.fires.iter().collect();
     order.sort_by(|a, b| b.0.dist(cam.eye).total_cmp(&a.0.dist(cam.eye)));
-    for (k, &&(p, s)) in order.iter().enumerate() {
+    for (k, &&(mut p, s)) in order.iter().enumerate() {
+        // Los de lejos arden en el suelo: más altos, desde un tejado se verían flotar
+        if p.x.abs().max(p.z.abs()) > 76.0 {
+            p.y = p.y.min(0.5 + 0.35 * s);
+        }
         blaze(g, right, up, cam.eye, p, s, k, t, 1.0, 1.0);
     }
 }

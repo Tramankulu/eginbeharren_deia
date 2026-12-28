@@ -240,7 +240,7 @@ pub fn build(w: &World, skip: &[&str]) -> Vec<(Aabb, Geo)> {
             }
             Prop::Howitzer(c) => howitzer(&mut g, *c),
             Prop::Cask { c, r, along_x } => cask(&mut g, *c, *r, *along_x),
-            Prop::Vines(b) => vines(&mut g, b, matches!(w.map_id, LAKE | RHINE), &mut rng),
+            Prop::Vines(b) => vines(&mut g, b, w.map_id, &mut rng),
             Prop::Hut(c) => {
                 g.set(m::STONE).cylinder(*c, *c + V3::UP * 3.2, 2.25, 2.1, 20, WHITE, false);
                 // Cubierta de lajas, en anillos
@@ -804,7 +804,8 @@ fn cask(g: &mut Geo, c: V3, r: f32, along_x: bool) {
 }
 
 /// Cepas en espaldera: postes, sarmientos y pámpanos de otoño.
-fn vines(g: &mut Geo, b: &Aabb, garden: bool, rng: &mut Rng) {
+fn vines(g: &mut Geo, b: &Aabb, map: u32, rng: &mut Rng) {
+    let garden = matches!(map, LAKE | RHINE);
     let s = b.size();
     let (along, len) = if s.x > s.z { (V3::X, s.x) } else { (V3::Z, s.z) };
     let side = V3::UP.cross(along);
@@ -816,7 +817,7 @@ fn vines(g: &mut Geo, b: &Aabb, garden: bool, rng: &mut Rng) {
         g.set(m::WOOD).obox(p + V3::UP * 0.8, IDENT, [0.045, 0.8, 0.045], [0.74, 0.66, 0.58, 1.0]);
     }
     // Relleno oscuro: por entre las hojas no se ve, igual que no se dispara
-    g.set(m::LEAVES).aabb(&Aabb::new(b.min + v3(0.16, 0.0, 0.16), b.max - v3(0.16, 0.22, 0.16)), if garden { [0.10, 0.17, 0.09, 1.0] } else { [0.34, 0.16, 0.10, 1.0] });
+    g.set(m::LEAVES).aabb(&Aabb::new(b.min + v3(0.16, 0.0, 0.16), b.max - v3(0.16, 0.22, 0.16)), if map == RHINE { [0.20, 0.31, 0.15, 1.0] } else if garden { [0.10, 0.17, 0.09, 1.0] } else { [0.34, 0.16, 0.10, 1.0] });
     let id = g.id;
     for k in 0..if garden { 0 } else { (len / 1.3) as usize } {
         let p = a + along * ((k as f32 + 0.5) * 1.3 + rng.range(-0.15, 0.15));
@@ -831,13 +832,12 @@ fn vines(g: &mut Geo, b: &Aabb, garden: bool, rng: &mut Rng) {
         g.id = (id + ((k / 5) as f32) * 0.17).fract();
         for sg in [-1.0f32, 1.0] {
             let nn = (side * sg + V3::UP * rng.range(0.1, 0.6)).norm();
-            let e = V3::UP.cross(nn).norm();
             let r = rng.range(0.34, 0.5);
             let y = if garden { rng.range(0.15, b.max.y) } else { rng.range(0.4, 1.2) };
             let l = 0.8 + 0.25 * y / 1.2;
             // Los altos son de hiedra; los bajos, de fotinia: brotes rojizos sobre hoja verde
-            let t = if !garden { [1.0; 3] } else if rng.chance(0.55) { if b.max.y > 1.2 { [0.22, 0.36, 0.17] } else { [0.50, 0.26, 0.17] } } else { [0.32, 0.42, 0.18] };
-            g.card(q + side * (sg * rng.range(0.14, 0.3)) + V3::UP * y, e * r, nn.cross(e) * r, nn, if garden { LEAF[rng.index(2)] } else { [IVY, LEAF[1], LEAF[0]][rng.index(5).min(2) % 3] }, [l * t[0], l * t[1], l * t[2], 1.0]);
+            let t = if map == RHINE { [0.92, 0.96, 0.88] } else if !garden { [1.0; 3] } else if rng.chance(0.55) { if b.max.y > 1.2 { [0.22, 0.36, 0.17] } else { [0.50, 0.26, 0.17] } } else { [0.32, 0.42, 0.18] };
+            g.sprig(q + side * (sg * rng.range(0.14, 0.3)) + V3::UP * y, r, nn, if garden { LEAF[rng.index(2)] } else { [IVY, LEAF[1], LEAF[0]][rng.index(5).min(2) % 3] }, [l * t[0], l * t[1], l * t[2], 1.0]);
         }
     }
     g.auto = true;
@@ -2157,15 +2157,15 @@ fn weeds(g: &mut Geo, w: &World, rng: &mut Rng) {
             let s = s * if noise2(p.x * 0.15, p.z * 0.15 + 70.0) > 0.5 { 0.72 } else { 0.5 };
             g.id = 0.42;
             g.auto = false;
-            g.card(p + V3::UP * (s * 0.9), v3(a.cos(), 0.0, a.sin()) * (s * 2.4), V3::UP * s, V3::UP, GRASS, WHITE);
+            // Cruzadas: así ninguna mata se ve de filo
+            for a in [a, a + 1.6] {
+                g.card(p + V3::UP * (s * 0.9), v3(a.cos(), 0.0, a.sin()) * (s * 2.4), V3::UP * s, V3::UP, GRASS, WHITE);
+            }
             g.auto = true;
             continue;
         }
-        for k in 0..if w.map_id == LAKE { 1 } else { 2 } {
-            let a = a + k as f32 * 1.5;
-            let light = rng.range(0.85, 1.15);
-            g.card(p + V3::UP * (s * 0.62), v3(a.cos(), 0.0, a.sin()) * s, V3::UP * (s * 0.8), V3::UP, if k == 0 { IVY } else { LEAF[1] }, [light, light, light * 0.9, 1.0]);
-        }
+        let light = rng.range(0.85, 1.15);
+        g.sprig(p + V3::UP * (s * 0.62), s, V3::UP, if rng.chance(0.5) { IVY } else { LEAF[1] }, [light, light, light * 0.9, 1.0]);
     }
 }
 

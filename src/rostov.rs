@@ -141,6 +141,10 @@ impl World {
             self.add(v3(x, d + (roof - d) * (k + 1) as f32 / n as f32 - 0.12, -2.3), v3(x + 0.36, d + (roof - d) * (k + 1) as f32 / n as f32, -1.0), Mat::Wood);
         }
         let foot = x1 + 0.2 + 0.36 * n as f32;
+        // Zancas: los peldaños no cuelgan del aire
+        for z in [-2.27f32, -1.03] {
+            self.rod(v3(foot, d, z), v3(x1 + 0.3, roof - 0.16, z), 0.07, [0.46, 0.36, 0.28]);
+        }
         self.waypoints.extend([v3(foot + 0.6, d, -1.65), v3(x1 - 0.8, roof, -1.65), v3(-12.2, roof, 1.0), v3(-13.4, d, 0.0), v3(x1 + 1.0, d, 0.4), v3(x0 - 1.0, d, 0.0), v3(x0 + 0.1, d, 0.0), v3(x1 - 0.1, d, 0.0), v3(-17.6, d, 0.0), v3(-13.4, d, 3.2), v3(-13.4, d, -3.2)]);
         // Chimenea, bodegas, palo y puntales
         self.add_hidden(v3(-14.9, roof, -0.55), v3(-13.8, roof + 3.4, 0.55), Mat::Metal);
