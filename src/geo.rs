@@ -24,6 +24,8 @@ pub mod m {
     pub const WOOD: f32 = 6.0;
     pub const LEAVES: f32 = 7.0;
     pub const CLOTH: f32 = 8.0;
+    /// Corteza de árbol
+    pub const BARK: f32 = 9.0;
     pub const DIRT: f32 = 10.0;
     pub const METAL: f32 = 11.0;
     pub const HAY: f32 = 12.0;
@@ -265,6 +267,16 @@ impl Geo {
         self.quad(c, eu, ev, n, col);
         for (k, t) in [[uv[0], uv[3]], [uv[2], uv[3]], [uv[2], uv[1]], [uv[0], uv[1]]].into_iter().enumerate() {
             self.v[b + k].uv = t;
+        }
+    }
+
+    /// Ramillete de copa: el sombreador lo planta de cara a quien mira, así nunca se ve de canto.
+    /// El medio lado viaja, en negativo, donde los demás llevan el sol.
+    pub fn sprig(&mut self, c: V3, half: f32, n: V3, uv: [f32; 4], col: Col) {
+        let b = self.v.len();
+        self.card(c, V3::ZERO, V3::ZERO, n, uv, col);
+        for v in &mut self.v[b..] {
+            v.sun = -half;
         }
     }
 
@@ -777,8 +789,11 @@ pub fn split_tiles(g: &Geo, tile: f32) -> Vec<(Aabb, Geo)> {
             let mut min = v3(f32::MAX, f32::MAX, f32::MAX);
             let mut max = v3(f32::MIN, f32::MIN, f32::MIN);
             for vx in &geo.v {
-                min = v3(min.x.min(vx.p.x), min.y.min(vx.p.y), min.z.min(vx.p.z));
-                max = v3(max.x.max(vx.p.x), max.y.max(vx.p.y), max.z.max(vx.p.z));
+                // Un ramillete ocupa más que su punto (ver `sprig`)
+                let r = v3(1.0, 1.0, 1.0) * ((-vx.sun).max(0.0) * 1.42);
+                let (a, b) = (vx.p - r, vx.p + r);
+                min = v3(min.x.min(a.x), min.y.min(a.y), min.z.min(a.z));
+                max = v3(max.x.max(b.x), max.y.max(b.y), max.z.max(b.z));
             }
             (Aabb { min, max }, geo)
         })

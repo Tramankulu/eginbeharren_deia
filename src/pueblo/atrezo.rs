@@ -270,7 +270,7 @@ pub(super) fn mix(w: &World, x: f32, z: f32) -> Option<(f32, f32)> {
 pub(super) fn wet(g: &mut Geo, w: &World) {
     if w.map_id == ROSTOV {
         // Hielo: azul verdoso, con manchas de nieve y grietas
-        g.set(m::PLAIN);
+        g.set(m::WATER);
         g.next_id();
         g.auto = false;
         let y = rostov::ICE + 0.012;
@@ -279,9 +279,9 @@ pub(super) fn wet(g: &mut Geo, w: &World) {
         for j in -d * 2..=d * 2 {
             for i in -128..=128i32 {
                 let (x, z) = (i as f32 * 0.5, j as f32 * 0.5);
-                let k = ((noise2(x * 0.16 + 3.0, z * 0.24) - 0.40) * 5.0).clamp(0.0, 1.0);
+                let k = ((noise2(x * 0.16 + 3.0, z * 0.24) - 0.40) * 7.0).clamp(0.0, 1.0);
                 let c = |a: f32, b: f32| lerp(a, b, k);
-                g.push(v3(x, y, z), V3::UP, [c(0.50, 0.93), c(0.69, 0.95), c(0.78, 0.99), 1.0]);
+                g.push(v3(x, y, z), V3::UP, [c(0.16, 0.95), c(0.42, 0.94), c(0.58, 0.95), 1.0]);
             }
         }
         let wn = 257u32;
@@ -308,7 +308,7 @@ pub(super) fn wet(g: &mut Geo, w: &World) {
         g.auto = true;
     }
     if w.map_id == RHINE {
-        g.set(m::WATER).quad_grid(v3(rin::BANK, rin::WATER, -420.0), V3::X * 200.0, V3::Z * 840.0, V3::UP, [0.30, 0.40, 0.36, 1.0], 50, 210);
+        g.set(m::WATER).quad_grid(v3(rin::BANK, rin::WATER, -420.0), V3::X * 200.0, V3::Z * 840.0, V3::UP, [0.14, 0.34, 0.42, 1.0], 50, 210);
     }
 }
 
@@ -331,7 +331,7 @@ pub(super) fn beyond(g: &mut Geo, w: &World, rng: &mut Rng) -> bool {
         let z = -900.0 + k as f32 * 62.0;
         for (x, s) in [(520.0f32, 1.0f32), (-420.0, -1.0)] {
             let h = 74.0 + 34.0 * (k as f32 * 0.9 + s).sin() + rng.range(0.0, 18.0);
-            g.set(m::PLAIN).sphere_hi(v3(x + 40.0 * (k as f32 * 1.7).cos(), -14.0, z), v3(130.0, h, 76.0), shade([0.40, 0.48, 0.34, 1.0], rng.range(0.86, 1.08)));
+            g.set(m::LEAVES).sphere_hi(v3(x + 40.0 * (k as f32 * 1.7).cos(), -14.0, z), v3(150.0, h, 130.0), shade([0.34, 0.50, 0.36, 1.0], rng.range(0.86, 1.08)));
         }
     }
     let c = v3(430.0, 62.0, -60.0);

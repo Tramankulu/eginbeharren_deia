@@ -51,11 +51,11 @@ def trazos(escala, vertical=False):
 
 
 def pinceladas(img, fuerza=0.06, escala=26):
-    """Capas de gouache: manchas que se funden, templadas a la luz y frescas a la sombra."""
-    n = 0.75 * ruido(escala * 1.3, beta=2.8) + 0.45 * trazos(escala)
-    luz = suave(0.2, 1.3, n)[..., None]
-    som = suave(0.2, 1.3, -n)[..., None]
-    img *= 1 + 1.5 * fuerza * (luz * np.array([1.0, 0.95, 0.72], np.float32) - som * np.array([1.0, 0.86, 0.66], np.float32))
+    """Aguadas de acuarela: manchas de borde neto, cálidas a la luz y frescas a la sombra."""
+    n = 0.75 * ruido(escala * 1.3, beta=2.8) + 0.40 * trazos(escala)
+    luz = (0.6 * suave(0.35, 0.60, n) + 0.4 * suave(1.0, 1.25, n))[..., None]
+    som = (0.6 * suave(0.35, 0.60, -n) + 0.4 * suave(1.0, 1.25, -n))[..., None]
+    img *= 1 + 1.7 * fuerza * (luz * np.array([1.0, 0.95, 0.72], np.float32) - som * np.array([1.0, 0.90, 0.74], np.float32))
 
 
 def bordes(m):
@@ -99,7 +99,7 @@ def dispersos(n, vueltas=4, ax=1.0, ay=1.0):
 
 TINTA = (62, 46, 40)
 # En el escenario no hay línea negra: las juntas son del mismo pigmento, más oscuro
-JUNTA = (122, 94, 80)
+JUNTA = (112, 84, 68)
 
 
 # ---------------------------------------------------------------- Sillería (4 m)
@@ -126,8 +126,8 @@ def silleria():
     v = np.minimum(arriba, abajo)
     r = 13.0
     dist = np.where((v < r) & (lado < r), r - np.hypot(r - np.minimum(v, r), r - np.minimum(lado, r)), np.minimum(v, lado))
-    pal = np.array([[228, 206, 168], [220, 196, 158], [234, 214, 180], [212, 192, 160], [222, 192, 156], [206, 194, 172]], np.float32)
-    col = pal[rng.integers(0, len(pal), 400)] * rng.uniform(0.95, 1.04, (400, 1))
+    pal = np.array([[238, 208, 160], [226, 192, 146], [246, 222, 178], [214, 186, 148], [232, 190, 142], [206, 192, 166]], np.float32)
+    col = pal[rng.integers(0, len(pal), 400)] * rng.uniform(0.88, 1.05, (400, 1))
     img = col[ident].astype(np.float32)
     pinceladas(img, 0.07, 60)
     pinceladas(img, 0.05, 20)
@@ -135,30 +135,31 @@ def silleria():
     capa(img, (176, 146, 124), 0.42 * (1 - suave(3, 15, abajo)))
     # Musgo y humedad, a manchas
     capa(img, (168, 164, 116), 0.30 * suave(0.9, 1.9, ruido(80, beta=2.8)))
-    junta = 1 - suave(0.4, 4.6, dist + 1.1 * ruido(30))
-    capa(img, JUNTA, junta * (0.30 + 0.42 * suave(-0.8, 1.0, ruido(60))))
+    junta = 1 - suave(0.8, 3.6, dist + 0.9 * ruido(30))
+    capa(img, JUNTA, junta * (0.55 + 0.35 * suave(-0.8, 1.0, ruido(60))))
     guardar("silleria", img)
 
 
 # ------------------------------------------- Revoco viejo que deja ver la piedra (4 m)
 def revoco():
-    img = np.ones((N, N, 3), np.float32) * np.array([238, 218, 182], np.float32)
-    pinceladas(img, 0.06, 130)
-    pinceladas(img, 0.045, 44)
+    img = np.ones((N, N, 3), np.float32) * np.array([242, 216, 174], np.float32)
+    pinceladas(img, 0.07, 130)
+    pinceladas(img, 0.05, 44)
     capa(img, (222, 188, 150), 0.40 * suave(0.3, 1.6, ruido(130, beta=2.8)))
     capa(img, (248, 236, 208), 0.45 * suave(0.5, 1.7, ruido(100, beta=2.8)))
     # Chorretones que bajan y se pierden
     ch = trazos(34, vertical=True)
     capa(img, (188, 164, 140), 0.26 * suave(0.7, 2.0, ch) * suave(-0.4, 1.2, ruido(150)))
     # Donde ha saltado el revoco asoma la piedra, clara y con el borde blando
-    n = ruido(150, beta=3.0) + 0.10 * ruido(16)
-    m = suave(1.55, 1.68, n)
+    n = ruido(150, beta=2.6) + 0.12 * ruido(9)
+    m = suave(1.50, 1.54, n)
     i, j, _, dy = celdas(dispersos(260, 3, 1, 1.7), 1, 1.7, 2, 14)
     pal = np.array([[204, 176, 144], [192, 164, 136], [214, 188, 154], [186, 166, 146]], np.float32)
     piedra = pal[rng.integers(0, 4, 260)][i]
     capa(piedra, (228, 206, 172), 0.5 * suave(4, 12, -dy))
-    capa(piedra, JUNTA, 0.6 * (1 - suave(0.8, 4.5, j)))
+    capa(piedra, JUNTA, 0.8 * (1 - suave(0.8, 3.8, j)))
     img = img * (1 - m[..., None]) + piedra * m[..., None]
+    capa(img, JUNTA, 0.7 * suave(0.0, 0.5, bordes(cv2.GaussianBlur(m, (0, 0), 1.2))))
     capa(img, (150, 118, 98), np.clip(m - np.roll(np.roll(m, 7, 0), 3, 1), 0, 1) * 0.6)
     capa(img, (252, 242, 218), np.clip(m - np.roll(np.roll(m, -4, 0), -2, 1), 0, 1) * 0.4)
     guardar("revoco", img)
@@ -168,39 +169,37 @@ def revoco():
 def mamposteria():
     p = dispersos(330, 3, 1, 1.45)
     i, j, dx, dy = celdas(p, 1, 1.45, 3.4, 26)
-    pal = np.array([[212, 190, 158], [198, 174, 146], [220, 202, 172], [188, 172, 152], [206, 178, 142]], np.float32)
-    img = (pal[rng.integers(0, 5, 330)] * rng.uniform(0.93, 1.05, (330, 1)))[i].astype(np.float32)
+    pal = np.array([[228, 198, 154], [212, 180, 138], [238, 212, 170], [200, 178, 148], [222, 184, 136]], np.float32)
+    img = (pal[rng.integers(0, 5, 330)] * rng.uniform(0.88, 1.05, (330, 1)))[i].astype(np.float32)
     pinceladas(img, 0.06, 24)
     capa(img, (240, 224, 192), 0.5 * suave(4, 18, -dy + 0.25 * -dx) * suave(3, 9, j))
     capa(img, (150, 122, 108), 0.45 * suave(5, 19, dy))
     capa(img, (150, 154, 98), 0.32 * suave(1.0, 1.9, ruido(70, beta=2.8)))
-    capa(img, JUNTA, (1 - suave(1.0, 6.5, j + 1.0 * ruido(26))) * 0.72)
+    capa(img, JUNTA, (1 - suave(1.0, 4.2, j + 0.9 * ruido(26))) * 0.85)
     guardar("mamposteria", img)
 
 
 # ---------------------------------------------------------------- Adoquín (3 m)
 def adoquin():
-    p = dispersos(420, 7, 1, 1.15)
-    i, j, dx, dy = celdas(p, 1, 1.15, 2.8, 24)
-    pal = np.array([[212, 194, 168], [200, 182, 160], [220, 202, 176], [192, 178, 162], [206, 184, 154]], np.float32)
-    img = (pal[rng.integers(0, 5, 420)] * rng.uniform(0.94, 1.05, (420, 1)))[i].astype(np.float32)
-    pinceladas(img, 0.06, 22)
-    capa(img, (242, 228, 200), 0.45 * suave(3, 15, -dy - 0.3 * dx) * suave(4, 9, j))
-    capa(img, (164, 140, 126), 0.40 * suave(4, 16, dy + 0.3 * dx))
-    capa(img, (142, 118, 100), (1 - suave(1.2, 7.0, j + 1.1 * ruido(26))) * 0.80)
+    """Losas irregulares y claras, con la junta fina y parda de las láminas de los mapas."""
+    n = 130
+    p = dispersos(n, 5, 1, 1.35)
+    i, j, dx, dy = celdas(p, 1, 1.35, 4.0, 34)
+    pal = np.array([[230, 200, 164], [218, 184, 148], [238, 212, 178], [206, 180, 152], [224, 186, 146]], np.float32)
+    img = (pal[rng.integers(0, 5, n)] * rng.uniform(0.90, 1.05, (n, 1)))[i].astype(np.float32)
+    pinceladas(img, 0.08, 44)
+    capa(img, (246, 226, 196), 0.40 * suave(8, 11, j) * suave(4, 20, -dy - 0.4 * dx))
+    capa(img, (178, 142, 112), 0.38 * (1 - suave(5, 8, j + 1.5 * ruido(20))) * suave(-4, 14, dy + 0.4 * dx))
+    junta = 1 - suave(1.4, 4.4, j + 1.0 * ruido(26))
+    capa(img, JUNTA, junta * (0.55 + 0.35 * suave(-0.6, 0.8, ruido(50))))
     # Hierba en las juntas, a rodales
-    capa(img, (142, 148, 88), (1 - suave(1.5, 8.0, j + 1.5 * ruido(12))) * 0.85 * suave(0.5, 1.4, ruido(100, beta=2.8)))
-    # Tierra que tapa parte de los adoquines
-    m = suave(0.7, 1.5, ruido(110, beta=2.8) + 0.12 * ruido(10))
-    tierra = np.ones_like(img) * np.array([208, 184, 150], np.float32)
-    pinceladas(tierra, 0.06, 40)
-    img = img * (1 - 0.75 * m[..., None]) + tierra * 0.75 * m[..., None]
+    capa(img, (138, 148, 78), (1 - suave(3, 6, j + 2.0 * ruido(14))) * 0.8 * suave(1.0, 1.4, ruido(100, beta=2.8)))
     guardar("adoquin", img)
 
 
 # ------------------------------------------------- Tierra removida con cascotes (4 m)
 def tierra():
-    img = np.ones((N, N, 3), np.float32) * np.array([206, 180, 144], np.float32)
+    img = np.ones((N, N, 3), np.float32) * np.array([222, 188, 142], np.float32)
     pinceladas(img, 0.08, 100)
     pinceladas(img, 0.05, 30)
     capa(img, (176, 148, 118), 0.40 * suave(0.4, 1.5, ruido(70, beta=2.8)))
@@ -220,29 +219,33 @@ def tierra():
 
 # ---------------------------------------------------------------- Césped (5 m)
 def cesped():
-    img = np.ones((N, N, 3), np.float32) * np.array([134, 152, 80], np.float32)
-    pinceladas(img, 0.13, 130)
-    capa(img, (172, 186, 100), 0.55 * suave(0.2, 1.5, ruido(110, beta=2.8)))
-    capa(img, (92, 124, 70), 0.45 * suave(0.4, 1.6, ruido(80, beta=2.8)))
+    """Prado en tres verdes de borde neto, con matas sueltas."""
+    img = np.ones((N, N, 3), np.float32) * np.array([152, 164, 78], np.float32)
+    capa(img, (186, 188, 92), 0.85 * suave(0.35, 0.55, ruido(74, beta=2.6)))
+    capa(img, (118, 142, 70), 0.75 * suave(0.45, 0.65, ruido(62, beta=2.6)))
+    pinceladas(img, 0.09, 40)
     base = img.copy()
-    # Matas a pincel: cada brizna sale del color que tiene debajo, algo más clara o más oscura
-    for k in range(9000):
+    # Matas a pincel: cada una es un abanico de briznas del color que tiene debajo
+    for k in range(700):
         x, y = rng.random(2) * N
-        a = rng.normal(-np.pi / 2, 0.4)
-        l = rng.uniform(8, 20)
-        c = base[int(y), int(x)] * (rng.uniform(0.86, 0.95) if k % 2 else rng.uniform(1.05, 1.16))
-        q = (int(x + l * np.cos(a)), int(y + l * np.sin(a)))
-        for ox in (0, -N, N):
-            for oy in (0, -N, N):
-                if -30 < x + ox < N + 30 and -30 < y + oy < N + 30:
-                    cv2.line(img, (int(x + ox), int(y + oy)), (q[0] + ox, q[1] + oy), c.tolist(), 3, cv2.LINE_AA)
+        claro = rng.random() < 0.5
+        for b in range(rng.integers(4, 8)):
+            a = rng.normal(-np.pi / 2, 0.55)
+            l = rng.uniform(12, 30)
+            c = base[int(y), int(x)] * (rng.uniform(1.10, 1.22) if claro else rng.uniform(0.66, 0.82))
+            x0 = x + rng.normal(0, 7)
+            for ox in (0, -N, N):
+                for oy in (0, -N, N):
+                    if -40 < x0 + ox < N + 40 and -40 < y + oy < N + 40:
+                        t = np.array([(x0 + ox - 3, y + oy), (x0 + ox + 3, y + oy), (x0 + ox + l * np.cos(a), y + oy + l * np.sin(a))])
+                        cv2.fillConvexPoly(img, (t * 16).astype(np.int32), c.tolist(), cv2.LINE_AA, 4)
     # Flores del prado, en grupos
     g = ruido(70, beta=2.8)
-    for _ in range(1500):
+    for _ in range(1300):
         x, y = rng.integers(6, N - 6, 2)
         if g[y, x] > 1.0:
             cv2.circle(img, (int(x), int(y)), int(rng.integers(2, 4)), [(250, 246, 226), (246, 220, 120), (226, 150, 130)][rng.choice(3, p=(0.6, 0.3, 0.1))], -1, cv2.LINE_AA)
-    capa(img, (198, 174, 132), suave(1.6, 2.0, ruido(90, beta=2.8)) * 0.7)
+    capa(img, (214, 180, 126), suave(1.75, 1.85, ruido(90, beta=2.8)) * 0.7)
     guardar("cesped", img)
 
 
@@ -256,7 +259,7 @@ def pizarra():
     c = np.floor(x / cw).astype(int) % cols
     dx = np.minimum(x % cw, cw - x % cw)
     dy = wy % fh
-    pal = np.array([[138, 146, 150], [126, 136, 142], [150, 154, 154], [118, 130, 138], [158, 154, 146], [136, 142, 140]], np.float32)
+    pal = np.array([[126, 144, 158], [114, 132, 148], [140, 156, 166], [106, 124, 142], [150, 156, 158], [124, 140, 150]], np.float32)
     col = pal[rng.integers(0, 6, filas * cols)] * rng.uniform(0.94, 1.06, (filas * cols, 1))
     img = col[f * cols + c].astype(np.float32)
     pinceladas(img, 0.08, 70)
@@ -274,34 +277,36 @@ def madera():
     w = N / tablas
     k = np.floor(X / w).astype(int)
     dx = np.minimum(X % w, w - X % w)
-    pal = np.array([[182, 146, 108], [170, 134, 98], [194, 158, 118], [162, 130, 100]], np.float32)
+    pal = np.array([[190, 148, 106], [176, 132, 94], [204, 162, 116], [166, 128, 98]], np.float32)
     img = (pal[rng.integers(0, 4, tablas)] * rng.uniform(0.95, 1.05, (tablas, 1)))[k].astype(np.float32)
     pinceladas(img, 0.05, 60)
     veta = trazos(46, vertical=True) + 0.4 * ruido(60)
     capa(img, (134, 100, 72), 0.36 * suave(0.5, 1.8, veta))
     capa(img, (216, 182, 140), 0.36 * suave(0.6, 1.8, -veta))
-    capa(img, (96, 70, 54), (1 - suave(0.8, 5.0, dx)) * 0.8)
+    capa(img, (78, 52, 40), (1 - suave(1.2, 4.4, dx)) * 0.9)
     guardar("madera", img)
 
 
 # ------------------------------------------------- Atlas con transparencia (2048×1024)
 def hoja(d, cx, cy, l, a, c):
-    """Una pincelada de hoja: ovalada y con la punta blanda."""
-    u, v = np.array([np.cos(a), np.sin(a)]), np.array([-np.sin(a), np.cos(a)])
-    p = [np.array([cx, cy]) + u * l * (0.5 - 0.5 * np.cos(t)) + v * l * 0.31 * np.sin(t) * (1.15 - 0.3 * (0.5 - 0.5 * np.cos(t))) for t in np.linspace(0, 2 * np.pi, 14, endpoint=False)]
-    d.polygon([tuple(q) for q in p], fill=c)
+    """Una hoja de cinco lóbulos blandos, con su filo oscuro."""
+    t = np.linspace(-np.pi, np.pi, 40, endpoint=False)
+    r = l * (0.27 + 0.32 * np.abs(np.cos(2.5 * t)) ** 1.8 * (0.65 + 0.35 * np.cos(t)))
+    x, y = cx + r * np.cos(t + a), cy + r * np.sin(t + a)
+    d.polygon(list(zip(x, y)), fill=c)
+    d.line(list(zip(x, y))[8:32], fill=tuple(int(v * 0.72) for v in c[:3]) + (255,), width=3)
 
 
-def racimo(n, tonos, r0=0.93, tam=(26, 44)):
-    """Ramillete de hojas de 512×512: oscuras detrás, claras delante."""
+def racimo(n, tonos, r0=0.93, tam=(58, 92)):
+    """Ramillete de hojas de 512×512: oscuras detrás, claras delante y arriba."""
     im = Image.new("RGBA", (512, 512), tonos[0] + (0,))
     d = ImageDraw.Draw(im)
     for k in range(n):
         t = k / n
-        a, r = rng.uniform(0, 2 * np.pi), 215 * np.sqrt(rng.random()) * r0
+        a, r = rng.uniform(0, 2 * np.pi), 205 * np.sqrt(rng.random()) * r0
         bulto = 0.8 + 0.2 * np.sin(a * 5 + 1.3)
         x, y = 256 + r * bulto * np.cos(a), 256 + r * bulto * np.sin(a) * 0.9
-        luz = t * 0.75 + 0.35 * (256 - y) / 256 + rng.uniform(-0.18, 0.18)
+        luz = t * 0.70 + 0.45 * (256 - y) / 256 + rng.uniform(-0.12, 0.12)
         c = tonos[int(np.clip(luz * len(tonos), 0, len(tonos) - 1))]
         hoja(d, x, y, rng.uniform(*tam), rng.uniform(0, 2 * np.pi), c + (255,))
     return im
@@ -309,11 +314,11 @@ def racimo(n, tonos, r0=0.93, tam=(26, 44)):
 
 def atlas():
     A = Image.new("RGBA", (2048, 1024), (128, 128, 128, 0))
-    verdes = [(58, 88, 60), (76, 112, 62), (104, 140, 68), (142, 170, 80), (188, 202, 108)]
-    A.paste(racimo(520, verdes), (0, 0))
-    A.paste(racimo(430, verdes, 0.88, (30, 50)), (512, 0))
-    hiedra = [(52, 82, 56), (72, 106, 60), (98, 134, 66), (138, 164, 84)]
-    A.paste(racimo(260, hiedra, 0.95, (30, 46)), (1024, 0))
+    verdes = [(54, 88, 62), (78, 118, 68), (110, 148, 72), (150, 178, 82), (192, 204, 100)]
+    A.paste(racimo(300, verdes), (0, 0))
+    A.paste(racimo(220, verdes, 0.88, (70, 108)), (512, 0))
+    hiedra = [(50, 84, 58), (74, 112, 64), (104, 142, 70), (146, 172, 86)]
+    A.paste(racimo(150, hiedra, 0.95, (62, 92)), (1024, 0))
     # Ventana alta de seis cristales, 256×512
     for ox, rota in ((1536, False), (1792, True)):
         v = Image.new("RGBA", (256, 512), (226, 212, 184, 255))
@@ -322,7 +327,7 @@ def atlas():
             for c in range(2):
                 x0, y0 = 18 + c * 114, 16 + f * 123
                 x1, y1 = x0 + 104, y0 + 113
-                base = np.array([84, 112, 134]) + rng.integers(-8, 10)
+                base = np.array([58, 98, 138]) + rng.integers(-8, 10)
                 d.rectangle((x0, y0, x1, y1), fill=tuple(int(q) for q in base) + (255,))
                 if rota and rng.random() < 0.6:
                     d.rectangle((x0, y0, x1, y1), fill=(66, 70, 86, 255))
@@ -334,37 +339,37 @@ def atlas():
                         d.polygon(px, fill=(124, 154, 178, 255))
                 else:
                     # Reflejo del cielo en diagonal
-                    d.polygon([(x0, y0 + 62), (x0 + 66, y0), (x1, y0), (x0, y1)], fill=(116, 150, 172, 255))
-                    d.polygon([(x0, y0 + 34), (x0 + 36, y0), (x0 + 54, y0), (x0, y0 + 52)], fill=(176, 206, 216, 255))
-                d.rectangle((x0, y0, x1, y1), outline=(118, 96, 82, 255), width=4)
+                    d.polygon([(x0, y0 + 62), (x0 + 66, y0), (x1, y0), (x0, y1)], fill=(88, 136, 174, 255))
+                    d.polygon([(x0, y0 + 34), (x0 + 36, y0), (x0 + 54, y0), (x0, y0 + 52)], fill=(160, 204, 226, 255))
+                d.rectangle((x0, y0, x1, y1), outline=(92, 70, 58, 255), width=4)
                 d.rectangle((x0, y0, x1, y0 + 9), fill=(64, 82, 104, 255))
         d.rectangle((0, 0, 255, 511), outline=(118, 96, 82, 255), width=5)
         A.paste(v, (ox, 0))
     # Contraventana (128×512), puerta (256×512)
-    s = Image.new("RGBA", (128, 512), (112, 142, 154, 255))
+    s = Image.new("RGBA", (128, 512), (78, 126, 168, 255))
     d = ImageDraw.Draw(s)
     for y in range(26, 490, 17):
         if 246 < y < 266:
             continue
-        d.rectangle((18, y, 110, y + 11), fill=(140, 168, 176, 255))
-        d.line((18, y + 13, 110, y + 13), fill=(82, 108, 124, 255), width=4)
-    d.rectangle((0, 0, 127, 511), outline=(76, 98, 114, 255), width=6)
-    d.rectangle((15, 20, 112, 246), outline=(76, 98, 114, 255), width=3)
-    d.rectangle((15, 266, 112, 492), outline=(76, 98, 114, 255), width=3)
+        d.rectangle((18, y, 110, y + 11), fill=(104, 154, 192, 255))
+        d.line((18, y + 13, 110, y + 13), fill=(44, 78, 112, 255), width=4)
+    d.rectangle((0, 0, 127, 511), outline=(40, 66, 94, 255), width=6)
+    d.rectangle((15, 20, 112, 246), outline=(40, 66, 94, 255), width=3)
+    d.rectangle((15, 266, 112, 492), outline=(40, 66, 94, 255), width=3)
     for _ in range(26):
         x, y = rng.integers(8, 110), rng.integers(8, 490)
-        d.ellipse((x, y, x + rng.integers(3, 12), y + rng.integers(3, 16)), fill=(160, 178, 178, 255))
+        d.ellipse((x, y, x + rng.integers(3, 12), y + rng.integers(3, 16)), fill=(138, 180, 208, 255))
     A.paste(s, (1536, 512))
-    p = Image.new("RGBA", (256, 512), (138, 104, 76, 255))
+    p = Image.new("RGBA", (256, 512), (150, 96, 58, 255))
     d = ImageDraw.Draw(p)
     for x in range(0, 256, 43):
-        d.rectangle((x, 0, x + 42, 511), fill=tuple(int(q) for q in np.array([140, 106, 76]) + rng.integers(-12, 14)) + (255,))
-        d.line((x, 0, x, 511), fill=(92, 66, 50, 255), width=4)
+        d.rectangle((x, 0, x + 42, 511), fill=tuple(int(q) for q in np.array([156, 98, 58]) + rng.integers(-12, 14)) + (255,))
+        d.line((x, 0, x, 511), fill=(74, 46, 34, 255), width=4)
         for _ in range(5):
             y = rng.integers(0, 460)
             d.line((x + rng.integers(8, 36), y, x + rng.integers(8, 36), y + rng.integers(30, 90)), fill=(114, 84, 62, 255), width=2)
     for y in (90, 400):
-        d.rectangle((0, y, 255, y + 34), fill=(122, 90, 64, 255), outline=(92, 66, 50, 255), width=4)
+        d.rectangle((0, y, 255, y + 34), fill=(136, 82, 48, 255), outline=(74, 46, 34, 255), width=4)
     d.ellipse((204, 246, 228, 270), fill=(60, 56, 58, 255), outline=(30, 26, 26, 255), width=3)
     d.rectangle((0, 0, 255, 511), outline=(88, 64, 50, 255), width=6)
     A.paste(p, (1664, 512))
@@ -419,7 +424,7 @@ def campo():
     f = os.path.join(OUT, "atlas.png")
     A = Image.open(f)
     for y0, alto, n, tonos, fondo in (
-        (516, 246, 300, [(150, 104, 48), (184, 134, 62), (212, 164, 80), (232, 192, 108)], (190, 146, 72)),
+        (516, 246, 190, [(150, 98, 40), (190, 132, 52), (222, 168, 74), (244, 202, 112)], (196, 142, 62)),
         (774, 246, 260, [(70, 92, 44), (92, 116, 52), (122, 144, 64), (152, 170, 84)], (100, 124, 58)),
     ):
         im = Image.new("RGBA", (488, alto), fondo + (0,))
@@ -433,84 +438,73 @@ def campo():
             dx = r.uniform(-26, 26)
             c = tonos[int(np.clip(t * 1.6 + r.uniform(-0.6, 2.6), 0, 3))]
             px = lambda q: (x + dx * q * q, alto - h * q)
-            w = 5 if y0 < 700 else 8
+            w = 7 if y0 < 700 else 8
             # Tallo u hoja: ancha abajo y en punta
             izq = [(px(q)[0] - w * (1 - q) / 2 - 1, px(q)[1]) for q in np.linspace(0, 1, 7)]
             der = [(px(q)[0] + w * (1 - q) / 2 + 1, px(q)[1]) for q in np.linspace(1, 0, 7)]
             d.polygon(izq + der, fill=c + (255,))
             if y0 < 700:
-                for q in np.linspace(0.76, 0.98, 6):
+                # Espiga gorda, con el filo de cada grano
+                for q in np.linspace(0.66, 0.97, 7):
                     cx, cy = px(q)
                     e = tonos[min(3, tonos.index(c) + 1)]
                     for s in (-1, 1):
-                        d.polygon([(cx, cy + 7), (cx + s * 8, cy), (cx + s * 3, cy - 10), (cx, cy - 3)], fill=e + (255,))
+                        grano = [(cx, cy + 9), (cx + s * 9, cy + 3), (cx + s * 11, cy - 7), (cx + s * 5, cy - 13), (cx, cy - 4)]
+                        d.polygon(grano, fill=e + (255,), outline=tuple(int(v * 0.70) for v in e) + (255,))
                 cx, cy = px(1.0)
                 d.line((cx, cy, cx + dx * 0.3, max(cy - 14, 0)), fill=c + (255,), width=2)
         A.paste(im, (1044, y0))
     A.save(f)
 
 
-# ------------------------------------------------- Cielo pintado (4096×1024)
+# ------------------------------------------------- Cielo pintado (4096×2048)
 def cielo():
-    """Panorama de 360°; v=0 cénit, v=1 horizonte. Cúmulos hechos de bolas."""
-    W, H = 4096, 1024
+    """Media vuelta de cielo (se repite detrás); v=0 cénit, v=1 horizonte. Cúmulos hechos de bolas."""
+    W, H = 4096, 2048
     v = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
     img = np.zeros((H, W, 3), np.float32)
-    paradas = [(0, (44, 108, 190)), (0.45, (82, 156, 218)), (0.8, (142, 202, 232)), (1, (214, 232, 232))]
+    paradas = [(0, (42, 106, 170)), (0.45, (58, 130, 190)), (0.8, (92, 158, 206)), (1, (152, 196, 218))]
     for (a, ca), (b, cb) in zip(paradas, paradas[1:]):
         t = np.clip((v - a) / (b - a), 0, 1)
         s = (v >= a) & (v <= b)
         img = np.where(s, np.array(ca) * (1 - t) + np.array(cb) * t, img)
     img = np.ascontiguousarray(img).astype(np.float32)
-    # Velos altos
-    n = cv2.resize(ruido(60, 256, 1024, beta=2.2), (W, H), interpolation=cv2.INTER_CUBIC)
-    alfa = 0.28 * suave(0.7, 1.7, n) * suave(0.05, 0.4, v[..., 0])
-    capa(img, (236, 242, 250), alfa)
-    warp = [cv2.resize(ruido(46, 512, 1024, beta=3.2), (W // 2, H), interpolation=cv2.INTER_CUBIC) for _ in range(2)]
+    # El azul, a la aguada: manchas de borde neto, más hondas y más claras
+    n = cv2.resize(ruido(16, 512, 1024, beta=2.0), (W, H), interpolation=cv2.INTER_CUBIC)
+    img *= 1 + 0.030 * (suave(0.3, 0.8, n) - suave(0.3, 0.8, -n))[..., None]
 
     def nube(cx, base, tam, tenue):
-        """Una nube: altura = máximo de semiesferas, luz por la normal, en tres tonos."""
-        w, h = int(tam * 3.4), int(tam * 2.0)
+        """Una nube a pincel: bolitas apiladas en tres capas (malva, gris perla y crema), cada
+        una con el borde de bollo de la anterior, subida hacia la luz."""
+        w, h = int(tam * 3.6), int(tam * 2.0)
+        suelo = h * 0.80
+        # Perfil: dos o tres montes de distinta altura
+        montes = [(rng.uniform(-0.75, 0.75), rng.uniform(0.35, 1.0), rng.uniform(0.18, 0.42)) for _ in range(rng.integers(3, 6))] + [(0, 0.22, 0.95)]
+        alto = lambda t: max(a * np.exp(-(((t - m) / s) ** 4)) for m, a, s in montes) * (1 - abs(t) ** 4)
+        f1 = rng.uniform(5, 11)
+        onda = [cv2.resize(ruido(14, 256, 512, beta=2.2), (w, h), interpolation=cv2.INTER_CUBIC) * tam * 0.012 for _ in range(2)]
         yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-        ox, oy = rng.integers(0, W // 2 - 1), rng.integers(0, 200)
-        ix = (np.arange(w) + ox) % (W // 2)
-        iy = (np.arange(h) + oy) % H
-        am = tam * 0.022
-        xw, yw = xx + warp[0][iy][:, ix] * am, yy + warp[1][iy][:, ix] * am
-        alt = np.full((h, w), -1e3, np.float32)
-        suelo = h * 0.86
-        # Coliflor: bolas grandes que llevan otras encima, y estas otras
         bolas = []
-        for _ in range(13):
+        for _ in range(900):
             t = rng.uniform(-1, 1)
-            r = tam * rng.uniform(0.22, 0.38) * (1 - 0.5 * abs(t))
-            bolas.append((w / 2 + t * tam * 1.2, suelo - r * rng.uniform(0.3, 0.9) - tam * 0.8 * (1 - abs(t)) ** 1.3 * rng.random(), r))
-        for nivel, cuantas in ((bolas[:], 9), (None, 4)):
-            for bx, by, r in nivel or bolas[13:]:
-                for _ in range(cuantas):
-                    a = rng.uniform(-np.pi * 1.05, 0.05)
-                    bolas.append((bx + r * 0.82 * np.cos(a), by + r * 0.82 * np.sin(a), r * rng.uniform(0.3, 0.52)))
-        for bx, by, r in bolas:
-            X0, X1, Y0, Y1 = (int(np.clip(v, 0, m)) for v, m in ((bx - r - tam * 0.1, w), (bx + r + tam * 0.1, w), (by - r - tam * 0.1, h), (by + r + tam * 0.1, h)))
-            z = np.s_[Y0:Y1, X0:X1]
-            q = r * r - (xw[z] - bx) ** 2 - (yw[z] - by) ** 2
-            alt[z] = np.maximum(alt[z], np.where(q > 0, np.sqrt(np.maximum(q, 0)) + r * 0.25, -1e3))
-        dentro = (alt > 0).astype(np.float32)
-        a = cv2.GaussianBlur(dentro, (0, 0), max(1.0, tam * 0.005))
-        # La panza se deshace en el cielo
-        a *= 1 - suave(suelo - tam * 0.34, suelo + tam * 0.05, yw + warp[0][iy][:, ix] * tam * 0.05)
-        alto = np.where(alt > 0, alt, 0).astype(np.float32)
-        def luces(borron):
-            hh = cv2.GaussianBlur(alto, (0, 0), borron)
-            gx, gy = cv2.Sobel(hh, cv2.CV_32F, 1, 0) / 8, cv2.Sobel(hh, cv2.CV_32F, 0, 1) / 8
-            nz = 1 / np.sqrt(1 + gx**2 + gy**2)
-            return (gx * 0.45 + gy * 0.75) * nz + 0.45 * nz
-        # El bulto entero manda; las bolas pequeñas solo lo pican
-        luz = 0.62 * luces(tam * 0.085) + 0.38 * luces(max(1.5, tam * 0.022)) + 0.62 * (suelo - yy) / h - 0.20
-        c = np.ones((h, w, 3), np.float32) * np.array([158, 182, 212], np.float32)
-        capa(c, (190, 208, 228), suave(0.02, 0.26, luz))
-        capa(c, (230, 234, 238), suave(0.24, 0.46, luz))
-        capa(c, (255, 251, 240), suave(0.46, 0.64, luz))
+            q = rng.random()
+            r = tam * (0.035 + 0.15 * rng.random() ** 2.2) * (1 - 0.35 * abs(t))
+            bolas.append((w / 2 + t * tam * 1.55, suelo - q * alto(t) * tam * 1.05 + rng.normal(0, 0.03) * tam, r, q * (0.3 + 0.7 * alto(t)) - 0.10 * t + 0.16 * np.sin(t * f1 + q * 5) + rng.normal(0, 0.05)))
+        def capa_de(corte, dx, dy, k):
+            m = np.zeros((h, w), np.uint8)
+            if corte < 0:
+                # El cuerpo va relleno: entre bolita y bolita no se cuela el cielo
+                cv2.fillPoly(m, [np.array([(w / 2 + t * tam * 1.55, suelo - 0.92 * alto(t) * tam * 1.05) for t in np.linspace(-1, 1, 60)], np.int32)], 255)
+            for bx, by, r, luz in bolas:
+                if luz > corte:
+                    cv2.circle(m, (int((bx + dx * r) * 16), int((by + dy * r) * 16)), int(r * k * 16), 255, -1, cv2.LINE_AA, 4)
+            return cv2.GaussianBlur(cv2.remap(m, xx + onda[0], yy + onda[1], cv2.INTER_LINEAR).astype(np.float32) / 255, (0, 0), 1.0)
+        a = capa_de(-9, 0, 0, 1.0)
+        c = np.ones((h, w, 3), np.float32) * np.array([170, 188, 214], np.float32)
+        capa(c, (194, 204, 222), capa_de(0.10, -0.1, -0.2, 0.92))
+        capa(c, (222, 222, 226), capa_de(0.24, -0.2, -0.3, 0.86))
+        capa(c, (246, 236, 220), capa_de(0.36, -0.2, -0.3, 0.92))
+        capa(c, (255, 247, 232), capa_de(0.55, -0.3, -0.4, 0.80))
         x0, y0 = int(cx - w / 2), int(base - suelo)
         cols = (np.arange(w) + x0) % W
         fil = np.arange(h) + y0
@@ -520,45 +514,51 @@ def cielo():
         nc = c[ok]
         # Hacia el horizonte se funden con la calima
         cal = suave(0.72, 1.0, fil[ok] / H)[:, None, None] * 0.55
-        nc = nc * (1 - cal) + np.array([212, 222, 234]) * cal
+        nc = nc * (1 - 0.6 * cal) + np.array([196, 214, 230]) * 0.6 * cal
         img[np.ix_(fil[ok], cols)] = d * (1 - m) + nc * m
 
-    for k in range(30):
-        nube(rng.uniform(0, W), rng.uniform(960, 1010), rng.uniform(70, 120), 0.25)
     for k in range(16):
-        nube(k * W / 16 + rng.uniform(-90, 90), rng.uniform(800, 930), rng.uniform(130, 220), 0.05)
+        nube(rng.uniform(0, W), rng.uniform(1900, 2010), rng.uniform(80, 150), 0.12)
     for k in range(9):
-        nube(k * W / 9 + rng.uniform(-150, 150), rng.uniform(520, 720), rng.uniform(210, 340), 0.0)
-    for k in range(5):
-        nube(k * W / 5 + rng.uniform(-250, 250), rng.uniform(270, 380), rng.uniform(170, 260), 0.0)
+        nube(k * W / 9 + rng.uniform(-90, 90), rng.uniform(1600, 1840), rng.uniform(130, 250), 0.0)
+    for k in range(6):
+        nube(k * W / 6 + rng.uniform(-150, 150), rng.uniform(1130, 1450), rng.uniform(230, 400), 0.0)
+    for k in range(4):
+        nube(k * W / 4 + rng.uniform(-250, 250), rng.uniform(560, 800), rng.uniform(170, 300), 0.0)
+    # Lomas azules a lo lejos, donde el cielo toca el suelo
+    x = np.arange(W) / W * 2 * np.pi
+    for base, alto, color in ((1962, 26, (128, 168, 198)), (1986, 18, (106, 150, 176))):
+        y = base + alto * sum(np.sin(x * k + rng.uniform(0, 6)) / k**0.6 for k in (3, 5, 8, 13, 21)) / 2.4
+        capa(img, color, suave(-1, 1, np.arange(H)[:, None] - y[None]))
     guardar("cielo", img, 86)
 
 
 # ------------------------------------------------- Túnez: cal, arena y zoco
 def cal():
     """Encalado a brochazos sobre adobe."""
-    img = np.ones((N, N, 3), np.float32) * np.array([246, 238, 220], np.float32)
-    pinceladas(img, 0.035, 120)
-    pinceladas(img, 0.03, 40)
+    img = np.ones((N, N, 3), np.float32) * np.array([242, 226, 204], np.float32)
+    pinceladas(img, 0.05, 120)
+    pinceladas(img, 0.04, 40)
     capa(img, (234, 214, 182), 0.42 * suave(0.4, 1.7, ruido(120, beta=2.8)))
     capa(img, (218, 200, 174), 0.24 * suave(0.7, 2.0, trazos(34, vertical=True)))
     # Donde ha saltado la cal se ve el adobe: pocos claros, grandes y de borde blando
-    m = suave(1.9, 2.1, ruido(150, beta=3.0) + 0.08 * ruido(14))
+    m = suave(1.74, 1.78, ruido(230, beta=2.8) + 0.08 * ruido(12))
     adobe = np.ones_like(img) * np.array([216, 176, 128], np.float32)
     pinceladas(adobe, 0.08, 26)
     img = img * (1 - m[..., None]) + adobe * m[..., None]
     capa(img, (176, 140, 108), np.clip(m - np.roll(np.roll(m, 6, 0), 3, 1), 0, 1) * 0.5)
+    capa(img, JUNTA, 0.5 * suave(0.0, 0.5, bordes(cv2.GaussianBlur(m, (0, 0), 1.2))))
     guardar("cal", img)
 
 
 def arena():
-    img = np.ones((N, N, 3), np.float32) * np.array([228, 196, 146], np.float32)
+    img = np.ones((N, N, 3), np.float32) * np.array([230, 184, 138], np.float32)
     pinceladas(img, 0.06, 120)
     # Ondas del viento
     f = 2 * np.pi * (Y * 14 + X * 3) / N + 1.5 * ruido(110, beta=2.8)
     z = suave(-0.5, 0.9, ruido(120))
-    capa(img, (242, 216, 170), 0.42 * suave(-0.1, 0.9, np.sin(f)) * z)
-    capa(img, (204, 166, 120), 0.32 * suave(0.2, 1.0, np.sin(f + 2.2)) * z)
+    capa(img, (242, 202, 156), 0.42 * suave(-0.1, 0.9, np.sin(f)) * z)
+    capa(img, (210, 160, 114), 0.32 * suave(0.2, 1.0, np.sin(f + 2.2)) * z)
     # Alguna piedra suelta
     p = rng.random((420, 2)) * N
     i, j, dx, dy = celdas(p, 1, 1.2, 2.5, 20)
@@ -570,10 +570,10 @@ def arena():
 
 def nieve():
     """Nieve pisada, con huellas azuladas y algo de barro."""
-    img = np.ones((N, N, 3), np.float32) * np.array([232, 238, 246], np.float32)
+    img = np.ones((N, N, 3), np.float32) * np.array([240, 238, 240], np.float32)
     pinceladas(img, 0.025, 100)
     capa(img, (204, 216, 234), 0.7 * suave(0.35, 0.5, ruido(60, beta=2.6)))
-    capa(img, (250, 251, 253), 0.8 * suave(0.7, 0.8, ruido(44, beta=2.6)))
+    capa(img, (254, 250, 244), 0.8 * suave(0.7, 0.8, ruido(44, beta=2.6)))
     for _ in range(120):
         x, y = rng.random(2) * N
         a = np.degrees(rng.normal(-np.pi / 2, 0.6))
@@ -636,7 +636,7 @@ def lago():
     """El atlas en euskera con las hojas en gris: en el lago cada árbol pone su color."""
     A = np.array(Image.open(os.path.join(OUT, "atlas_euskal.png"))).astype(np.float32)
     z = A[0:512, 0:1024]
-    z[..., :3] = 96 + 159 * np.clip((z[..., :3].mean(-1, keepdims=True) - 45) / 100, 0, 1)
+    z[..., :3] = 96 + 159 * np.clip((z[..., :3].mean(-1, keepdims=True) - 52) / 113, 0, 1)
     Image.fromarray(A.astype(np.uint8)).save(os.path.join(OUT, "atlas_lago.png"))
 
 
@@ -727,13 +727,13 @@ def otono():
     """El atlas, con las hojas de oro, rojo y granate, y la hierba seca."""
     A = np.array(Image.open(os.path.join(OUT, "atlas.png"))).astype(np.float32)
     for x0, x1, y0, y1, tonos in (
-        (0, 512, 0, 512, [(92, 58, 26), (156, 92, 30), (210, 138, 44), (240, 188, 84)]),
-        (512, 1024, 0, 512, [(84, 36, 24), (150, 58, 32), (204, 90, 44), (234, 142, 70)]),
-        (1024, 1536, 0, 512, [(70, 24, 28), (122, 36, 36), (170, 56, 44), (214, 100, 62)]),
+        (0, 512, 0, 512, [(160, 84, 32), (210, 122, 38), (238, 166, 52), (250, 208, 100)]),
+        (512, 1024, 0, 512, [(138, 50, 30), (194, 72, 36), (228, 106, 46), (246, 152, 70)]),
+        (1024, 1536, 0, 512, [(100, 28, 32), (152, 36, 36), (198, 56, 44), (228, 102, 62)]),
         (1040, 1536, 768, 1024, [(96, 86, 42), (134, 120, 56), (172, 154, 78), (206, 188, 108)]),
     ):
         z = A[y0:y1, x0:x1]
-        t = np.clip((z[..., :3].mean(-1) - 45) / 100, 0, 1) * (len(tonos) - 1)
+        t = np.clip((z[..., :3].mean(-1) - 52) / 113, 0, 1) * (len(tonos) - 1)
         i = np.clip(t.astype(int), 0, len(tonos) - 2)
         p = np.array(tonos, np.float32)
         z[..., :3] = p[i] + (p[i + 1] - p[i]) * (t - i)[..., None]

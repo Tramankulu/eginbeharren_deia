@@ -4,7 +4,7 @@
 use deia::geo::{m, sun_dir, Geo};
 use deia::math::*;
 use deia::shader;
-use deia::world::{arid, snowy, Aabb, ALAMEIN, BRECOURT, BURGUNDY, LAKE, LENINGRAD, MERE, PAMPLONA, RHINE, ROSTOV, STATION};
+use deia::world::{arid, snowy, Aabb, BURGUNDY, LAKE, LENINGRAD, MERE, PAMPLONA, RHINE, ROSTOV, STATION};
 use macroquad::miniquad::*;
 use macroquad::prelude::{get_internal_gl, Mat4, Texture2D, Vec3};
 
@@ -123,6 +123,25 @@ fn sun_matrix() -> Mat4 {
     Mat4::orthographic_rh_gl(-96.0, 96.0, -72.0, 72.0, 10.0, 290.0) * view
 }
 
+/// Filtro anisótropo: el suelo que se aleja sigue enseñando sus losas. La tarjeta que no lo
+/// tenga da un error que nadie mira y se queda como estaba.
+fn sharpen(ctx: &mut dyn RenderingBackend, t: TextureId) {
+    use macroquad::miniquad::gl::*;
+    // miniquad no trae estos dos nombres
+    const MAX_ANISOTROPY: GLenum = 0x84FE;
+    const GL_TEXTURE_BINDING_2D: GLenum = 0x8069;
+    unsafe {
+        let RawId::OpenGl(id) = ctx.texture_raw_id(t);
+        // Se deja puesta la que había: miniquad lleva la cuenta y no la volvería a poner
+        let mut old = 0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &mut old);
+        glBindTexture(GL_TEXTURE_2D, id);
+        glTexParameteri(GL_TEXTURE_2D, MAX_ANISOTROPY, 8);
+        glBindTexture(GL_TEXTURE_2D, old as _);
+        glGetError();
+    }
+}
+
 fn load_textures(ctx: &mut dyn RenderingBackend) -> Vec<Texture2D> {
     // Cada imagen se descomprime en su hilo
     let images: Vec<image::RgbaImage> = std::thread::scope(|s| {
@@ -131,12 +150,19 @@ fn load_textures(ctx: &mut dyn RenderingBackend) -> Vec<Texture2D> {
     });
     images
         .into_iter()
-        .map(|im| {
+        .enumerate()
+        .map(|(k, im)| {
             let t = ctx.new_texture_from_rgba8(im.width() as u16, im.height() as u16, &im);
             ctx.texture_set_wrap(t, TextureWrap::Repeat, TextureWrap::Repeat);
-            ctx.texture_generate_mipmaps(t);
-            ctx.texture_set_min_filter(t, FilterMode::Linear, MipmapFilterMode::Linear);
             ctx.texture_set_mag_filter(t, FilterMode::Linear);
+            // El cielo, sin reducciones: donde el panorama se cierra la tarjeta elegiría la más pequeña
+            if TEXTURES.get(k) == Some(&"Sky") {
+                ctx.texture_set_min_filter(t, FilterMode::Linear, MipmapFilterMode::None);
+            } else {
+                ctx.texture_generate_mipmaps(t);
+                ctx.texture_set_min_filter(t, FilterMode::Linear, MipmapFilterMode::Linear);
+                sharpen(ctx, t);
+            }
             Texture2D::from_miniquad_texture(t)
         })
         .collect()
@@ -206,9 +232,9 @@ impl Town {
                 UniformDesc::new("Time", UniformType::Float1),
                 UniformDesc::new("Mood", UniformType::Float3),
             ];
-            pipeline(shader::STATIC_VERTEX, &shader::variant(kind), &TEXTURES, uniforms)
+            pipeline(&shader::with_sprigs(shader::STATIC_VERTEX), &shader::variant(kind), &TEXTURES, uniforms)
         });
-        let depth = pipeline(shader::SHADOW_VERTEX, shader::SHADOW_FRAGMENT, &["Atlas"], vec![UniformDesc::new("ViewProj", UniformType::Mat4)]);
+        let depth = pipeline(&shader::with_sprigs(shader::SHADOW_VERTEX), shader::SHADOW_FRAGMENT, &["Atlas"], vec![UniformDesc::new("ViewProj", UniformType::Mat4)]);
 
         let sun_proj = sun_matrix();
         let tp = |format| TextureParams { width: SHADOW_SIZE, height: SHADOW_SIZE, format, min_filter: FilterMode::Nearest, mag_filter: FilterMode::Nearest, ..Default::default() };
@@ -226,9 +252,8 @@ impl Town {
         let gl = unsafe { get_internal_gl() };
         let ctx = gl.quad_context;
         let on = |m: u32| (map_id == m) as u8 as f32;
-        // En Brécourt, mañana cubierta: medio invierno sin nieve
-        // En Rostov, amanecer helado; en Leningrado, cielo de plomo; en El Alamein, sol bajo
-        self.mood = Vec3::new(on(MERE) + 0.6 * on(ROSTOV) + 0.25 * on(ALAMEIN), on(STATION) + 0.72 * on(BRECOURT) + 0.55 * on(ROSTOV) + 0.62 * on(LENINGRAD) + 0.22 * on(RHINE), on(STATION) + on(ROSTOV));
+        // Cielo azul en todos, como en las láminas, menos el atardecer de Sainte-Mère; solo la lluvia lo cubre
+        self.mood = Vec3::new(on(MERE) + 0.2 * on(ROSTOV), 0.0, on(STATION) + on(ROSTOV));
         self.overcast = self.mood.y;
         for t in self.tiles.drain(..) {
             ctx.delete_buffer(t.bind.vertex_buffers[0]);
@@ -241,7 +266,7 @@ impl Town {
             let verts: Vec<SVertex> = g
                 .v
                 .iter()
-                .map(|v| SVertex { pos: [v.p.x, v.p.y, v.p.z], nrm: [n(v.n.x), n(v.n.y), n(v.n.z), if v.m >= m::SACK { m::CLOTH } else { v.m } as u16], uv: [q(v.uv[0]), q(v.uv[1]), q(v.ao), 0], color: v.c.map(c) })
+                .map(|v| SVertex { pos: [v.p.x, v.p.y, v.p.z], nrm: [n(v.n.x), n(v.n.y), n(v.n.z), if v.m >= m::SACK { m::CLOTH } else { v.m } as u16], uv: [q(v.uv[0]), q(v.uv[1]), q(v.ao), q(-v.sun * 0.25)], color: v.c.map(c) })
                 .collect();
             let vb = ctx.new_buffer(BufferType::VertexBuffer, BufferUsage::Immutable, BufferSource::slice(&verts));
             let part = |t: &[u32]| match g.v[t[0] as usize].m {

@@ -284,3 +284,13 @@ fn el_tirador_gira_con_la_ametralladora() {
         }
     }
 }
+
+/// Los ramilletes de las copas son un punto que el sombreador agranda: si la loseta no contara
+/// con su tamaño, el árbol desaparecería al salir su centro de la pantalla.
+#[test]
+fn la_loseta_abarca_los_ramilletes() {
+    let mut g = deia::geo::Geo::new();
+    g.set(deia::geo::m::CARD).sprig(v3(4.0, 5.0, 4.0), 1.2, V3::UP, [0.0, 0.0, 0.2, 0.4], [1.0; 4]);
+    let (b, _) = &deia::geo::split_tiles(&g, 16.0)[0];
+    assert!(b.min.x <= 2.8 && b.max.x >= 5.2 && b.min.y <= 3.8 && b.max.y >= 6.2);
+}

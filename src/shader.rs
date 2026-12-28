@@ -37,6 +37,22 @@ pub fn variant(kind: &str) -> String {
     FRAGMENT.replacen("#version 100", &format!("#version 100\n#define {kind}\n#define STATIC"), 1)
 }
 
+/// `STATIC_VERTEX` y `SHADOW_VERTEX`, con la función de los ramilletes dentro.
+pub fn with_sprigs(vertex: &str) -> String {
+    vertex.replacen("void main()", &format!("{SPRIG}void main()"), 1)
+}
+
+/// Planta de cara a la cámara (o al sol) los ramilletes de las copas, algo girados cada uno.
+const SPRIG: &str = r#"
+vec3 sprig(vec3 p, vec4 t, mat4 vp) {
+    float half_side = t.w * 4.0;
+    vec2 k = vec2((t.x - (floor(t.x * 4.0) + 0.5) * 0.25) * 8.8276, (0.25 - t.y) * 4.4138) * half_side;
+    float a = sin(dot(p, vec3(12.9, 78.2, 37.7))) * 0.6;
+    k = vec2(k.x * cos(a) - k.y * sin(a), k.x * sin(a) + k.y * cos(a));
+    return p + normalize(vec3(vp[0][0], vp[1][0], vp[2][0])) * k.x + normalize(vec3(vp[0][1], vp[1][1], vp[2][1])) * k.y;
+}
+"#;
+
 pub const STATIC_VERTEX: &str = r#"#version 100
 attribute vec3 position;
 attribute vec4 normal;
@@ -58,10 +74,15 @@ void main() {
         float ph = Time * 1.4 + p.x * 0.6 + p.y * 0.4;
         p += vec3(sin(ph), sin(ph * 1.3) * 0.5, cos(ph * 0.9)) * 0.022;
     }
-    gl_Position = ViewProj * vec4(p, 1.0);
-    wpos = p;
-    color = color0 / 255.0;
     nrm = vec4(normal.xyz / 65535.0 * 2.0 - 1.0, 1.0);
+    wpos = p;
+    if (texcoord.w > 0.5) {
+        // Todo el ramillete recibe la misma luz, la de su punta: la copa se ilumina a bultos
+        wpos = p + nrm.xyz * (texcoord.w / 65535.0 * 4.0);
+        p = sprig(p, texcoord / 65535.0, ViewProj);
+    }
+    gl_Position = ViewProj * vec4(p, 1.0);
+    color = color0 / 255.0;
     info = vec2(t.z, normal.w);
     uv = t.xy;
 }
@@ -119,12 +140,12 @@ vec3 sky(vec3 d) {
     float h = clamp(d.y, 0.0, 1.0);
     float a = atan(d.z, d.x) / 6.2831853 + 0.5 + Time * 0.00025;
     // La mitad de arriba del panorama se comprime hacia el cénit
-    vec3 c = texture2D(Sky, vec2(a * 1.0, 1.0 - pow(h, 0.72)), -8.0).rgb;
-    c = mix(c, vec3(0.24, 0.45, 0.78), smoothstep(0.72, 0.95, h));
+    vec3 c = texture2D(Sky, vec2(a * 2.0, min(1.0 - pow(h, 0.72), 0.999)), -16.0).rgb;
+    c = mix(c, vec3(0.13, 0.39, 0.70), smoothstep(0.72, 0.95, h));
     float s = max(dot(d, SunDir), 0.0);
-    // Al amanecer: rosa por el horizonte, malva arriba
+    // Atardecer: el azul se vuelve añil y por el horizonte sube el rosa melocotón
     float l = dot(c, vec3(0.35, 0.45, 0.20));
-    c = mix(c, mix(l * vec3(1.32, 0.90, 0.72) + vec3(0.06, 0.02, 0.0), l * vec3(0.78, 0.74, 1.04), smoothstep(0.0, 0.62, h + 0.25 * (1.0 - s))), Mood.x * 0.88);
+    c = mix(c, mix(l * vec3(1.26, 0.92, 0.84) + vec3(0.05, 0.0, 0.0), c * vec3(1.10, 0.90, 0.98), smoothstep(0.0, 0.50, h + 0.18 * (1.0 - s))), Mood.x);
     c = mix(c, vec3(0.30, 0.33, 0.36) + l * vec3(0.52, 0.55, 0.60), Mood.y * 0.9);
     c *= 1.0 - 0.24 * max(-Mood.z, 0.0);
     return c + vec3(1.0, 0.85, 0.6) * (pow(s, 40.0) * 0.12 + pow(s, 900.0) * 0.8);
@@ -172,13 +193,14 @@ void main() {
             return;
         }
         if (mat < 21.5) {
-            // Humo de incendio: coliflor de bordes netos, luz por arriba
-            float n = noise(vec3(q * 2.2, nrm.z * 40.0 + Time * 0.12)) * 0.6 + noise(vec3(q * 5.0, nrm.z * 40.0)) * 0.3;
-            float a = smoothstep(0.0, 0.16, 1.0 - r - n * 0.62);
-            if (a < 0.02) discard;
-            float l = q.y * 0.5 - q.x * 0.35 + n * 0.9;
-            vec3 c = base * mix(0.62, 1.0, smoothstep(0.12, 0.2, l)) * mix(1.0, 1.35, smoothstep(0.52, 0.6, l));
-            gl_FragColor = vec4(c, a * color.a);
+            // Humo de incendio: bollos grises en tres tonos, la luz por arriba
+            float n = noise(vec3(q * 2.4, nrm.z * 40.0 + Time * 0.12));
+            float a = smoothstep(0.0, 0.07, 1.0 - r - n * 0.30 - noise(vec3(q * 6.0, nrm.z * 40.0)) * 0.10);
+            // De borde duro: lo que se funde deja su hueco en la profundidad y se cuela el cielo
+            if (a < 0.4) discard;
+            float l = q.y * 0.6 - q.x * 0.4 + (n - 0.5) * 0.9;
+            vec3 c = base * mix(0.72, 1.0, smoothstep(-0.16, -0.10, l)) * mix(1.0, 1.24, smoothstep(0.24, 0.30, l));
+            gl_FragColor = vec4(c, color.a);
             return;
         }
         if (mat < 22.5) {
@@ -245,9 +267,13 @@ void main() {
     } else if (mat < 6.5) {
         base *= texture2D(Wood, (an.y > 0.7 ? p.xz : wall.xy) / 1.7).rgb;
     } else if (mat < 7.5) {
-        base *= 0.8 + 0.4 * smoothstep(0.4, 0.55, noise(p * 3.0));
+        // Las laderas del fondo, a manchas grandes: las pequeñas de lejos hormiguean
+        base *= 0.8 + 0.4 * smoothstep(0.4, 0.55, noise(p * (length(v) > 200.0 ? 0.05 : 3.0)));
     } else if (mat < 8.5) {
     } else if (mat < 9.5) {
+        // Corteza: vetas largas con la grieta oscura
+        float n = noise(vec3(p.x * 9.0, p.y * 1.4, p.z * 9.0)) * 0.7 + noise(vec3(p.x * 22.0, p.y * 3.0, p.z * 22.0)) * 0.3;
+        base *= mix(0.62, 1.0, smoothstep(0.36, 0.42, n)) * mix(1.0, 1.16, smoothstep(0.58, 0.64, n));
     } else if (mat < 10.5) {
         base *= texture2D(Dirt, q / 4.0).rgb;
     } else if (mat < 11.5) {
@@ -277,14 +303,23 @@ void main() {
         ao = 0.9;
 #endif
     } else if (mat < 15.5) {
-        // Agua: reflejo del cielo y de las fachadas en franjas pintadas
+        // Agua: azul verdosa y honda, con reflejos a brochazos y rizos claros.
+        // Con nevada es hielo: quieto, y nieve encima donde el color es claro
         vec3 d = normalize(v);
-        float w = noise(vec3(p.x * 0.9, p.z * 2.6, Time * 0.35));
+        float ice = step(0.5, Mood.z);
+        float t = Time * 0.35 * (1.0 - ice);
+        float w = noise(vec3(p.x * 0.9, p.z * 2.6, t));
         float f = pow(1.0 - max(-d.y, 0.0), 3.0);
         vec3 refl = sky(normalize(vec3(d.x + (w - 0.5) * 0.12, abs(d.y) + 0.08, d.z)));
-        vec3 c = mix(base, refl * 0.85, 0.25 + 0.6 * f);
-        c = mix(c, vec3(0.93, 0.95, 0.96), smoothstep(0.74, 0.78, w) * 0.45);
-        c *= 0.62 + 0.38 * shadow(p, n);
+        vec3 c = mix(mix(base, vec3(0.12, 0.34, 0.44), 0.3), refl * vec3(0.48, 0.76, 0.78), 0.15 + 0.55 * f);
+        c *= 0.88 + 0.12 * smoothstep(0.42, 0.46, w) + 0.10 * smoothstep(0.60, 0.64, w);
+        c = mix(c, vec3(0.86, 0.94, 0.96), smoothstep(0.76, 0.80, noise(vec3(p.x * 1.5, p.z * 6.0, t * 2.0))) * 0.5 * (1.0 - smoothstep(30.0, 110.0, length(v))));
+        float lit = shadow(p, n);
+        c *= 0.72 + 0.28 * lit;
+        float floe = ice * smoothstep(0.52, 0.56, base.r + (noise(p * 3.0) - 0.5) * 0.35);
+        c = mix(c, vec3(0.95, 0.94, 0.95) * mix(vec3(0.66, 0.72, 0.88), vec3(1.05, 1.0, 0.94), lit), floe);
+        float far = length(v);
+        c = mix(c, vec3(0.58, 0.73, 0.82), clamp(1.0 - exp(-pow(far * 0.0030, 1.25)), 0.0, 0.55));
         gl_FragColor = vec4(c, 0.2);
         return;
     }
@@ -299,7 +334,9 @@ void main() {
 
     // ---- Luz de ilustración: sol dorado, sombra azul violácea ----
     float ndl = dot(n, SunDir);
-    if (mat > 13.5 && mat < 14.5) ndl = ndl * 0.6 + 0.35;
+    // Del atlas, solo esta esquina son hojas; lo demás (ventanas, puertas, rótulos) es pared
+    bool leafy = mat > 13.5 && mat < 14.5 && uv.x < 0.75 && (uv.x > 0.52 || uv.y < 0.5);
+    if (leafy) ndl = ndl * 0.8 + 0.12;
     float band = smoothstep(0.02, 0.14, ndl) * (0.80 + 0.20 * smoothstep(0.35, 0.5, ndl));
 #ifndef STATIC
     // Las armas, a la aguada: la luz se funde con la sombra en vez de cortarse
@@ -307,18 +344,31 @@ void main() {
     if (mat > 18.5) band = mix(band, smoothstep(-0.35, 0.60, ndl), nrm.w > 0.5 ? 0.30 : 0.65);
 #endif
     float direct = band * (mat > 17.5 ? color.r : mat > 16.5 ? 1.0 : nrm.w);
-    if (direct > 0.0) direct *= shadow(p, n);
+    if (direct > 0.0) {
+#ifdef STATIC
+        // El borde de la sombra va a pulso, no a regla
+        direct *= shadow(p + vec3(-SunDir.z, 0.0, SunDir.x) * (noise(p * 4.5) - 0.5) * 0.22, n);
+#else
+        direct *= shadow(p, n);
+#endif
+    }
     // Lloviendo (Mood.z negativo) el sol apenas pasa: la luz se reparte
     float wet = max(-Mood.z, 0.0);
     direct = mix(direct, 0.30, wet * 0.82);
-    vec3 sun = mix(vec3(1.12, 1.02, 0.89), vec3(1.20, 0.90, 0.70), Mood.x);
+    vec3 sun = mix(vec3(1.10, 1.01, 0.90), vec3(1.15, 0.95, 0.78), Mood.x);
     sun = mix(sun, vec3(1.04, 1.04, 1.06), Mood.y);
     vec3 shade = mix(vec3(0.50, 0.46, 0.50), vec3(0.56, 0.56, 0.67), 0.5 + 0.5 * n.y);
 #ifdef STATIC
     // El escenario es un fondo pintado: sombra azul y transparente, que deja ver el color
-    shade = mix(vec3(0.57, 0.56, 0.60), vec3(0.58, 0.64, 0.76), 0.5 + 0.5 * n.y);
+    shade = mix(vec3(0.78, 0.74, 0.75), vec3(0.70, 0.73, 0.86), 0.5 + 0.5 * n.y);
+    if (leafy) {
+        // En las copas, verde amarillo donde da el sol y verde azulado donde no; las de otoño,
+        // que tiran a rojo, no se enfrían
+        shade = mix(vec3(0.80, 0.68, 0.70), vec3(0.54, 0.63, 0.88), smoothstep(-0.10, 0.02, base.g - base.r));
+        sun *= vec3(1.08, 1.02, 1.0);
+    }
 #endif
-    shade *= mix(vec3(1.0), vec3(0.92, 0.88, 1.08), Mood.x) * mix(vec3(1.0), vec3(1.10, 1.18, 1.22), Mood.y);
+    shade *= mix(vec3(1.0), vec3(0.98, 0.92, 1.05), Mood.x) * mix(vec3(1.0), vec3(1.10, 1.18, 1.22), Mood.y);
     // Los soldados se leen bien también a la sombra
     if (mat > 17.5) {
         shade *= 1.38;
@@ -356,21 +406,22 @@ void main() {
     }
 
     // ---- Perspectiva aérea: polvo y calima ----
-    float fog = 1.0 - exp(-pow(d * 0.0046, 1.25));
+    float fog = 1.0 - exp(-pow(d * 0.0030, 1.25));
     float glare = max(dot(vd, SunDir), 0.0);
-    vec3 haze = mix(vec3(0.74, 0.80, 0.88), vec3(0.95, 0.86, 0.72), glare * glare * glare * 0.6);
+    vec3 haze = mix(vec3(0.58, 0.73, 0.82), vec3(0.95, 0.86, 0.72), glare * glare * glare * 0.6);
     if (Mood.x > 0.0) haze = mix(haze, mix(vec3(0.72, 0.64, 0.76), vec3(1.0, 0.76, 0.58), glare * glare), Mood.x);
     haze = mix(haze, vec3(0.74, 0.79, 0.85), Mood.y);
     fog *= 1.0 + 0.7 * Mood.y + 0.6 * wet;
     haze *= 1.0 - 0.16 * wet;
     c *= mix(vec3(1.0), vec3(0.86, 0.92, 1.0), wet);
-    c = mix(c, haze, clamp(fog, 0.0, 0.82));
+    c = mix(c, haze, clamp(fog, 0.0, 0.58));
 #ifdef STATIC
     // Y sin perfilar, para que los personajes, que sí llevan tinta, se despeguen de él
-    id = mix(0.5, id, 0.13);
+    // (en las copas, casi nada: el dibujo de las hojas ya lleva su filo)
+    id = mix(0.5, id, leafy ? 0.12 : 0.40);
 #endif
     // De lejos la tinta se desvanece
-    gl_FragColor = vec4(c, mix(id, 0.5, smoothstep(8.0, 95.0, d) * 0.9));
+    gl_FragColor = vec4(c, mix(id, 0.5, smoothstep(20.0, 170.0, d) * 0.9));
 }
 "#;
 
@@ -385,7 +436,8 @@ varying highp vec2 uv;
 varying mediump float mat;
 uniform mat4 ViewProj;
 void main() {
-    gl_Position = ViewProj * vec4(position, 1.0);
+    vec3 p = texcoord.w > 0.5 ? sprig(position, texcoord / 65535.0, ViewProj) : position;
+    gl_Position = ViewProj * vec4(p, 1.0);
     z = gl_Position.z * 0.5 + 0.5;
     uv = texcoord.xy / 65535.0;
     mat = normal.w;
@@ -404,7 +456,12 @@ varying mediump float mat;
 uniform sampler2D Atlas;
 void main() {
     if (mat > 14.5) discard;
-    if (mat > 13.5 && texture2D(Atlas, uv).a < 0.5) discard;
+    if (mat > 13.5) {
+        // Claros en las copas, los mismos en todas sus hojas: el sol cae al suelo a manchas
+        vec2 g = gl_FragCoord.xy;
+        float w = sin(g.x * 0.41 + 1.7 * sin(g.y * 0.23)) * sin(g.y * 0.47 + 1.9 * sin(g.x * 0.19));
+        if (w > 0.52 || texture2D(Atlas, uv).a < 0.5) discard;
+    }
     vec3 e = fract(z * vec3(1.0, 255.0, 65025.0));
     e.xy -= e.yz / 255.0;
     gl_FragColor = vec4(e, 1.0);
@@ -442,14 +499,14 @@ void main() {
     float a = texture2D(Texture, uv + o).a - texture2D(Texture, uv - o).a;
     float b = texture2D(Texture, uv + vec2(o.x, -o.y)).a - texture2D(Texture, uv + vec2(-o.x, o.y)).a;
     float e = smoothstep(0.025, 0.16, abs(a) + abs(b)) * Ink;
-    c = mix(c, c * vec3(0.30, 0.24, 0.24), e * 0.88);
+    c = mix(c, c * vec3(0.26, 0.20, 0.20), e * 0.85);
     // Etalonaje: contraste suave, luces cálidas
     c = clamp(c, 0.0, 1.0);
-    c = mix(c, c * c * (3.0 - 2.0 * c), 0.20);
+    c = mix(c, c * c * (3.0 - 2.0 * c), 0.12);
     float l = dot(c, vec3(0.299, 0.587, 0.114));
-    c = mix(vec3(l), c, 1.08);
+    c = mix(vec3(l), c, 1.02);
     vec2 q = uv - 0.5;
-    c *= 1.0 - dot(q, q) * 0.28;
+    c *= 1.0 - dot(q, q) * 0.14;
     gl_FragColor = vec4(c, 1.0);
 }
 "#;

@@ -1079,7 +1079,12 @@ fn txt_k(k: FontKind, s: &str, x: f32, y: f32, size: f32, col: Color) {
     let size = size * if matches!(k, FontKind::Ui) { ajustes::letter() } else { 1.0 };
     with_font(k, s, |font| {
         let params = |c: Color| TextParams { font, font_size: size as u16, color: c, ..Default::default() };
-        draw_text_ex(s, x + 1.5, y + 1.5, params(Color::new(0.0, 0.0, 0.0, 0.5 * col.a)));
+        // La letra clara lleva filo oscuro todo alrededor: sobre las nubes no se leería
+        let light = col.r * 0.3 + col.g * 0.6 + col.b * 0.1 > 0.35;
+        let rim: &[(f32, f32)] = if light { &[(-1.2, -1.2), (1.2, -1.2), (-1.2, 1.2), (1.6, 1.6)] } else { &[(1.5, 1.5)] };
+        for (dx, dy) in rim {
+            draw_text_ex(s, x + dx, y + dy, params(Color::new(0.03, 0.05, 0.08, 0.8 * col.a)));
+        }
         draw_text_ex(s, x, y, params(col));
     });
 }
